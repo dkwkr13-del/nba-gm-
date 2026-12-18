@@ -23,12 +23,17 @@ function tacticsSummaryText(t: TeamTactics): string {
     balanced: '밸런스 오펜스',
     pace_space: '페이스 & 스페이스',
     motion: '모션 오펜스',
-    paint_attack: '페인트 어택',
+    paint_attack: '포스트업 & 페인트 어택',
+    iso_ball: '아이솔레이션',
+    pick_and_roll: '픽앤롤 시스템',
+    triangle: '트라이앵글 오펜스',
   };
   const defMap: Record<TeamTactics['defense'], string> = {
     man: '기본 맨투맨',
     switch_all: '스위치 올',
     drop: '드롭 커버리지',
+    zone_23: '2-3 지역방어',
+    blitz_pnr: '블리츠 픽앤롤',
     press: '풀코트 프레스',
   };
   const paceMap: Record<TeamTactics['pace'], string> = {

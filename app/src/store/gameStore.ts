@@ -66,6 +66,7 @@ import { computeHiddenTriggersForGame, simulateMatch } from '../engine/matchEngi
 import { applyHiddenTriggersInPlace } from '../engine/hiddenArchetypeEngine';
 import { hydrateDraftClassArchetypes } from '../engine/draftArchetypeEngine';
 import {
+  applyLiveHalftimeAdjustment,
   autoSubstituteLineup,
   callLiveTimeout,
   createLiveMatchSession,
@@ -456,6 +457,7 @@ interface GameStore {
     matchupDefenderId?: string | null;
     liveAdjustment?: PlayoffAdjustmentId;
   }) => void;
+  applyLiveHalftimeChoice: (choiceId: import('../types/game').HalftimeAdjustmentId) => void;
   resumeLiveMatch: () => void;
   commitLiveMatchResult: () => Promise<void>;
   abortLiveMatch: () => void;
@@ -4496,6 +4498,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set((state) => {
       if (!state.liveMatch) return state;
       return { liveMatch: updateLiveUserCoaching(state.liveMatch, patch) };
+    });
+  },
+
+  applyLiveHalftimeChoice: (choiceId) => {
+    set((state) => {
+      if (!state.liveMatch) return state;
+      const res = applyLiveHalftimeAdjustment(state.liveMatch, choiceId);
+      return { liveMatch: res.state, toast: { message: res.note, tone: 'info' } };
     });
   },
 

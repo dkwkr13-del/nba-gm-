@@ -19,23 +19,18 @@ import {
   computeSeriesAdjustmentModifiers,
   getPlayoffAdjustmentMeta,
 } from '../engine/playoffTacticsEngine';
+import {
+  DEFENSIVE_SCHEMES,
+  HALFTIME_ADJUSTMENT_OPTIONS,
+  OFFENSIVE_SCHEMES,
+  evaluateSchemeMatchup,
+} from '../engine/tacticsMatchupEngine';
 import { useGameStore } from '../store/gameStore';
 import type { LiveFoulStrategy, TeamTactics } from '../types/game';
 import { LiveTacticalCourt } from './LiveTacticalCourt';
 
-const OFFENSE_BTNS: { id: TeamTactics['offense']; label: string }[] = [
-  { id: 'balanced', label: '밸런스' },
-  { id: 'pace_space', label: '페이스&스페이스' },
-  { id: 'motion', label: '모션' },
-  { id: 'paint_attack', label: '페인트 어택' },
-];
-
-const DEFENSE_BTNS: { id: TeamTactics['defense']; label: string }[] = [
-  { id: 'man', label: '맨투맨' },
-  { id: 'switch_all', label: '스위치 올' },
-  { id: 'drop', label: '드롭' },
-  { id: 'press', label: '풀코트 프레스' },
-];
+const OFFENSE_BTNS = OFFENSIVE_SCHEMES.map((s) => ({ id: s.id, label: s.shortName }));
+const DEFENSE_BTNS = DEFENSIVE_SCHEMES.map((s) => ({ id: s.id, label: s.shortName }));
 
 const PACE_BTNS: { id: TeamTactics['pace']; label: string }[] = [
   { id: 'slow', label: '느림' },
@@ -61,6 +56,7 @@ export function LiveMatchModal() {
     subUserLivePlayer,
     autoSubUserLive,
     updateLiveCoaching,
+    applyLiveHalftimeChoice,
     resumeLiveMatch,
     commitLiveMatchResult,
     abortLiveMatch,
@@ -96,6 +92,8 @@ export function LiveMatchModal() {
   const userTeamObj = userIsHome ? homeTeam : awayTeam;
   const oppTeamObj = userIsHome ? awayTeam : homeTeam;
   const userTactics = userIsHome ? liveMatch.homeTactics : liveMatch.awayTactics;
+  const oppTactics = userIsHome ? liveMatch.awayTactics : liveMatch.homeTactics;
+  const userSchemeMatchup = evaluateSchemeMatchup(userTactics.offense, oppTactics.defense);
   const userPlayers = userIsHome ? liveMatch.homePlayers : liveMatch.awayPlayers;
   const oppPlayers = userIsHome ? liveMatch.awayPlayers : liveMatch.homePlayers;
   const userTimeoutsLeft = userIsHome ? liveMatch.homeTimeoutsLeft : liveMatch.awayTimeoutsLeft;
@@ -232,6 +230,26 @@ export function LiveMatchModal() {
               {liveMatch.eventLabel && (
                 <span className="badge event-badge-cup">{liveMatch.eventLabel}</span>
               )}
+              {liveMatch.altitudeContext?.isHighAltitude && (
+                <span className="badge badge-amber" title={liveMatch.altitudeContext.note}>
+                  🏔️ {liveMatch.altitudeContext.city} 고지대 {liveMatch.altitudeContext.elevationM.toLocaleString()}m
+                </span>
+              )}
+              {liveMatch.garbageTimeActive && (
+                <span className="badge badge-red">🧹 가비지타임</span>
+              )}
+              <span
+                className={`badge ${
+                  userSchemeMatchup.verdict === 'advantage'
+                    ? 'badge-green'
+                    : userSchemeMatchup.verdict === 'disadvantage'
+                      ? 'badge-red'
+                      : 'badge-muted'
+                } font-mono`}
+                title={userSchemeMatchup.reason}
+              >
+                7×6 상성 {userSchemeMatchup.pctDelta > 0 ? `+${userSchemeMatchup.pctDelta}%` : `${userSchemeMatchup.pctDelta}%`}
+              </span>
               {liveMatch.userCoaching.momentumBoost > 0 && (
                 <span className="badge badge-green">🔥 작전 집중 버프 ({liveMatch.userCoaching.momentumBoost})</span>
               )}
@@ -660,29 +678,91 @@ export function LiveMatchModal() {
                 </div>
               </div>
 
-              {/* Tactical Quick Switches */}
+              {/* Phase 31: Interactive Halftime Tactical Adjustment Panel */}
+              {liveMatch.halftimeAdjustment?.available && (
+                <div
+                  id="live-halftime-adjustment-panel"
+                  className="live-coach-block"
+                  style={{
+                    borderColor: liveMatch.halftimeAdjustment.userApplied
+                      ? 'rgba(74, 222, 128, 0.45)'
+                      : 'rgba(253, 185, 39, 0.6)',
+                    background: 'rgba(253, 185, 39, 0.08)',
+                  }}
+                >
+                  <div className="live-coach-label" style={{ color: '#fde68a', justifyContent: 'space-between' }}>
+                    <span>🧠 하프타임 전술 조정 (3~4Q 반영)</span>
+                    <span className={`badge ${liveMatch.halftimeAdjustment.userApplied ? 'badge-green' : 'badge-amber'}`} style={{ fontSize: 9.5 }}>
+                      {liveMatch.halftimeAdjustment.userApplied ? '적용 완료' : '선택 가능'}
+                    </span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 4 }}>
+                    {HALFTIME_ADJUSTMENT_OPTIONS.map((opt) => {
+                      const chosen = liveMatch.halftimeAdjustment?.userChoiceId === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          id={`btn-live-halftime-${opt.id}`}
+                          type="button"
+                          className={`btn btn-sm ${chosen ? 'btn-primary' : ''}`}
+                          disabled={Boolean(liveMatch.halftimeAdjustment?.userApplied) || liveMatch.status === 'finished'}
+                          style={{
+                            flexDirection: 'column',
+                            alignItems: 'flex-start',
+                            gap: 1,
+                            padding: '5px 7px',
+                            fontSize: 10.5,
+                          }}
+                          title={opt.description}
+                          onClick={() => applyLiveHalftimeChoice(opt.id)}
+                        >
+                          <span style={{ fontWeight: 700 }}>{opt.shortTitle}</span>
+                          <span style={{ fontSize: 9, opacity: 0.82 }}>{opt.effectBadge}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {liveMatch.halftimeAdjustment.userNote && (
+                    <div style={{ fontSize: 10.5, color: '#86efac', marginTop: 5 }}>
+                      {liveMatch.halftimeAdjustment.userNote}
+                    </div>
+                  )}
+                  {liveMatch.halftimeAdjustment.aiNote && (
+                    <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>
+                      상대 감독: {liveMatch.halftimeAdjustment.aiNote}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Tactical Quick Switches (7 Offense + 6 Defense) */}
               <div className="live-coach-block">
-                <div className="live-coach-label">공격 · 수비 · 템포 실시간 변경</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 4, marginBottom: 6 }}>
+                <div className="live-coach-label" style={{ justifyContent: 'space-between' }}>
+                  <span>공격 7종 · 수비 6종 · 템포 실시간 변경</span>
+                  <span className="font-mono" style={{ fontSize: 10, color: userSchemeMatchup.verdict === 'advantage' ? '#4ade80' : userSchemeMatchup.verdict === 'disadvantage' ? '#fb7185' : '#94a3b8' }}>
+                    {userSchemeMatchup.pctDelta > 0 ? `+${userSchemeMatchup.pctDelta}%` : `${userSchemeMatchup.pctDelta}%`}
+                  </span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, marginBottom: 6 }}>
                   {OFFENSE_BTNS.map((o) => (
                     <button
                       key={o.id}
                       id={`btn-live-off-${o.id}`}
                       className={`btn btn-sm ${userTactics.offense === o.id ? 'btn-primary' : ''}`}
-                      style={{ justifyContent: 'center', fontSize: 11, padding: '4px 6px' }}
+                      style={{ justifyContent: 'center', fontSize: 10.5, padding: '4px 5px' }}
                       onClick={() => updateLiveCoaching({ tactics: { ...userTactics, offense: o.id } })}
                     >
                       {o.label}
                     </button>
                   ))}
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 4, marginBottom: 6 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4, marginBottom: 6 }}>
                   {DEFENSE_BTNS.map((d) => (
                     <button
                       key={d.id}
                       id={`btn-live-def-${d.id}`}
                       className={`btn btn-sm ${userTactics.defense === d.id ? 'btn-sky' : ''}`}
-                      style={{ justifyContent: 'center', fontSize: 11, padding: '4px 6px' }}
+                      style={{ justifyContent: 'center', fontSize: 10.5, padding: '4px 5px' }}
                       onClick={() => updateLiveCoaching({ tactics: { ...userTactics, defense: d.id } })}
                     >
                       {d.label}

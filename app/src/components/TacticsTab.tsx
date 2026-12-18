@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { AlertTriangle, CheckCircle2, ShieldCheck, Sliders, Star } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Mountain, ShieldCheck, Sliders, Sparkles, Star } from 'lucide-react';
 import {
   evaluateDefenseTacticFit,
   evaluateLineupStructureAndTactics,
@@ -7,23 +7,19 @@ import {
   type FitGrade,
 } from '../engine/lineupStructureEngine';
 import { getLoadManagementLabel } from '../engine/medicalEngine';
+import {
+  DEFENSIVE_SCHEMES,
+  HALFTIME_ADJUSTMENT_OPTIONS,
+  OFFENSIVE_SCHEMES,
+  evaluateHalftimeAdjustment,
+  evaluateSchemeMatchup,
+  getCoachSchemeSynergy,
+  getFullSchemeMatchupMatrix,
+  getVenueAltitudeContext,
+} from '../engine/tacticsMatchupEngine';
 import { useGameStore } from '../store/gameStore';
 import type { TeamTactics } from '../types/game';
 import { getOvrTier } from '../utils/format';
-
-const OFFENSE_OPTIONS: { id: TeamTactics['offense']; name: string }[] = [
-  { id: 'balanced', name: '밸런스 오펜스 (Balanced)' },
-  { id: 'pace_space', name: '페이스 & 스페이스 (Pace & Space)' },
-  { id: 'motion', name: '모션 오펜스 (Motion)' },
-  { id: 'paint_attack', name: '페인트 어택 (Paint Attack)' },
-];
-
-const DEFENSE_OPTIONS: { id: TeamTactics['defense']; name: string }[] = [
-  { id: 'man', name: '기본 맨투맨 (Man-to-Man)' },
-  { id: 'switch_all', name: '스위치 올 (Switch Everything)' },
-  { id: 'drop', name: '드롭 커버리지 (Drop Coverage)' },
-  { id: 'press', name: '풀코트 프레스 (Full-Court Press)' },
-];
 
 const PACE_OPTIONS: { id: TeamTactics['pace']; name: string; desc: string }[] = [
   { id: 'slow', name: '느림 (Slow)', desc: '하프코트 지공 (-3.0 포제션)' },
@@ -46,7 +42,7 @@ function fmtSigned(v: number): string {
 const DEFAULT_TACTICS: TeamTactics = { offense: 'balanced', defense: 'man', pace: 'normal' };
 
 export function TacticsTab() {
-  const { teams, userTeamId, updateTactics, toggleStarter } = useGameStore();
+  const { teams, userTeamId, schedule, currentDate, updateTactics, toggleStarter } = useGameStore();
   const team = teams.find((t) => t.id === userTeamId);
 
   const tactics: TeamTactics = team?.tactics ?? DEFAULT_TACTICS;
@@ -74,18 +70,60 @@ export function TacticsTab() {
   );
 
   const offenseFits = useMemo(
-    () => Object.fromEntries(OFFENSE_OPTIONS.map((o) => [o.id, evaluateOffenseTacticFit(orderedRotation, o.id)])),
+    () => Object.fromEntries(OFFENSIVE_SCHEMES.map((o) => [o.id, evaluateOffenseTacticFit(orderedRotation, o.id)])),
     [orderedRotation]
   );
   const defenseFits = useMemo(
-    () => Object.fromEntries(DEFENSE_OPTIONS.map((o) => [o.id, evaluateDefenseTacticFit(orderedRotation, o.id)])),
+    () => Object.fromEntries(DEFENSIVE_SCHEMES.map((o) => [o.id, evaluateDefenseTacticFit(orderedRotation, o.id)])),
     [orderedRotation]
   );
+
+  const matchupMatrix = useMemo(() => getFullSchemeMatchupMatrix(), []);
+
+  // 다음 경기 및 다가오는 DEN/UTA 고지대 원정 탐색
+  const { nextOpponent, nextGameAltitude, upcomingAltitudeAway } = useMemo(() => {
+    if (!team) return { nextOpponent: null, nextGameAltitude: null, upcomingAltitudeAway: null };
+    const teamMap = new Map(teams.map((t) => [t.id, t]));
+    const upcoming = schedule
+      .filter((g) => !g.played && g.date >= currentDate && (g.homeTeamId === team.id || g.awayTeamId === team.id))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const nextG = upcoming[0];
+    const oppId = nextG ? (nextG.homeTeamId === team.id ? nextG.awayTeamId : nextG.homeTeamId) : null;
+    const opp = oppId ? (teamMap.get(oppId) ?? null) : null;
+    const nextHome = nextG ? teamMap.get(nextG.homeTeamId) : null;
+    const nextAlt =
+      nextG && nextG.awayTeamId === team.id && nextHome
+        ? getVenueAltitudeContext(nextHome.abbr)
+        : null;
+
+    const altTrip = upcoming.find((g) => {
+      if (g.awayTeamId !== team.id) return false;
+      const h = teamMap.get(g.homeTeamId);
+      return h ? getVenueAltitudeContext(h.abbr).isHighAltitude : false;
+    });
+    const altTripHome = altTrip ? teamMap.get(altTrip.homeTeamId) : null;
+    return {
+      nextOpponent: opp,
+      nextGameAltitude: nextAlt?.isHighAltitude ? nextAlt : null,
+      upcomingAltitudeAway:
+        altTrip && altTripHome
+          ? { date: altTrip.date, ctx: getVenueAltitudeContext(altTripHome.abbr) }
+          : null,
+    };
+  }, [team, teams, schedule, currentDate]);
 
   if (!team) return null;
 
   const startersAvgOvr =
     starters.length > 0 ? (starters.reduce((a, p) => a + p.ovr, 0) / starters.length).toFixed(1) : '-';
+  const coachSyn = getCoachSchemeSynergy(team, tactics);
+  const oppDefScheme = nextOpponent?.tactics?.defense ?? 'man';
+  const nextMatchup = evaluateSchemeMatchup(tactics.offense, oppDefScheme);
+  const halftimeSuccessPreview = evaluateHalftimeAdjustment({
+    coachRating: team.coach.rating ?? 82,
+    choiceId: 'counter_defense',
+    roll: 0,
+  }).successProb;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -103,11 +141,16 @@ export function TacticsTab() {
             <span className={`badge ${gradeBadgeClass(diag.defenseFit.grade)}`}>
               수비 궁합 {diag.defenseFit.grade} ({diag.defenseFit.fitScore}점)
             </span>
+            {coachSyn.note && (
+              <span className="badge badge-amber" style={{ fontSize: 10.5 }}>
+                ✨ {coachSyn.note}
+              </span>
+            )}
             <span
               className={`badge ${diag.totalOffDelta + diag.totalDefDelta >= 0 ? 'badge-green' : 'badge-red'}`}
               style={{ fontFamily: 'var(--font-mono)' }}
             >
-              총 전술·구조 효과: OFF {fmtSigned(diag.totalOffDelta)} / DEF {fmtSigned(diag.totalDefDelta)}
+              총 전술·구조 효과: OFF {fmtSigned(diag.totalOffDelta + coachSyn.offBonus)} / DEF {fmtSigned(diag.totalDefDelta + coachSyn.defBonus)}
             </span>
           </div>
         </div>
@@ -173,23 +216,215 @@ export function TacticsTab() {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(340px, 0.86fr) minmax(0, 1.44fr)', gap: 18, alignItems: 'start' }}>
-        {/* Tactical Schemes with Live Roster Fit Preview */}
+      {/* Phase 31: 7×6 Offensive vs Defensive Scheme Matchup Matrix + Altitude & Halftime Readiness */}
+      <div
+        id="tactics-matchup-matrix-panel"
+        style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.45fr) minmax(300px, 0.85fr)', gap: 16, alignItems: 'start' }}
+      >
+        <div className="panel" style={{ borderColor: 'rgba(253, 185, 39, 0.32)' }}>
+          <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <h2 className="panel-title">
+              <Sparkles size={16} color="#fdb927" />
+              공격 7종 × 수비 6종 전술 스킴 상성 매트릭스
+            </h2>
+            {nextOpponent && (
+              <span className="badge badge-sky font-mono" style={{ fontSize: 10.5 }}>
+                다음 상대 {nextOpponent.abbr} ({nextMatchup.pctDelta >= 0 ? `+${nextMatchup.pctDelta}%` : `${nextMatchup.pctDelta}%`})
+              </span>
+            )}
+          </div>
+          <div className="table-wrap">
+            <table className="data-table" style={{ fontSize: 11.5 }}>
+              <thead>
+                <tr>
+                  <th style={{ minWidth: 118 }}>공격 \ 수비</th>
+                  {DEFENSIVE_SCHEMES.map((d) => (
+                    <th
+                      key={d.id}
+                      style={{
+                        textAlign: 'center',
+                        color: oppDefScheme === d.id ? '#38bdf8' : undefined,
+                        background: oppDefScheme === d.id ? 'rgba(56, 189, 248, 0.1)' : undefined,
+                      }}
+                    >
+                      {d.shortName}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {OFFENSIVE_SCHEMES.map((off, rIdx) => {
+                  const isMyOff = tactics.offense === off.id;
+                  return (
+                    <tr key={off.id} className={isMyOff ? 'row-selected' : ''}>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() => updateTactics({ ...tactics, offense: off.id })}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            padding: 0,
+                            color: isMyOff ? '#fdb927' : 'var(--text-primary)',
+                            fontWeight: isMyOff ? 800 : 600,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            fontSize: 11.5,
+                          }}
+                        >
+                          {isMyOff ? '▶ ' : ''}
+                          {off.shortName}
+                        </button>
+                      </td>
+                      {matchupMatrix[rIdx].map((cell) => {
+                        const isTargetCell = isMyOff && oppDefScheme === cell.defense;
+                        const bg =
+                          cell.verdict === 'advantage'
+                            ? 'rgba(34, 197, 94, 0.16)'
+                            : cell.verdict === 'disadvantage'
+                              ? 'rgba(232, 23, 75, 0.16)'
+                              : 'rgba(148, 163, 184, 0.08)';
+                        const color =
+                          cell.verdict === 'advantage'
+                            ? '#4ade80'
+                            : cell.verdict === 'disadvantage'
+                              ? '#fb7185'
+                              : '#cbd5e1';
+                        return (
+                          <td
+                            key={cell.defense}
+                            title={`${off.shortName} vs ${cell.defense}: ${cell.reason}`}
+                            style={{
+                              textAlign: 'center',
+                              padding: '5px 4px',
+                            }}
+                          >
+                            <div
+                              className="font-mono"
+                              style={{
+                                background: bg,
+                                color,
+                                border: isTargetCell ? '1.5px solid #fdb927' : '1px solid transparent',
+                                borderRadius: 6,
+                                padding: '3px 4px',
+                                fontWeight: 700,
+                                fontSize: 11,
+                              }}
+                            >
+                              {cell.pctDelta > 0 ? `+${cell.pctDelta.toFixed(1)}%` : `${cell.pctDelta.toFixed(1)}%`}
+                            </div>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div style={{ padding: '8px 14px', fontSize: 11.5, color: 'var(--text-secondary)', borderTop: '1px solid var(--border-subtle)' }}>
+            💡 <strong>현재 상성 요약:</strong> {nextMatchup.reason}
+          </div>
+        </div>
+
+        {/* Right: Denver/Utah Altitude Warning + Halftime Coach Adjustment Preview */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div
+            id="tactics-altitude-card"
+            className="panel"
+            style={{
+              borderColor: nextGameAltitude ? 'rgba(232, 23, 75, 0.5)' : 'rgba(253, 185, 39, 0.35)',
+            }}
+          >
+            <div className="panel-header">
+              <h3 className="panel-title" style={{ fontSize: 13.5 }}>
+                <Mountain size={15} color="#fdb927" />
+                원정 고지대 피로 &amp; 로테이션 대비
+              </h3>
+              <span className={`badge ${nextGameAltitude ? 'badge-red' : 'badge-amber'} font-mono`} style={{ fontSize: 10 }}>
+                {nextGameAltitude ? `${nextGameAltitude.elevationM.toLocaleString()}m 경고` : 'DEN · UTA'}
+              </span>
+            </div>
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12 }}>
+              {nextGameAltitude ? (
+                <div style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(232, 23, 75, 0.12)', border: '1px solid rgba(232, 23, 75, 0.4)', color: '#fda4af' }}>
+                  <strong>🚨 다음 경기 고지대 원정!</strong> {nextGameAltitude.note}
+                </div>
+              ) : upcomingAltitudeAway ? (
+                <div style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(253, 185, 39, 0.1)', border: '1px solid rgba(253, 185, 39, 0.35)', color: '#fde68a' }}>
+                  <strong>📅 예정 고지대 원정 ({upcomingAltitudeAway.date}):</strong> {upcomingAltitudeAway.ctx.note}
+                </div>
+              ) : (
+                <div style={{ color: 'var(--text-secondary)' }}>
+                  덴버(1,609m · 후반 체력소모 +18% · 4Q -8%) 및 유타(1,288m · 4Q -3%) 원정 시 자동으로 10인 로테이션 확장과 4쿼터 체력 관리가 반영됩니다.
+                </div>
+              )}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }} className="font-mono">
+                <div style={{ padding: '7px 9px', borderRadius: 6, background: '#0b1220', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Denver (Ball Arena)</div>
+                  <div style={{ fontWeight: 700, color: '#fb7185' }}>1,609m · 체력 +18%</div>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>원정 4Q 효율 -8%</div>
+                </div>
+                <div style={{ padding: '7px 9px', borderRadius: 6, background: '#0b1220', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Utah (Delta Center)</div>
+                  <div style={{ fontWeight: 700, color: '#fdb927' }}>1,288m · 체력 +9%</div>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>원정 4Q 효율 -3%</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="panel" style={{ borderColor: 'rgba(56, 189, 248, 0.3)' }}>
+            <div className="panel-header">
+              <h3 className="panel-title" style={{ fontSize: 13.5 }}>
+                🧠 하프타임 전술 조정 역량 (HC {team.coach.name})
+              </h3>
+              <span className="badge badge-sky font-mono" style={{ fontSize: 10.5 }}>
+                성공률 {halftimeSuccessPreview}%
+              </span>
+            </div>
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11.5 }}>
+              <div style={{ color: 'var(--text-secondary)' }}>
+                라이브 경기 Q2 종료(하프타임) 시 아래 4종 조정 카드를 직접 선택해 후반 3~4쿼터 흐름을 바꿀 수 있습니다.
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                {HALFTIME_ADJUSTMENT_OPTIONS.map((opt) => (
+                  <div
+                    key={opt.id}
+                    style={{
+                      padding: '6px 8px',
+                      borderRadius: 6,
+                      background: 'var(--bg-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: 11 }}>{opt.shortTitle}</div>
+                    <div style={{ fontSize: 10, color: '#38bdf8', marginTop: 2 }}>{opt.effectBadge}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(350px, 0.92fr) minmax(0, 1.38fr)', gap: 18, alignItems: 'start' }}>
+        {/* Tactical Schemes (7 Offense + 6 Defense) with Live Roster Fit Preview */}
         <div className="panel">
           <div className="panel-header">
             <h2 className="panel-title">
               <Sliders size={17} color="#38bdf8" />
-              팀 전술 설정 (로스터 적합도 실시간 반영)
+              팀 전술 설정 (공격 7종 · 수비 6종)
             </h2>
             <span className="badge badge-amber">HC {team.coach.name} ({team.coach.archetype})</span>
           </div>
           <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div>
               <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8 }}>
-                공격 시스템 (OFFENSIVE SCHEME)
+                공격 시스템 (7 OFFENSIVE SCHEMES)
               </div>
-              <div style={{ display: 'grid', gap: 8 }}>
-                {OFFENSE_OPTIONS.map((opt) => {
+              <div style={{ display: 'grid', gap: 7 }}>
+                {OFFENSIVE_SCHEMES.map((opt) => {
                   const fit = offenseFits[opt.id];
                   return (
                     <button
@@ -204,13 +439,18 @@ export function TacticsTab() {
                       onClick={() => updateTactics({ ...tactics, offense: opt.id })}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontWeight: 700, fontSize: 13 }}>{opt.name}</span>
+                        <span style={{ fontWeight: 700, fontSize: 12.5 }}>
+                          <span className="font-mono" style={{ color: 'var(--text-muted)', fontSize: 10.5, marginRight: 5 }}>
+                            {opt.code}
+                          </span>
+                          {opt.name}
+                        </span>
                         <span className={`badge ${gradeBadgeClass(fit.grade)}`} style={{ fontSize: 10.5 }}>
                           {fit.grade}급 · OFF {fmtSigned(fit.offDelta)}
                           {Math.abs(fit.defDelta) >= 0.05 ? ` / DEF ${fmtSigned(fit.defDelta)}` : ''}
                         </span>
                       </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>{fit.summary}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{fit.summary}</div>
                     </button>
                   );
                 })}
@@ -219,10 +459,10 @@ export function TacticsTab() {
 
             <div>
               <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8 }}>
-                수비 시스템 (DEFENSIVE SCHEME)
+                수비 시스템 (6 DEFENSIVE SCHEMES)
               </div>
-              <div style={{ display: 'grid', gap: 8 }}>
-                {DEFENSE_OPTIONS.map((opt) => {
+              <div style={{ display: 'grid', gap: 7 }}>
+                {DEFENSIVE_SCHEMES.map((opt) => {
                   const fit = defenseFits[opt.id];
                   return (
                     <button
@@ -237,13 +477,18 @@ export function TacticsTab() {
                       onClick={() => updateTactics({ ...tactics, defense: opt.id })}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontWeight: 700, fontSize: 13 }}>{opt.name}</span>
+                        <span style={{ fontWeight: 700, fontSize: 12.5 }}>
+                          <span className="font-mono" style={{ color: 'var(--text-muted)', fontSize: 10.5, marginRight: 5 }}>
+                            {opt.code}
+                          </span>
+                          {opt.name}
+                        </span>
                         <span className={`badge ${gradeBadgeClass(fit.grade)}`} style={{ fontSize: 10.5 }}>
                           {fit.grade}급 · DEF {fmtSigned(fit.defDelta)}
                           {Math.abs(fit.offDelta) >= 0.05 ? ` / OFF ${fmtSigned(fit.offDelta)}` : ''}
                         </span>
                       </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>{fit.summary}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 3 }}>{fit.summary}</div>
                     </button>
                   );
                 })}

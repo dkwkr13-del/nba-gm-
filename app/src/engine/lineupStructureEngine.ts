@@ -225,7 +225,88 @@ export function evaluateOffenseTacticFit(
     return { id: 'motion', fitScore: score, grade: gradeOf(score), offDelta, defDelta, paceDelta: 0, summary };
   }
 
-  // paint_attack
+  if (offense === 'pick_and_roll') {
+    const handlers5 = top5.filter(isPrimaryHandler).length;
+    const maxHandle5 = top5.reduce(
+      (m, p) => Math.max(m, p.subRatings ? (p.subRatings.ballHandle * 0.6 + p.subRatings.passVision * 0.4) : p.ratings.ply),
+      0
+    );
+    const rollBigs5 = top5.filter((p) => {
+      const isBig = p.pos.includes('C') || p.pos.includes('PF');
+      const fin = p.subRatings ? (p.subRatings.standingDunk + p.subRatings.closeShot) / 2 : p.ratings.off;
+      return isBig && fin >= 75;
+    }).length;
+    const raw =
+      26 +
+      Math.min(2, handlers5) * 14 +
+      Math.min(2, rollBigs5) * 14 +
+      (maxHandle5 - 76) * 1.4 +
+      Math.min(3, shooters5) * 5 -
+      Math.max(0, nonShooters5 - 2) * 10;
+    const score = clamp(Math.round(raw), 12, 98);
+    const offDelta = r2(clamp((score - 53) * 0.038, -1.25, 1.45));
+    const summary =
+      handlers5 === 0
+        ? '메인 볼핸들러 부재 — 픽앤롤 1차 전개 불가'
+        : rollBigs5 === 0
+          ? '롤맨 피니셔 부족 — 2대2 림 압박 위력 저하'
+          : score >= 70
+            ? `엘리트 핸들러(${Math.round(maxHandle5)}) + 롤맨(${rollBigs5}인) — 픽앤롤 시너지 극대화`
+            : '표준 2대2 픽앤롤 전개 — 무난한 공격 효율';
+    return { id: 'pick_and_roll', fitScore: score, grade: gradeOf(score), offDelta, defDelta: 0, paceDelta: 0.3, summary };
+  }
+
+  if (offense === 'iso_ball') {
+    const sortedOff = [...top5].sort((a, b) => b.ratings.off - a.ratings.off);
+    const ace = sortedOff[0];
+    const aceScore = ace
+      ? ace.subRatings
+        ? ace.subRatings.ballHandle * 0.35 + ace.subRatings.midRange * 0.25 + ace.subRatings.drivingLayup * 0.2 + ace.subRatings.threePoint * 0.2
+        : ace.ratings.off
+      : 72;
+    const aceOvr = ace?.ovr ?? 75;
+    const raw =
+      22 +
+      (aceOvr - 78) * 3.2 +
+      (aceScore - 76) * 1.5 +
+      shooters5 * 6 -
+      Math.max(0, nonShooters5 - 2) * 10 -
+      Math.max(0, ballHogs5 - 1) * 14;
+    const score = clamp(Math.round(raw), 10, 98);
+    const offDelta = r2(clamp((score - 54) * 0.04, -1.4, 1.5));
+    const summary =
+      aceOvr >= 88
+        ? `슈퍼스타 에이스(${ace?.name} OVR ${aceOvr}) 중심 1:1 미스매치 사냥 최적`
+        : aceOvr >= 82
+          ? `1옵션(${ace?.name}) 중심 아이솔레이션 가능 — 스페이싱 확보 시 유효`
+          : `확실한 엘리트 1옵션 부재(최고 OVR ${aceOvr}) — 아이솔레이션 비효율`;
+    return { id: 'iso_ball', fitScore: score, grade: gradeOf(score), offDelta, defDelta: 0.1, paceDelta: -1.4, summary };
+  }
+
+  if (offense === 'triangle') {
+    const avgIq5 = top5.reduce((s, p) => s + (p.subRatings ? (p.subRatings.shotIQ + p.subRatings.passIQ) / 2 : p.ratings.iq), 0) / n5;
+    const postPassBig = top5.some(
+      (p) => (p.pos.includes('C') || p.pos.includes('PF')) && (p.subRatings ? (p.subRatings.postControl + p.subRatings.passVision) / 2 >= 72 : p.ratings.ply >= 72)
+    );
+    const raw =
+      30 +
+      (avgIq5 - 73) * 2.2 +
+      (avgPassIq5 - 72) * 1.3 +
+      (postPassBig ? 14 : -6) -
+      ballHogs5 * 16;
+    const score = clamp(Math.round(raw), 10, 98);
+    const offDelta = r2(clamp((score - 53) * 0.036, -1.2, 1.35));
+    const defDelta = r2(score >= 65 ? 0.35 : 0);
+    const summary =
+      score >= 70
+        ? `전 포지션 고IQ(${Math.round(avgIq5)})${postPassBig ? '·포스트 허브' : ''} — 트라이앵글 턴오버 억제·안정 전개`
+        : ballHogs5 > 0
+          ? `볼호그 ${ballHogs5}인 포함 — 트라이앵글 리드앤리액트 전개 정체`
+          : `팀 BQ(${Math.round(avgIq5)}) 부족 — 복잡한 트라이앵글 스페이싱 소화 미흡`;
+    return { id: 'triangle', fitScore: score, grade: gradeOf(score), offDelta, defDelta, paceDelta: -0.9, summary };
+  }
+
+  // paint_attack (포스트업 & 페인트 어택)
   // 림 피니시 능력 + 최소 2인의 외곽 스페이서가 있어야 페인트 공략이 통함
   const spacingPenalty = nonShooters5 >= 3 ? (nonShooters5 - 2) * 18 : 0;
   const raw = 38 + (avgRimFin5 - 74) * 2.2 + Math.min(3, shooters5) * 6 - spacingPenalty;
@@ -320,6 +401,44 @@ export function evaluateDefenseTacticFit(
           ? `확실한 림 앵커(림수비 ${Math.round(maxRimDef5)}) — 페인트존 억제 극대화`
           : `림 수비/스크린 대처 보통 — 중거리 풀업 허용 주의`;
     return { id: 'drop', fitScore: score, grade: gradeOf(score), offDelta: 0, defDelta, paceDelta: -1.0, summary };
+  }
+
+  if (defense === 'zone_23') {
+    const avgHelpIq5 =
+      top5.reduce((s, p) => s + (p.subRatings ? p.subRatings.helpDefIQ : p.ratings.iq), 0) / n5;
+    const raw =
+      28 +
+      Math.min(2, rimProtectors5) * 14 +
+      (avgHelpIq5 - 73) * 1.8 +
+      (maxRimDef5 - 75) * 1.1;
+    const score = clamp(Math.round(raw), 12, 98);
+    const defDelta = r2(clamp((score - 52) * 0.036, -1.3, 1.35));
+    const summary =
+      score >= 70
+        ? `헬프 수비 IQ(${Math.round(avgHelpIq5)})·림 수비(${Math.round(maxRimDef5)}) 우수 — 2-3 지역방어로 페인트 봉쇄`
+        : rimProtectors5 === 0
+          ? '중앙 림 앵커 부재 — 2-3 지역방어 하이포스트·골밑 동시 붕괴 위험'
+          : '헬프 로테이션 보통 — 외곽 3점 코너 클로즈아웃 주의';
+    return { id: 'zone_23', fitScore: score, grade: gradeOf(score), offDelta: 0, defDelta, paceDelta: -0.8, summary };
+  }
+
+  if (defense === 'blitz_pnr') {
+    const raw =
+      28 +
+      (avgPerimDef5 - 74) * 1.7 +
+      (avgSteal8 - 73) * 1.5 +
+      (avgAgility5 - 74) * 1.1 -
+      pureBigs5 * 10;
+    const score = clamp(Math.round(raw), 10, 98);
+    const defDelta = r2(clamp((score - 54) * 0.04, -1.35, 1.5));
+    const offDelta = r2(score >= 68 ? -0.15 : -0.45);
+    const summary =
+      score >= 70
+        ? `외곽 압박(${Math.round(avgPerimDef5)})·스틸(${Math.round(avgSteal8)}) 우수 — 상대 볼핸들러 블리츠 봉쇄`
+        : pureBigs5 >= 2
+          ? '둔중한 빅맨 다수 — 블리츠 후 로테이션 복귀 지연으로 4대3 실점'
+          : '외곽 압박력·회복 속도 부족 — 블리츠 시 오픈 패스 헌납 주의';
+    return { id: 'blitz_pnr', fitScore: score, grade: gradeOf(score), offDelta, defDelta, paceDelta: 1.1, summary };
   }
 
   // press (풀코트 프레스)

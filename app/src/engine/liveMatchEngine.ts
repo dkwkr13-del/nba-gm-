@@ -1,5 +1,6 @@
 import type {
   GameResult,
+  HalftimeAdjustmentId,
   HiddenArchetypeTrigger,
   LiveFoulStrategy,
   LiveMatchState,
@@ -24,6 +25,12 @@ import {
 } from './hiddenArchetypeEngine';
 import { hasMinuteRestriction, shouldRestPlayerForGame } from './medicalEngine';
 import { chooseAiSeriesAdjustment, getPlayoffAdjustmentMeta } from './playoffTacticsEngine';
+import {
+  chooseAiHalftimeAdjustment,
+  evaluateHalftimeAdjustment,
+  evaluateSchemeMatchup,
+  getVenueAltitudeContext,
+} from './tacticsMatchupEngine';
 
 const DEFAULT_TACTICS: TeamTactics = {
   offense: 'balanced',
@@ -59,7 +66,7 @@ function getLiveRotation(team: Team, isB2B: boolean, isPlayoff: boolean): Player
       if (aStart !== bStart) return aStart - bStart;
       return Number(a.isTwoWay) - Number(b.isTwoWay) || b.ovr - a.ovr;
     })
-    .slice(0, 10);
+    .slice(0, 11);
 }
 
 /** HD 능력치 포인트 → 라이브 슛 성공률 환산 (8pt ≈ +2.4%p) */
@@ -88,6 +95,8 @@ function toLivePlayers(
       ovr: p.ovr,
       ratings: { ...p.ratings },
       onCourt: idx < 5,
+      isStarter: idx < 5,
+      plusMinus: 0,
       stamina: !isPlayoff && hasMinuteRestriction(p) ? Math.min(startStamina, 86) : startStamina,
       fouls: 0,
       secondsPlayed: 0,
@@ -213,6 +222,7 @@ export function createLiveMatchSession(params: {
   const aiAdj: PlayoffAdjustmentId = params.isPlayoff
     ? chooseAiSeriesAdjustment(oppTeam, userTeam)
     : 'balanced_default';
+  const altitudeContext = getVenueAltitudeContext(params.homeTeam.abbr);
 
   const base: LiveMatchState = {
     mode: params.mode,
@@ -270,6 +280,19 @@ export function createLiveMatchSession(params: {
       awayTov: 0,
     },
     lastAction: null,
+    altitudeContext: altitudeContext.isHighAltitude ? altitudeContext : undefined,
+    halftimeAdjustment: {
+      available: false,
+      userApplied: false,
+      aiApplied: false,
+      homeSecondHalfOffBonus: 0,
+      homeSecondHalfDefBonus: 0,
+      awaySecondHalfOffBonus: 0,
+      awaySecondHalfDefBonus: 0,
+    },
+    garbageTimeActive: false,
+    homeCoachRating: params.homeTeam.coach.rating ?? 82,
+    awayCoachRating: params.awayTeam.coach.rating ?? 82,
     status: 'playing',
     overtime: false,
     committed: false,
@@ -283,7 +306,7 @@ export function createLiveMatchSession(params: {
     quarter: 1,
     clock: '12:00',
     teamId: params.homeTeam.id,
-    text: `🏀 팁오프! ${params.awayTeam.abbr} @ ${params.homeTeam.abbr} ${params.eventLabel ? `[${params.eventLabel}] ` : ''}경기 시작!`,
+    text: `🏀 팁오프! ${params.awayTeam.abbr} @ ${params.homeTeam.abbr} ${params.eventLabel ? `[${params.eventLabel}] ` : ''}${altitudeContext.isHighAltitude ? `🏔️ ${altitudeContext.city} 고지대(${altitudeContext.elevationM.toLocaleString()}m) 원정 경기 시작!` : '경기 시작!'}`,
     type: 'quarter',
     homeScore: 0,
     awayScore: 0,
@@ -305,15 +328,20 @@ function pickWeighted<T>(items: T[], weights: number[], rand: () => number): T {
 }
 
 function addScore(state: LiveMatchState, teamId: string, pts: number) {
+  if (pts <= 0) return;
   const qIdx = state.quarter - 1;
   if (teamId === state.homeTeamId) {
     state.homeScore += pts;
     while (state.homeQuarters.length <= qIdx) state.homeQuarters.push(0);
     state.homeQuarters[qIdx] += pts;
+    for (const p of state.homePlayers) if (p.onCourt) p.plusMinus = (p.plusMinus ?? 0) + pts;
+    for (const p of state.awayPlayers) if (p.onCourt) p.plusMinus = (p.plusMinus ?? 0) - pts;
   } else {
     state.awayScore += pts;
     while (state.awayQuarters.length <= qIdx) state.awayQuarters.push(0);
     state.awayQuarters[qIdx] += pts;
+    for (const p of state.awayPlayers) if (p.onCourt) p.plusMinus = (p.plusMinus ?? 0) + pts;
+    for (const p of state.homePlayers) if (p.onCourt) p.plusMinus = (p.plusMinus ?? 0) - pts;
   }
 }
 
@@ -340,7 +368,30 @@ function pushEvent(
   });
 }
 
-function autoManageAiLineup(players: LivePlayerState[], quarter: number, clockSec: number) {
+function autoManageAiLineup(
+  players: LivePlayerState[],
+  quarter: number,
+  clockSec: number,
+  garbageTimeActive = false
+) {
+  // Phase 31: 20점차 이상 가비지타임 → 주전 조기 휴식 & 벤치 6~11번 투입
+  if (garbageTimeActive) {
+    const eligible = players.filter((p) => p.fouls < 6);
+    if (eligible.length >= 5) {
+      const benchFirst = [...eligible].sort((a, b) => {
+        const aStart = a.isStarter ? 1 : 0;
+        const bStart = b.isStarter ? 1 : 0;
+        if (aStart !== bStart) return aStart - bStart;
+        return a.ovr - b.ovr;
+      });
+      const chosenIds = new Set(benchFirst.slice(0, 5).map((p) => p.playerId));
+      for (const p of players) {
+        p.onCourt = chosenIds.has(p.playerId);
+      }
+    }
+    return;
+  }
+
   const isClutch = quarter >= 4 && clockSec <= 330;
   const foulLimit = quarter === 1 ? 2 : quarter === 2 ? 3 : quarter === 3 ? 4 : 5;
   const onCourt = players.filter((p) => p.onCourt);
@@ -543,10 +594,15 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   state.clockSec = Math.max(0, state.clockSec - elapsed);
   const clockStr = formatGameClock(state.clockSec);
 
-  // Update seconds played & stamina drain/recovery
-  const drainMultOff = offTactics.pace === 'fast' ? 1.18 : offTactics.pace === 'slow' ? 0.85 : 1.0;
+  // Update seconds played & stamina drain/recovery (Phase 31: DEN/UTA 고지대 원정 체력 소모 가중)
+  const altAwayMult = state.altitudeContext?.isHighAltitude ? state.altitudeContext.awayStaminaMult : 1.0;
+  const drainMultOff =
+    (offTactics.pace === 'fast' ? 1.18 : offTactics.pace === 'slow' ? 0.85 : 1.0) *
+    (!offIsHome ? altAwayMult : 1.0);
   const drainMultDef =
-    (defTactics.defense === 'press' ? 1.32 : 1.0) * (doubleTargetOnCourt ? 1.08 : 1.0);
+    (defTactics.defense === 'press' ? 1.32 : defTactics.defense === 'blitz_pnr' ? 1.12 : 1.0) *
+    (doubleTargetOnCourt ? 1.08 : 1.0) *
+    (offIsHome ? altAwayMult : 1.0);
   for (const p of offRoster) {
     if (p.onCourt) {
       p.secondsPlayed += elapsed;
@@ -564,6 +620,9 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     }
   }
 
+  // Phase 31: 7×6 공격 vs 수비 전술 스킴 상성 계산
+  const schemeMatchup = evaluateSchemeMatchup(offTactics.offense, defTactics.defense);
+
   const isClutch = state.quarter >= 4 && state.clockSec <= 150 && Math.abs(state.homeScore - state.awayScore) <= 6;
   const userBoost = state.userCoaching.momentumBoost > 0 ? 0.032 : 0;
 
@@ -572,6 +631,9 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     let w = Math.pow(Math.max(55, p.ratings.off) / 68, 2.7) * (0.7 + (p.stamina / 100) * 0.45);
     // Phase 22: 아키타입 슛 점유(usage) — 볼호그는 슛을 독점, 롤플레이어는 양보
     w *= Math.max(0.6, 1 + (p.live2k?.archUsage ?? 0));
+    if (offTactics.offense === 'iso_ball' && offTopOvrPlayer?.playerId === p.playerId) {
+      w *= 1.38;
+    }
     if (userOnOffense && state.userCoaching.focusPlayerId === p.playerId) {
       w *= state.userCoaching.foulStrategy === 'clutch_hero' ? 2.4 : 1.45;
     }
@@ -649,9 +711,10 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
     }
   } else {
     // 4. Turnover / Steal check
-    let tovProb = 0.122 - (shooter.ratings.ply - 75) * 0.0012;
-    if (offTactics.offense === 'motion') tovProb -= 0.015;
-    if (defTactics.defense === 'press') tovProb += 0.036;
+    let tovProb = 0.122 - (shooter.ratings.ply - 75) * 0.0012 + schemeMatchup.liveTovDelta;
+    if (offTactics.offense === 'motion' || offTactics.offense === 'triangle') tovProb -= 0.014;
+    if (defTactics.defense === 'press') tovProb += 0.032;
+    if (defTactics.defense === 'blitz_pnr') tovProb += 0.02;
     if (userOnOffense && state.userCoaching.foulStrategy === 'protect_lead') tovProb -= 0.02;
     if (shooter.stamina < 40) tovProb += 0.025;
     if (isDoubleTeamed) tovProb += 0.045;
@@ -772,6 +835,14 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         } else if (offTactics.offense === 'paint_attack' || offAdj === 'attack_paint') {
           rimShare += 0.12;
           threeShare -= 0.07;
+        } else if (offTactics.offense === 'pick_and_roll') {
+          rimShare += 0.05;
+        } else if (offTactics.offense === 'triangle') {
+          threeShare -= 0.04;
+        }
+        if (defTactics.defense === 'zone_23') {
+          threeShare += 0.08;
+          rimShare -= 0.07;
         }
         if (defAdj === 'run_off_3pt') {
           threeShare = Math.max(0.12, threeShare - 0.11);
@@ -813,7 +884,19 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
               : zone === 'corner3'
                 ? 0.39
                 : 0.355;
-        makeProb += offDefDelta + staminaEff + matchupDelta;
+        makeProb += offDefDelta + staminaEff + matchupDelta + schemeMatchup.liveMakeDelta;
+        if (state.altitudeContext?.isHighAltitude && !offIsHome && state.quarter >= 4) {
+          makeProb -= (state.altitudeContext.awayQ4PenaltyPct / 100) * 0.26;
+        }
+        if (state.quarter >= 3 && state.halftimeAdjustment) {
+          const offHalfBonus = offIsHome
+            ? state.halftimeAdjustment.homeSecondHalfOffBonus
+            : state.halftimeAdjustment.awaySecondHalfOffBonus;
+          const defHalfBonus = offIsHome
+            ? state.halftimeAdjustment.awaySecondHalfDefBonus
+            : state.halftimeAdjustment.homeSecondHalfDefBonus;
+          makeProb += offHalfBonus - defHalfBonus;
+        }
         if (l2k) {
           if (isThree) makeProb += l2k.threeBonus * 0.65;
           else if (zone === 'rim') makeProb += l2k.rimBonus * 0.55;
@@ -1070,12 +1153,26 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   // Flip possession
   state.possessionTeamId = defTeamId;
 
+  // Phase 31: 4Q 5분 이내 20점차 이상 블로우아웃 시 가비지타임 자동 발동
+  const scoreMargin = Math.abs(state.homeScore - state.awayScore);
+  if (!state.garbageTimeActive && state.quarter === 4 && state.clockSec <= 300 && scoreMargin >= 20) {
+    state.garbageTimeActive = true;
+    pushEvent(state, {
+      quarter: state.quarter,
+      clock: clockStr,
+      teamId: state.homeScore >= state.awayScore ? state.homeTeamId : state.awayTeamId,
+      type: 'sub',
+      text: `🧹 [가비지타임 돌입] ${scoreMargin}점차 대승 확정 — 양 팀 주전 조기 휴식 및 벤치 유망주 대거 투입!`,
+      highlight: true,
+    });
+  }
+
   // Auto lineup management: always for AI, and for user when Coach Auto-Rotation is ON
   if (state.homeTeamId !== state.userTeamId || state.userCoaching.autoRotate) {
-    autoManageAiLineup(state.homePlayers, state.quarter, state.clockSec);
+    autoManageAiLineup(state.homePlayers, state.quarter, state.clockSec, Boolean(state.garbageTimeActive));
   }
   if (state.awayTeamId !== state.userTeamId || state.userCoaching.autoRotate) {
-    autoManageAiLineup(state.awayPlayers, state.quarter, state.clockSec);
+    autoManageAiLineup(state.awayPlayers, state.quarter, state.clockSec, Boolean(state.garbageTimeActive));
   }
 
   // 7. End-of-Quarter / Overtime / Game Finished Transitions
@@ -1091,6 +1188,42 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         p.stamina = Math.min(100, Number((p.stamina + (finishedQ === 2 ? 16 : 8)).toFixed(1)));
       }
       state.status = 'quarter_break';
+
+      // Phase 31: Q2 종료(하프타임) 시 유저 하프타임 조정 개방 + AI 감독 자동 하프타임 조정
+      if (finishedQ === 2) {
+        const userIsHome = state.userTeamId === state.homeTeamId;
+        const aiIsHome = !userIsHome;
+        const aiDiff = aiIsHome ? state.homeScore - state.awayScore : state.awayScore - state.homeScore;
+        const aiChoice = chooseAiHalftimeAdjustment({
+          scoreDiff: aiDiff,
+          isHighAltitudeAway: !aiIsHome && Boolean(state.altitudeContext?.isHighAltitude),
+          oppDefense: aiIsHome ? state.awayTactics.defense : state.homeTactics.defense,
+        });
+        const aiCoachRating = aiIsHome ? (state.homeCoachRating ?? 82) : (state.awayCoachRating ?? 82);
+        const aiEval = evaluateHalftimeAdjustment({
+          coachRating: aiCoachRating,
+          choiceId: aiChoice,
+          roll: rand(),
+        });
+        if (aiEval.staminaRecoveryBonus > 0) {
+          const aiRoster = aiIsHome ? state.homePlayers : state.awayPlayers;
+          for (const p of aiRoster) {
+            p.stamina = Math.min(100, Number((p.stamina + aiEval.staminaRecoveryBonus).toFixed(1)));
+          }
+        }
+        state.halftimeAdjustment = {
+          available: true,
+          userApplied: false,
+          aiApplied: true,
+          aiChoiceId: aiChoice,
+          aiNote: aiEval.note,
+          homeSecondHalfOffBonus: aiIsHome ? aiEval.liveMakeBonus : 0,
+          homeSecondHalfDefBonus: aiIsHome ? aiEval.liveDefBonus : 0,
+          awaySecondHalfOffBonus: !aiIsHome ? aiEval.liveMakeBonus : 0,
+          awaySecondHalfDefBonus: !aiIsHome ? aiEval.liveDefBonus : 0,
+        };
+      }
+
       pushEvent(state, {
         quarter: finishedQ,
         clock: '00:00',
@@ -1098,7 +1231,7 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
         type: 'quarter',
         text:
           finishedQ === 2
-            ? `⏸️ 전반 종료 (하프타임) — ${state.awayTeamId} ${state.awayScore} : ${state.homeScore} ${state.homeTeamId} (전 선수 체력 회복 +16%)`
+            ? `⏸️ 전반 종료 (하프타임) — ${state.awayTeamId} ${state.awayScore} : ${state.homeScore} ${state.homeTeamId} (체력 회복 +16% · 하프타임 전술 조정 개방!)`
             : `🔔 ${finishedQ}쿼터 종료 — ${state.awayTeamId} ${state.awayScore} : ${state.homeScore} ${state.homeTeamId}`,
         highlight: true,
       });
@@ -1410,10 +1543,64 @@ export function simLiveToEnd(prevState: LiveMatchState, rng?: () => number): Liv
   return state;
 }
 
-function livePlayersToBox(players: LivePlayerState[]): PlayerBoxLine[] {
+export function applyLiveHalftimeAdjustment(
+  prevState: LiveMatchState,
+  choiceId: HalftimeAdjustmentId,
+  roll?: number
+): { state: LiveMatchState; note: string } {
+  if (prevState.status === 'finished') {
+    return { state: prevState, note: '이미 종료된 경기입니다.' };
+  }
+  const state = structuredClone(prevState);
+  const userIsHome = state.userTeamId === state.homeTeamId;
+  const coachRating = userIsHome ? (state.homeCoachRating ?? 82) : (state.awayCoachRating ?? 82);
+  const evalRes = evaluateHalftimeAdjustment({ coachRating, choiceId, roll });
+
+  if (evalRes.staminaRecoveryBonus > 0) {
+    const userRoster = userIsHome ? state.homePlayers : state.awayPlayers;
+    for (const p of userRoster) {
+      p.stamina = Math.min(100, Number((p.stamina + evalRes.staminaRecoveryBonus).toFixed(1)));
+    }
+  }
+
+  const prevHalf = state.halftimeAdjustment ?? {
+    available: true,
+    userApplied: false,
+    aiApplied: false,
+    homeSecondHalfOffBonus: 0,
+    homeSecondHalfDefBonus: 0,
+    awaySecondHalfOffBonus: 0,
+    awaySecondHalfDefBonus: 0,
+  };
+
+  state.halftimeAdjustment = {
+    ...prevHalf,
+    available: true,
+    userApplied: true,
+    userChoiceId: choiceId,
+    userNote: evalRes.note,
+    homeSecondHalfOffBonus: userIsHome ? evalRes.liveMakeBonus : prevHalf.homeSecondHalfOffBonus,
+    homeSecondHalfDefBonus: userIsHome ? evalRes.liveDefBonus : prevHalf.homeSecondHalfDefBonus,
+    awaySecondHalfOffBonus: !userIsHome ? evalRes.liveMakeBonus : prevHalf.awaySecondHalfOffBonus,
+    awaySecondHalfDefBonus: !userIsHome ? evalRes.liveDefBonus : prevHalf.awaySecondHalfDefBonus,
+  };
+
+  pushEvent(state, {
+    quarter: state.quarter,
+    clock: formatGameClock(state.clockSec),
+    teamId: state.userTeamId,
+    type: 'timeout',
+    text: `🧠 [하프타임 전술 조정] ${evalRes.note} (감독 성공률 ${evalRes.successProb}%)`,
+    highlight: true,
+  });
+
+  return { state, note: evalRes.note };
+}
+
+function livePlayersToBox(players: LivePlayerState[], garbageTimeActive = false): PlayerBoxLine[] {
   return players
     .filter((p) => p.secondsPlayed > 0 || p.fga > 0 || p.fta > 0 || p.pts > 0)
-    .sort((a, b) => b.pts - a.pts || b.secondsPlayed - a.secondsPlayed)
+    .sort((a, b) => Number(Boolean(b.isStarter)) - Number(Boolean(a.isStarter)) || b.secondsPlayed - a.secondsPlayed || b.pts - a.pts)
     .map((p) => ({
       playerId: p.playerId,
       name: p.name,
@@ -1430,10 +1617,22 @@ function livePlayersToBox(players: LivePlayerState[]): PlayerBoxLine[] {
       tpa: p.tpa,
       ftm: p.ftm,
       fta: p.fta,
+      isStarter: Boolean(p.isStarter),
+      pf: p.fouls,
+      tov: p.tov,
+      plusMinus: p.plusMinus ?? 0,
+      foulTrouble: p.fouls >= 5,
+      fouledOut: p.fouls >= 6,
+      garbageTime: garbageTimeActive && !p.isStarter,
     }));
 }
 
 export function liveMatchToGameResult(state: LiveMatchState): GameResult {
+  const homeOffVsAwayDef = evaluateSchemeMatchup(state.homeTactics.offense, state.awayTactics.defense);
+  const awayOffVsHomeDef = evaluateSchemeMatchup(state.awayTactics.offense, state.homeTactics.defense);
+  const userIsHome = state.userTeamId === state.homeTeamId;
+  const half = state.halftimeAdjustment;
+
   return {
     gameId: state.gameId,
     date: state.date,
@@ -1449,8 +1648,28 @@ export function liveMatchToGameResult(state: LiveMatchState): GameResult {
     homeQuarters: [...state.homeQuarters],
     awayQuarters: [...state.awayQuarters],
     overtime: state.overtime,
-    homeBox: livePlayersToBox(state.homePlayers),
-    awayBox: livePlayersToBox(state.awayPlayers),
+    homeBox: livePlayersToBox(state.homePlayers, Boolean(state.garbageTimeActive)),
+    awayBox: livePlayersToBox(state.awayPlayers, Boolean(state.garbageTimeActive)),
     hiddenTriggers: state.hiddenTriggers ? [...state.hiddenTriggers] : undefined,
+    garbageTimeTriggered: Boolean(state.garbageTimeActive) || (!state.overtime && Math.abs(state.homeScore - state.awayScore) >= 20),
+    altitudeImpact: state.altitudeContext,
+    tacticalMatchupSummary: {
+      homeOffense: state.homeTactics.offense,
+      homeDefense: state.homeTactics.defense,
+      awayOffense: state.awayTactics.offense,
+      awayDefense: state.awayTactics.defense,
+      homeOffEdge: homeOffVsAwayDef.offEdge,
+      awayOffEdge: awayOffVsHomeDef.offEdge,
+      homeNote: homeOffVsAwayDef.reason,
+      awayNote: awayOffVsHomeDef.reason,
+    },
+    halftimeAdjustmentSummary: half
+      ? {
+          homeApplied: userIsHome ? half.userApplied : half.aiApplied,
+          awayApplied: !userIsHome ? half.userApplied : half.aiApplied,
+          homeNote: (userIsHome ? half.userNote : half.aiNote) ?? '표준 후반 운영',
+          awayNote: (!userIsHome ? half.userNote : half.aiNote) ?? '표준 후반 운영',
+        }
+      : undefined,
   };
 }

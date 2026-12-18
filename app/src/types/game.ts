@@ -556,9 +556,44 @@ export interface TeamPicks {
   obligations?: StructuredPickObligation[];
 }
 
+export type OffensiveSchemeId =
+  | 'balanced'
+  | 'pace_space'
+  | 'motion'
+  | 'paint_attack'
+  | 'iso_ball'
+  | 'pick_and_roll'
+  | 'triangle';
+
+export type DefensiveSchemeId =
+  | 'man'
+  | 'switch_all'
+  | 'drop'
+  | 'press'
+  | 'zone_23'
+  | 'blitz_pnr';
+
+export type HalftimeAdjustmentId =
+  | 'counter_defense'
+  | 'lockdown_adjust'
+  | 'pace_stamina_manage'
+  | 'attack_mismatch';
+
+export interface VenueAltitudeContext {
+  city: string;
+  arenaName: string;
+  homeAbbr: string;
+  elevationM: number;
+  isHighAltitude: boolean;
+  awayQ4PenaltyPct: number; // e.g., 8 for DEN, 3 for UTA
+  awayStrengthPenalty: number; // matchEngine strength delta applied to away team
+  awayStaminaMult: number; // live stamina drain multiplier for away team (1.18 DEN, 1.09 UTA)
+  note: string;
+}
+
 export interface TeamTactics {
-  offense: 'balanced' | 'pace_space' | 'motion' | 'paint_attack';
-  defense: 'man' | 'switch_all' | 'drop' | 'press';
+  offense: OffensiveSchemeId;
+  defense: DefensiveSchemeId;
   pace: 'slow' | 'normal' | 'fast';
 }
 
@@ -999,6 +1034,14 @@ export interface PlayerBoxLine {
   tpa: number;
   ftm: number;
   fta: number;
+  /** Phase 31 P0-3: 정밀 박스스코어 (선발/파울/턴오버/득실마진/파울트러블/가비지타임) */
+  isStarter?: boolean;
+  pf?: number;
+  tov?: number;
+  plusMinus?: number;
+  foulTrouble?: boolean;
+  fouledOut?: boolean;
+  garbageTime?: boolean;
 }
 
 export interface GameResult {
@@ -1020,6 +1063,28 @@ export interface GameResult {
   awayBox: PlayerBoxLine[];
   /** 이 경기에서 실제로 효과가 적용된 히든 아키타입 발동 기록 */
   hiddenTriggers?: HiddenArchetypeTrigger[];
+  /** Phase 31: 20점차 이상 가비지타임 발동 여부 */
+  garbageTimeTriggered?: boolean;
+  /** Phase 31: 고지대 원정(DEN/UTA) 피로 영향 요약 */
+  altitudeImpact?: VenueAltitudeContext;
+  /** Phase 31: 7×6 전술 스킴 상성 요약 */
+  tacticalMatchupSummary?: {
+    homeOffense: OffensiveSchemeId;
+    homeDefense: DefensiveSchemeId;
+    awayOffense: OffensiveSchemeId;
+    awayDefense: DefensiveSchemeId;
+    homeOffEdge: number;
+    awayOffEdge: number;
+    homeNote: string;
+    awayNote: string;
+  };
+  /** Phase 31: 하프타임 전술 조정 요약 */
+  halftimeAdjustmentSummary?: {
+    homeApplied: boolean;
+    awayApplied: boolean;
+    homeNote: string;
+    awayNote: string;
+  };
 }
 
 export type LiveFoulStrategy = 'normal' | 'protect_lead' | 'clutch_hero' | 'intentional_foul';
@@ -1122,6 +1187,8 @@ export interface LivePlayerState {
   tpa: number;
   ftm: number;
   fta: number;
+  isStarter?: boolean;
+  plusMinus?: number;
   live2k?: {
     threeBonus: number;
     rimBonus: number;
@@ -1145,6 +1212,20 @@ export interface LivePlayerState {
     /** Phase 22: HD 경기 컨텍스트 효과(성공률 가산, 공개 여부와 무관하게 내부 적용) */
     hdMake?: number;
   };
+}
+
+export interface LiveHalftimeState {
+  available: boolean;
+  userApplied: boolean;
+  userChoiceId?: HalftimeAdjustmentId;
+  userNote?: string;
+  aiApplied: boolean;
+  aiChoiceId?: HalftimeAdjustmentId;
+  aiNote?: string;
+  homeSecondHalfOffBonus: number;
+  homeSecondHalfDefBonus: number;
+  awaySecondHalfOffBonus: number;
+  awaySecondHalfDefBonus: number;
 }
 
 export interface LiveMatchState {
@@ -1195,6 +1276,15 @@ export interface LiveMatchState {
   winProbTimeline: { step: number; quarter: number; clock: string; homePct: number }[];
   possessionStats?: LivePossessionStats;
   lastAction?: LiveCourtAction | null;
+  /** Phase 31: 원정 고지대(DEN/UTA) 컨텍스트 */
+  altitudeContext?: VenueAltitudeContext;
+  /** Phase 31: 하프타임 전술 조정 상태 */
+  halftimeAdjustment?: LiveHalftimeState;
+  /** Phase 31: 20점차 이상 가비지타임 활성 여부 */
+  garbageTimeActive?: boolean;
+  /** Phase 31: 홈/원정 감독 레이팅 (하프타임 조정 성공률 산출용) */
+  homeCoachRating?: number;
+  awayCoachRating?: number;
   status: 'pregame' | 'playing' | 'timeout' | 'quarter_break' | 'finished';
   overtime: boolean;
   committed: boolean;
