@@ -7,23 +7,64 @@ function injBodyTxt(p) { const B = p.injB; if (!B) return ''; return Object.keys
 /* ── ratings.js에서 옮김 ── */
 function rtShown(p) { const A = rtObsRaw(p, typeof obsV === 'function' ? obsV(p) : null); return A && A.map((v, i) => rt2k(RT_AT[i], v)); }
 /* 세부 능력치(2026-12-19 다시 정리): 묶음별 칸 — 줄마다 능력치 하나, 등급 범위는 오른쪽 정렬, 색은 등급에만. 묶음 제목에 묶음 평균 등급, 눌러서 접기 */
-function rtCard(p) {   /* 세부 능력치(2026-12-19 부품화): 묶음별 접기 패널 · 줄마다 하나 · 묶음 평균 등급 */
-  const A = rtShown(p); if (!A) return ''; const sd = rtSdShown(p);
-  const grp = RT_GRPS.map(([g, ks]) => { const m = ks.reduce((a, k) => a + A[RT_IX[k]], 0) / ks.length;
-    return `<details class="rtgp" open><summary><b>${g}</b><span class="rtsum">${gradeChip(m, sd)}</span></summary>${ks.map(k => statRow(RT_KO[k], gradeChip(A[RT_IX[k]], sd), { cls: 'rtr' })).join('')}</details>`; }).join('');
+/* 능력치 탭(2026-12-19 3차 구성): '얼마나 잘하나' — 등급 범위(숨은 값 보호), 신체만 실측 숫자.
+   구성은 키 목록(RT_SECT)으로만 정한다: 능력치 키가 늘거나 이름이 바뀌어도 RT_AT에 있고 RT_KO에 이름이 있으면 그대로 나오고,
+   어디에도 안 속한 키는 '기타' 묶음에 모인다. 강점·약점 표시는 스카우팅 리포트와 같은 기준(같은 포지션 대비 ±0.6 표준편차, C+ 이상 / F). */
+const RT_SECT = [
+  ['신체·운동능력', [['운동능력', ['spd', 'acc', 'vert', 'str', 'sta']]], 'body'],
+  ['공격', [['슈팅', ['three', 'mid', 'ft']], ['마무리', ['close', 'layup', 'dunk', 'sdunk']], ['플레이메이킹', ['pass', 'handle', 'spdball', 'offball']], ['포스트', ['hook', 'postc']]]],
+  ['수비·리바운드', [['외곽 수비', ['perim', 'lat', 'stl']], ['골밑 수비', ['intd', 'blk', 'diq']], ['리바운드·허슬', ['oreb', 'dreb', 'hus']]]],
+  ['멘탈', [['농구 IQ', ['biq', 'siq', 'clutch']]]]];
+const RT_TOP = [['운동능력', ['spd', 'acc', 'vert', 'str', 'sta']], ['슈팅', ['three', 'mid', 'ft']], ['마무리', ['close', 'layup', 'dunk', 'sdunk']], ['플레이메이킹', ['pass', 'handle', 'spdball', 'offball']], ['수비', ['perim', 'lat', 'stl', 'intd', 'blk', 'diq']], ['리바운드', ['oreb', 'dreb', 'hus']]];
+function rtMarks(p, A) {   /* 키 → 'up'(강점) | 'dn'(약점) — 스카우팅 리포트와 같은 목록(강점 최대 4, 약점 최대 3) */
+  const out = {}; if (typeof srRef !== 'function') return out; const g = rtGrp(p), ref = srRef()[g]; if (!ref) return out; const up = [], dn = [];
+  RT_AT.forEach((k, i) => { if (A[i] == null || !ref.sd[i]) return; if (g === 'G' && ['intd', 'blk', 'oreb', 'postc', 'hook'].includes(k)) return; const z = ref.n >= 20 ? (A[i] - ref.m[i]) / ref.sd[i] : (A[i] - 70) / 10;   /* 리그 표본이 모자라면(개막 전 등) 리그 중간 70 기준 */
+    if (z >= .6 && A[i] >= 69.5) up.push([k, z]); else if (z <= -.6 || A[i] < 49.5) dn.push([k, z]); });
+  up.sort((x, y) => y[1] - x[1]).slice(0, 4).forEach(([k]) => out[k] = 'up'); dn.sort((x, y) => x[1] - y[1]).slice(0, 3).forEach(([k]) => out[k] = 'dn');
+  return out;
+}
+function bodyTiles(p) {   /* 신체 실측(공개): 실제 선수 기록 → 컴바인 측정 순. 있는 칸만 */
+  const r = p.real || {}, B = p.body || {}, bi = p.bio || {}, L = [], cm = x => x ? `${(+x).toFixed(x % 1 ? 1 : 0)}cm` : '';
+  const ht = bi.ht || r.ht || (B.ht ? B.ht + 3.2 : null), wt = bi.wt || r.wt || B.wt, ws = bi.ws || r.ws || B.ws;
+  if (ht) L.push(['키', cm(ht)]); if (wt) L.push(['몸무게', `${Math.round(wt)}kg`]); if (ws) L.push(['윙스팬', cm(ws) + (ht ? ` <span class="dim small">(${ws - ht >= 0 ? '+' : ''}${(ws - ht).toFixed(1)})</span>` : '')]); if (B.reach) L.push(['스탠딩 리치', cm(B.reach)]);
+  return L.length ? tiles(L) : '';
+}
+function rtCard(p) {
+  const A = rtShown(p); if (!A) return ''; const sd = rtSdShown(p), M = rtMarks(p, A), has = k => RT_IX[k] != null && A[RT_IX[k]] != null, val = k => A[RT_IX[k]];
+  const used = new Set(), avg = ks => { const q = ks.filter(has); return q.length ? q.reduce((a, k) => a + val(k), 0) / q.length : null; };
+  const row = k => { used.add(k); const mk = M[k] === 'up' ? ' ' + badge('강점', 'good') : M[k] === 'dn' ? ' ' + badge('약점', 'bad') : ''; return statRow(`${RT_KO[k] || k}${mk}`, gradeChip(val(k), sd), { cls: 'rtr' }); };
+  const block = (g, ks) => { const q = ks.filter(has); if (!q.length) return ''; const m = avg(q); return `<details class="rtgp" open><summary><b>${g}</b><span class="rtsum">${gradeChip(m, sd)}</span></summary>${q.map(row).join('')}</details>`; };
+  const top = RT_TOP.map(([g, ks]) => { const m = avg(ks); return m == null ? '' : `<div class="tile"><span>${g}</span>${gradeChip(m, sd)}</div>`; }).join('');
+  const secs = RT_SECT.map(([t, subs, kind]) => { const inner = subs.map(([g, ks]) => block(g, ks)).join(''); if (!inner) return '';
+    return panel(t, `${kind === 'body' ? bodyTiles(p) : ''}<div class="rtgrid${kind === 'body' ? ' mt-8' : ''}">${inner}</div>`, { cls: 'rtsec' }); }).join('');
+  const rest = RT_AT.filter(k => !used.has(k) && has(k)), etc = rest.length ? panel('기타', `<div class="rtgrid">${block('기타 능력치', rest)}</div>`, { cls: 'rtsec' }) : '';
   const src = p.real && p.real.src === 'stats' ? '실제 기록(Basketball-Reference 최근 3시즌, 출전 가중)을 리그 백분위로 옮긴 값에서 출발해 게임 속 성장·쇠퇴를 반영' : '기록이 없어 같은 유형 실제 선수를 본뜬 추정';
-  return panel('세부 능력치 30개', `<div class="rtgrid">${grp}</div><details class="mt-8"><summary class="small muted">등급 읽는 법</summary><div class="small dim mt-4">${src}. 등급은 리그 안 순위 기준(A 상위권 · C 중간 · D 하위권)이고, 범위가 넓을수록 확신이 적습니다. 우리 선수는 코치진이 매일 봐서 좁고, 다른 팀 선수는 리그에서 뛴 시간이 쌓일수록 좁아집니다. 묶음 옆 등급은 그 묶음의 평균입니다. 색: <span class="gchip g-A">A</span> <span class="gchip g-B">B</span> <span class="gchip g-C">C</span> <span class="gchip g-D">D</span> <span class="gchip g-F">F</span></div></details>`, { right: `${typeof obsWho === 'function' ? obsWho(p) : '공개 추정'} · 범위 = 불확실성`, cls: 'rtc' });
+  return `<div class="rtc">${panel('한눈에', `<div class="tiles rttop"><div class="tile"><span>OVR</span>${gradeTxt(ovrRng(p), grL(o2k(obsV(p))))}</div>${top}</div>`, { right: `${typeof obsWho === 'function' ? obsWho(p) : '공개 추정'} · 범위 = 불확실성`, mt: 0 })}${secs}${etc}
+  <details class="mt-8"><summary class="small muted">등급 읽는 법</summary><div class="small dim mt-4">${src}. 등급은 리그 안 순위 기준(A 상위권 · C 중간 · D 하위권)이고, 범위가 넓을수록 확신이 적습니다. 우리 선수는 코치진이 매일 봐서 좁고, 다른 팀 선수는 리그에서 뛴 시간이 쌓일수록 좁아집니다. 묶음 옆 등급은 그 묶음의 평균, 강점·약점은 같은 포지션 선수와 비교한 것입니다. 색: <span class="gchip g-A">A</span> <span class="gchip g-B">B</span> <span class="gchip g-C">C</span> <span class="gchip g-D">D</span> <span class="gchip g-F">F</span></div></details></div>`;
 }
 /* 플레이 경향(공개 기록 성향 p.tn) — 작은 칸 묶음 */
-function rtTendCard(p) {   /* 플레이 경향(공개 기록 성향 p.tn) */
-  const t = p.tn; if (!t) return ''; const pc = x => Math.round(x * 100) + '%';
-  return panel('플레이 경향', tiles([['3점 시도 비중', pc(t[0])], ['림 근처 시도', pc(t[1])], ['중거리 시도', pc(t[3])], ['자유투 얻는 비율', t[7].toFixed(2)], ['사용률', t[4].toFixed(0) + '%'], ['어시스트율', t[5].toFixed(0) + '%'], ['턴오버율', t[6].toFixed(0) + '%'], ['공격 리바운드율', t[9].toFixed(1) + '%'], ['수비 리바운드율', t[10].toFixed(1) + '%'], ['스틸율', t[11].toFixed(1) + '%'], ['블록율', t[12].toFixed(1) + '%']]) + '<div class="small dim mt-6">경기 기록(리바운드·어시스트·스틸·블록·슛 구성)은 이 경향대로 나뉩니다.</div>', { right: '공개 기록 기준' });
+/* 성향 탭 ① 플레이 경향(2026-12-19 3차 구성): '어떻게 뛰나' — 공개 기록 숫자. 이름(RT_TX)으로 읽어서, 경향 칸이 늘거나 바뀌어도
+   아는 이름은 제자리에, 모르는 이름은 '기타'에 나온다 */
+const TN_KO = { three: ['3점', 'pct'], rim: ['림 근처', 'pct'], short: ['근거리', 'pct'], mid: ['중거리', 'pct'], usg: ['사용률', 'p0'], ast: ['어시스트율', 'p0'], tov: ['턴오버율', 'p0'], ftr: ['자유투 얻는 비율', 'r2'], dunk: ['덩크 비중', 'pct'], orb: ['공격 리바운드율', 'p1'], drb: ['수비 리바운드율', 'p1'], stl: ['스틸율', 'p1'], blk: ['블록율', 'p1'], pf: ['파울', 'p1'], astd3: ['어시스트 받은 3점', 'pct'] };
+const TN_SECT = [['역할', ['usg', 'ast', 'tov', 'ftr']], ['수비·리바운드', ['drb', 'orb', 'stl', 'blk', 'pf']]], TN_SHOT = ['three', 'mid', 'short', 'rim'];
+function rtTendCard(p) {
+  const t = p.tn; if (!t) return ''; const tv = k => RT_TX[k] != null && t[RT_TX[k]] != null ? +t[RT_TX[k]] : null;
+  const fm = k => { const v = tv(k), f = (TN_KO[k] || [k, 'r2'])[1]; return v == null ? '-' : f === 'pct' ? Math.round(v * 100) + '%' : f === 'p0' ? v.toFixed(0) + '%' : f === 'p1' ? v.toFixed(1) + '%' : v.toFixed(2); };
+  const used = new Set(TN_SHOT), sh = TN_SHOT.filter(k => tv(k) != null), tot = sh.reduce((a, k) => a + tv(k), 0) || 1, CLS = { three: 'b1', mid: 'b2', short: 'b3', rim: 'b4' };
+  const bar = sh.length ? `<div class="shotbar">${sh.map(k => `<i class="${CLS[k]}" style="width:${(tv(k) / tot * 100).toFixed(1)}%"></i>`).join('')}</div><div class="shotkey">${sh.map(k => `<span><i class="${CLS[k]}"></i>${TN_KO[k][0]} <b>${fm(k)}</b></span>`).join('')}</div>` : '';
+  const secs = TN_SECT.map(([g, ks]) => { const q = ks.filter(k => tv(k) != null); q.forEach(k => used.add(k)); return q.length ? `<div class="mt-8"><div class="small muted mb-4">${g}</div>${tiles(q.map(k => [TN_KO[k][0], fm(k)]))}</div>` : ''; }).join('');
+  ['dunk', 'astd3'].forEach(k => used.add(k));
+  const etc = RT_TN.filter(k => !used.has(k) && tv(k) != null), ex = ['dunk', 'astd3'].filter(k => tv(k) != null);
+  const more = ex.length || etc.length ? `<div class="mt-8"><div class="small muted mb-4">슛 세부·기타</div>${tiles(ex.concat(etc).map(k => [(TN_KO[k] || [k])[0], fm(k)]))}</div>` : '';
+  const sty = typeof srStyle === 'function' ? srStyle(p) : [];
+  return panel('플레이 경향', `${sty.length ? `<div class="tchips mb-8">${sty.map(x => badge(x)).join('')}</div>` : ''}<div class="small muted mb-4">슛 구성</div>${bar}${secs}${more}<div class="small dim mt-6">공개 기록 기준입니다. 경기 기록(리바운드·어시스트·스틸·블록·슛 구성)은 이 경향대로 나뉩니다.</div>`, { right: '숫자 = 공개 기록' });
 }
 /* 성향 탭 한 번에(2026-12-19): 계약 성향(등급 범위) · 성격 관찰(단서만) · 라커룸 성향(우리 선수) · 플레이 경향 */
-function traitsPane(p) {   /* 성향 탭: 계약 성향(등급 범위) · 성향 관찰(단서만) · 라커룸 성향(우리 선수) · 플레이 경향 */
+function traitsPane(p) {   /* 성향 탭: ① 플레이 경향(숫자) ② 성격(말: 실제 선수 성격·사건 단서·라커룸) ③ 계약 성향(등급 범위) */
   const fa = typeof faPrefCard === 'function' ? faPrefCard(p) : '', ps = typeof psCard === 'function' ? psCard(p) : '';   /* 단서가 없는 다른 팀 선수는 빈 카드를 두지 않는다(우리 선수는 psCard가 안내) */
-  const soc = p.team === G.user && typeof chemSocial === 'function' ? chemSocial(p) : [];
-  return `${fa}${ps}${soc.length ? panel('라커룸 성향', `<div class="tchips">${soc.map(x => badge(esc(x))).join('')}</div>`, { right: '코치진 관찰' }) : ''}${rtTendCard(p)}`;
+  const soc = p.team === G.user && typeof chemSocial === 'function' ? chemSocial(p) : [], real = typeof realTraitsHtml === 'function' ? realTraitsHtml(p) : '';
+  const per = real || soc.length ? panel('성격', `${real}${soc.length ? `<div class="${real ? 'mt-8' : ''}"><div class="small muted mb-4">라커룸 성향 (코치진 관찰)</div><div class="tchips">${soc.map(x => badge(esc(x))).join('')}</div></div>` : ''}`, { right: '말로만 · 점수 비공개' }) : '';
+  return `${rtTendCard(p)}${per}${ps}${fa}`;
 }
 /* 수상 내역(2026-12-19): 게임 속 시즌별 수상(p.hon.y)과 우승. 실제 NBA 과거 수상 기록은 데이터가 없어 넣지 않는다 */
 const AW_KO = { mvp: 'MVP', fmvp: '파이널 MVP', dpoy: '올해의 수비수', roy: '신인왕', smoy: '올해의 식스맨', mip: '기량발전상', cpoy: '올해의 클러치 선수', scor: '득점왕', a1: '올-NBA 1팀', a2: '올-NBA 2팀', a3: '올-NBA 3팀', ad1: '올디펜시브 1팀', ad2: '올디펜시브 2팀', ar1: '올루키 1팀', ar2: '올루키 2팀', as: '올스타', pom: '이달의 선수', rom: '이달의 신인', pow: '이주의 선수', asgmvp: '올스타전 MVP', cupmvp: 'NBA 컵 MVP', ring: '우승' };
@@ -127,7 +168,7 @@ let SR_REF = null;   /* 화면 전용 캐시(숫자만 담는다) — 격리 밖
 function srRef() {   /* 포지션군별 화면 능력치 평균·표준편차(하루 한 번 계산) */
   const key = G.year + ':' + (G.S ? G.S.day : -1) + ':' + G.phase; if (SR_REF && SR_REF.key === key && SR_REF.g === viewRealG()) return SR_REF;
   const acc = { G: [], W: [], B: [] }; for (const L of Object.values(G.teams)) for (const q of L) if (q.at) acc[rtGrp(q)].push(q.at.map((v, i) => rt2k(RT_AT[i], v)));
-  const ref = { key, g: viewRealG() }; for (const g in acc) { const A = acc[g], n = A.length || 1; const m = RT_AT.map((k, i) => A.reduce((a, r) => a + r[i], 0) / n), sd = RT_AT.map((k, i) => Math.max(4, Math.sqrt(A.reduce((a, r) => a + (r[i] - m[i]) ** 2, 0) / n))); ref[g] = { m, sd }; }
+  const ref = { key, g: viewRealG() }; for (const g in acc) { const A = acc[g], n = A.length || 1; const m = RT_AT.map((k, i) => A.reduce((a, r) => a + r[i], 0) / n), sd = RT_AT.map((k, i) => Math.max(4, Math.sqrt(A.reduce((a, r) => a + (r[i] - m[i]) ** 2, 0) / n))); ref[g] = { m, sd, n: A.length }; }
   return (SR_REF = ref);
 }
 function srConf(p) { const s = obsSd(p); return s <= .6 ? '확신 높음' : s <= 1.2 ? '어느 정도 확신' : s <= 2 ? '표본이 더 필요' : '판단 유보 단계'; }
@@ -152,7 +193,7 @@ function scoutRepCard(p) {
   if (!p || typeof obsV !== 'function') return ''; const A = typeof rtShown === 'function' ? rtShown(p) : null, v = o2k(obsV(p)), g = A ? rtGrp(p) : null;
   const who = obsWho(p), own = isOwnObs(p), R = p.team == null && p.tc != null && typeof curReports === 'function' && G.scouts ? curReports(p) : [];
   let str = [], wk = [], z0 = [];
-  if (A) { const ref = srRef()[g], z = z0 = RT_AT.map((k, i) => [k, (A[i] - ref.m[i]) / ref.sd[i], A[i]]).filter(([k]) => !(g === 'G' && ['intd', 'blk', 'oreb', 'postc', 'hook'].includes(k)));
+  if (A) { const ref = srRef()[g], z = z0 = RT_AT.map((k, i) => [k, ref.n >= 20 ? (A[i] - ref.m[i]) / ref.sd[i] : (A[i] - 70) / 10, A[i]]).filter(([k]) => !(g === 'G' && ['intd', 'blk', 'oreb', 'postc', 'hook'].includes(k)));
     const nm = ([k, , x]) => `${RT_KO[k]} <b class="${grCls(grL(x))}">${grL(x)}</b>`;
     str = z.filter(x => x[1] >= .6 && x[2] >= 69.5).sort((a, b) => b[1] - a[1]).slice(0, 4).map(nm); wk = z.filter(x => x[1] <= -.6 || x[2] < 49.5).sort((a, b) => a[1] - b[1]).slice(0, 3).map(nm); }   /* 강점 = 포지션 평균보다 뚜렷이 높고 리그 기준 C+ 이상, 약점 = 뚜렷이 낮거나 F */
   const grp = (ks) => { if (!A) return '—'; const x = ks.reduce((a, k) => a + A[RT_IX[k]], 0) / ks.length; return grL(x); };
@@ -163,7 +204,7 @@ function scoutRepCard(p) {
   const body = `<div class="srep-lead"><b>${SR_POS[posKo(p)] || posKo(p)} · ${esc(arch)}</b> — 지금 기량은 <b>${srRole(v)}</b>(OVR ${gradeTxt(ovrRng(p), grL(v))})로 봅니다.</div>
   ${statRow('강점', strH.length ? strH.join(' · ') : '<span class="dim">리그 수준에서 내세울 무기는 아직 없음</span>')}${wkH.length ? statRow('약점', wkH.join(' · ')) : ''}
   <div class="srep-grp">${B.map(([l, ks]) => statRow(l, A ? gradeTxt(grp(ks)) : '—')).join('')}</div>
-  ${sty.length ? statRow('플레이 스타일', sty.join(' · ')) : ''}${statRow('전망', `<span class="wr">${srOutlook(p)}</span>`, { cls: 'srow-long' })}
+${statRow('전망', `<span class="wr">${srOutlook(p)}</span>`, { cls: 'srow-long' })}
   <div class="small dim mt-6">${src}. 강점·약점은 같은 포지션 리그 선수와 비교한 것입니다. 어디까지 클지는 정해진 숫자가 아니라 관측이 쌓이며 바뀌는 판단입니다.</div>`;
   return panel('스카우팅 리포트', body, { right: `${who} · ${srConf(p)}` });
 }

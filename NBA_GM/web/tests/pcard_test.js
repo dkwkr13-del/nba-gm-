@@ -23,7 +23,7 @@ const { chromium } = require('playwright'); const path = require('path');
     let okT = vis().join() === 'ov'; for (const k of tabs) { document.querySelector(`.ptabs button[data-v=${k}]`).click(); await wait(); const v = vis(), pane = document.querySelector(`.ptp[data-p=${k}]`); if (v.join() !== k || !pane.textContent.trim()) okT = false; }
     ok('T3', okT && tabs.length >= 4, `탭 ${tabs.join(',')}`);
     // T4 예전 내용이 모두 카드 안에 남아 있음
-    const html = document.querySelector('#modal').innerHTML, need = ['스카우팅 리포트', '세부 능력치 30개', '시즌별 기록', '수상 내역', '계약·부상', '계약·가치', '시장 추정 가치', '트레이드 가치', '공개 지표', '계약 성향', '성향 관찰', '플레이 경향', '관심 선수'];
+    const html = document.querySelector('#modal').innerHTML, need = ['스카우팅 리포트', '한눈에', '신체·운동능력', '시즌별 기록', '수상 내역', '계약·부상', '계약·가치', '시장 추정 가치', '트레이드 가치', '공개 지표', '계약 성향', '성향 관찰', '플레이 경향', '관심 선수'];
     const miss = need.filter(x => !html.includes(x)); ok('T4', !miss.length, miss.length ? '빠짐: ' + miss.join(',') : '모두 있음');
     // T5 같은 내용이 두 번 나오지 않음: 수상 줄은 한 곳, OVR 범위는 머리·스카우팅에만
     const t5 = document.querySelector('#modal').textContent; ok('T5', (t5.match(/수상·선정/g) || []).length <= 1 && !/OVR 평가/.test(t5), `수상 ${(t5.match(/수상·선정/g) || []).length}회`);
@@ -34,7 +34,9 @@ const { chromium } = require('playwright'); const path = require('path');
     // T7b 세부 능력치: 줄마다 하나(30줄), 묶음 7개에 평균 등급 / 시즌별 기록: 실제 기록 줄 + 경기·스틸·블록·TS% 칸
     { UI.modal = { t: 'player', v: p.id }; render(); const rows = document.querySelectorAll('.rtc .rtr').length, grs = document.querySelectorAll('.rtc .rtgp .rtsum b').length, th = [...document.querySelectorAll('.sst th')].map(x => x.textContent).join(',');
       const real = !p.real || p.real.src !== 'stats' || !!document.querySelector('.sst tr.real');
-      ok('T7b', rows === 30 && grs === 7 && /스틸/.test(th) && /블록/.test(th) && /TS%/.test(th) && /자유투%/.test(th) && real, `능력치 ${rows}줄·묶음 ${grs}, 실제 줄 ${real}`); }
+      const tp = document.querySelector('.ptp[data-p=per]'), shot = !p.tn || !!tp.querySelector('.shotbar i'), rtop = document.querySelectorAll('.rttop .tile').length;
+      ok('T7b0', shot && rtop === 1 + RT_TOP.length && !/플레이 스타일/.test(document.querySelector('.ptp[data-p=ov]').textContent), `슛 막대 ${shot}, 한눈에 칸 ${rtop}`);
+      ok('T7b', rows === RT_AT.length && grs === RT_SECT.reduce((a, x) => a + x[1].length, 0) && /스틸/.test(th) && /블록/.test(th) && /TS%/.test(th) && /자유투%/.test(th) && real, `능력치 ${rows}줄·묶음 ${grs}, 실제 줄 ${real}`); }
     // T7c 수상 내역: 시즌 끝 수상이 시즌별로 표시(신인왕·득점왕 기록 포함)
     { const B = JSON.stringify(G), BR = RNG.s; const x = G.teams[u][3]; const h = honOf(x); h.y.push({ y: G.year, k: 'roy' }, { y: G.year, k: 'as' }); h.as++; h.roy = 1; UI.modal = { t: 'player', v: x.id }; render();
       const t = document.querySelector('.ptp[data-p=rec]').textContent; ok('T7c', /수상 내역/.test(t) && /신인왕/.test(t) && /올스타/.test(t) && t.includes(seasonLabel(G.year)), '신인왕·올스타 줄'); G = JSON.parse(B); RNG.s = BR; }

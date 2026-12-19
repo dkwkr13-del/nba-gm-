@@ -328,3 +328,10 @@ details.pnl>summary.pnl-h{cursor:pointer;list-style:none;margin:0}details.pnl>su
 .pcard .tbar{position:sticky;top:-18px;background:var(--panel);z-index:2;margin:0 -18px var(--s2);padding:0 12px}
 .pcard .ptp>*+*{margin-top:var(--s3)}.pcard .ptp>:first-child{margin-top:var(--s2)}
 @media (max-width:640px){.pcard .tbar{padding:0 8px}.pcard .tbar button{padding:10px 9px;min-height:40px}.schip{flex:1 1 auto}.pnl,.pcard .card{padding:var(--s3)}}
+/* 능력치·성향 3차 구성(2026-12-19): 한눈에 칸 · 슛 구성 막대 */
+.mb-4{margin-bottom:var(--s1)}
+.rttop{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}.rttop .tile .gchip{font-size:var(--fs-lg)}
+.rtsec .rtr .badge{margin-left:4px;vertical-align:1px}
+.shotbar{display:flex;height:12px;border-radius:var(--rpill);overflow:hidden;background:var(--ov1);border:1px solid var(--line)}.shotbar i{display:block;height:100%}
+.shotkey{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:var(--fs-sm);color:var(--tx2)}.shotkey i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:0}
+.b1{background:var(--gB)}.b2{background:var(--gold)}.b3{background:var(--gD)}.b4{background:var(--gA)}
