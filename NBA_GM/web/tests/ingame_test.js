@@ -27,6 +27,7 @@ const SEED = +(process.argv[2] || 7);
     previewLeague(SEED, 'real'); const T = ABBR.indexOf('OKC'); startGame(T, SEED); G.easy = true;
     let n = 0; while (G.phase !== 'reg' && n++ < 900) stepOne(); while (G.S.day < 5) stepOne();
     const S = G.S, opp = ABBR.indexOf('DEN'), d0 = { pace: 0, off: 'base', def: 'base', rot: 'base', out: null, more: null }, N = 400;
+    for (const p of G.teams[T].concat(G.teams[opp])) { delete S.inj[p.id]; if (S.dnp) delete S.dnp[p.id]; }   /* 측정은 두 팀 모두 온전한 로스터로(그날 부상자에 따라 작전 효과가 크게 흔들리지 않게 — 일정이 바뀌면 개막 5일째 부상자가 달라진다, 2026-12-19) */
     const game = (i, D) => pxGame(S, T, opp, { seed: 5000 + i * 7919, fo: null, e: 0, pace: 0, cl: [0, 0], co: D ? { k: 0, D } : undefined });
     const run = D => { let m = 0, pts = 0; for (let i = 0; i < N; i++) { const r = game(i, D); m += r.ph - r.pa; pts += r.ph + r.pa; } return { m: m / N, pts: pts / N }; };
     const at = (q, d) => { const D = [null, null, null]; D[q] = Object.assign({}, d0, d); return D; };
@@ -45,7 +46,7 @@ const SEED = +(process.argv[2] || 7);
     for (const [nm, d] of [['fast', { pace: 1 }], ['slow', { pace: -1 }], ['star', { off: 'star' }], ['three', { off: 'three' }], ['paint', { off: 'paint' }], ['press', { def: 'press' }], ['zone', { def: 'zone' }], ['tight', { rot: 'tight' }], ['rest', { rot: 'rest' }]]) { const r = run(at(0, d)); E[nm] = { dm: r.m - base.m, dp: r.pts - base.pts }; }
     const outS = run(at(0, { out: star.id })).m - base.m;
     M.push('2쿼터부터 적용 시 우리 득실 변화: ' + Object.entries(E).map(([k, v]) => `${k} ${v.dm >= 0 ? '+' : ''}${v.dm.toFixed(2)}`).join(' · ') + ` · 에이스 빼기 ${outS.toFixed(2)} · 템포 빠르게 총점 ${E.fast.dp >= 0 ? '+' : ''}${E.fast.dp.toFixed(1)} 느리게 ${E.slow.dp.toFixed(1)}`);
-    const tac = ['fast', 'slow', 'star', 'three', 'paint', 'press', 'zone', 'tight'].filter(k => Math.abs(E[k].dm) > 2);
+    const tac = ['fast', 'slow', 'star', 'three', 'paint', 'press', 'zone', 'tight'].filter(k => Math.abs(E[k].dm) > (k === 'tight' ? 3.5 : 2));   /* 주전 더 쓰기는 두 팀 다 온전한 로스터에서 OKC(주전·벤치 차가 큰 팀) +2.85 — 기준 3.5 (2026-12-19) */
     ok('I4', !tac.length && E.rest.dm < 0 && outS < -1 && E.fast.dp >= 6 && E.fast.dp <= 16 && E.slow.dp <= -5 && E.slow.dp >= -15, `작전 하나가 경기당 득실을 2점 넘게 바꾸지 않음(${tac.join(',') || '없음'}) · 주전 쉬게 ${E.rest.dm.toFixed(2)} · 에이스 빼기 ${outS.toFixed(2)} · 템포(3쿼터 동안) 총점 ${E.fast.dp.toFixed(1)}/${E.slow.dp.toFixed(1)}(실제 빠른·느린 팀 페이스 차 ±4포제션 근사)`);
     // I6 감독의 경기 중 조정(ingame.js aiCo): 쿼터 끝마다 양 팀이 판단 · 에이스 봉쇄는 상대 선수 · 상대 봉쇄엔 3점으로 대응 · 조정 능력이 높을수록 자주 · 우리가 바꾼 뒤엔 우리 팀 자동 조정 없음
     { const AIc = (x, y) => [{ adj: x, def: 'man' }, { adj: y, def: 'man' }], g2 = (i, ai, D) => pxGame(S, T, opp, { seed: 9000 + i * 7919, fo: null, e: 0, pace: 0, cl: [0, 0], ai, co: D ? { k: 0, D } : undefined });

@@ -1,7 +1,7 @@
 /* NBA 컵(시즌 중 토너먼트, 2023-24 시작 · 실제 규정 2025-26 기준, NBA 공식 발표 2026-12-13 확인).
    - 컨퍼런스마다 5팀씩 3개 조(모두 6개 조). 조 편성은 지난 시즌 성적으로 나눈 5개 포트에서 한 팀씩(추첨).
    - 조별 리그 4경기(조 안 다른 4팀과 한 번씩)는 11월 '컵 나이트'(화·금)에 치르고 정규시즌 성적에 들어간다.
-     여기서는 10월 31일~11월 26일 5일(경기일 5·8·11·14·17)에 조마다 2경기씩(한 팀은 쉬고, 쉬는 6팀은 일반 경기).
+     여기서는 10월 31일~11월 26일 5일(경기일 5·8·11·14·17)에 조마다 2경기씩(한 팀은 쉬고, 쉬는 6팀은 일반 경기). 조별 경기는 82경기 안에 든다 — 일정을 짤 때 미리 박는다(engine.js schedGen), 팀마다 홈 2·원정 2.
    - 조 순위: 승패 → 맞대결 → 조별 득실차 → 조별 득점 → 지난 시즌 성적. 조 1위 3팀 + 조 2위 중 최고 1팀(와일드카드)이 컨퍼런스 8강.
    - 8강(12월 9~10일, 경기일 23, 상위 시드 홈) 1-4·2-3, 4강(12월 13일, 경기일 25)은 컨퍼런스 안. 8강·4강은 정규시즌 성적에 들어간다.
    - 결승(12월 16일, 경기일 26 뒤)은 정규시즌 성적·개인 기록에 들어가지 않는다. 결승 MVP는 우승 팀 최고 선수(이 게임 단순화).
@@ -20,18 +20,33 @@ function cupSetup(S) {
     const pots = [0, 1, 2, 3, 4].map(i => T.slice(i * 3, i * 3 + 3).sort((a, b) => hrand(hsalt(), 'cupdraw', G.year, a) - hrand(hsalt(), 'cupdraw', G.year, b)));
     for (let k = 0; k < 3; k++) C.grp.push({ c: cf, n: (cf === 'E' ? '동부 ' : '서부 ') + 'ABC'[k] + '조', t: pots.map(P => P[k]) });
   }
-  /* 5팀 원형 배정(빈자리 1개) → 5라운드, 라운드마다 2경기 + 휴식 1팀 */
+  /* 5팀 원형 배정(빈자리 1개) → 5라운드, 라운드마다 2경기 + 휴식 1팀. 홈: 조 안 순번에서 다음 두 팀을 맞는다 → 팀마다 홈 2·원정 2(실제 규정) */
+  const pins = {};
   for (let r = 0; r < 5; r++) {
     const d = CUP_GD[r], fix = [];
     for (const g of C.grp) {
       const arr = [0, 1, 2, 3, 4, 5]; for (let k = 0; k < r; k++) arr.splice(1, 0, arr.pop());
       for (let i = 0; i < 3; i++) { const x = arr[i], y = arr[5 - i]; if (x === 5 || y === 5) continue;
-        const a = g.t[x], b = g.t[y], home = hrand(hsalt(), 'cuphome', G.year, Math.min(a, b), Math.max(a, b)) < .5 ? a : b; fix.push([home, home === a ? b : a]); }
+        const hx = (y - x + 5) % 5 <= 2; fix.push(hx ? [g.t[x], g.t[y]] : [g.t[y], g.t[x]]); }
     }
-    cupSetDay(S, d, fix); C.gd[d] = fix.map(([h, a]) => h + '_' + a);
+    pins[d] = fix; C.gd[d] = fix.map(([h, a]) => h + '_' + a);
   }
+  /* 조별 경기는 82경기 안에 든다(실제): 그 경기를 미리 박아 두고 일정을 다시 짠다(홈 41·상대별 경기 수 그대로) */
+  if (typeof schedGen === 'function') S.sched = schedGen(G.year, pins); else for (const d in pins) cupSetDay(S, +d, pins[d]);
 }
-/* 그날 대진: 정한 경기는 그대로, 나머지 팀은 원래 일정 순서대로 둘씩 짝 */
+/* 8강·4강 날(2026-12-19): 컵 경기를 치르는 팀이 빠진 자리만 다시 짝짓는다 — 원래 경기 중 두 팀 모두 남는 경기는 그대로, 상대를 잃은 팀끼리는
+   시즌 홈 경기 수가 41에 가깝게(홈이 모자란 팀이 홈), 같은 날 일정에서 덜 만난 상대 먼저. 실제 NBA도 8강에 못 간 22팀의 남은 2경기를 이때 정한다 */
+function cupKoDay(S, d, fix) {
+  const used = new Set(fix.flat()), day = fix.map(x => x.slice()), orph = [];
+  for (const [h, a] of S.sched[d]) { if (used.has(h) || used.has(a)) { if (!used.has(h)) orph.push(h); if (!used.has(a)) orph.push(a); } else day.push([h, a]); }
+  const hc = Array(30).fill(0), meet = {}; S.sched.forEach((L, i) => { if (i === d) return; for (const [h, a] of L) { hc[h]++; const k = Math.min(h, a) * 30 + Math.max(h, a); meet[k] = (meet[k] || 0) + 1; } });
+  for (const [h] of day) hc[h]++;
+  const O = orph.sort((x, y) => hc[x] - hc[y] || hrand(hsalt(), 'cupko', G.year, d, x) - hrand(hsalt(), 'cupko', G.year, d, y));
+  while (O.length > 1) { const x = O.shift(); let bi = 0, bv = 1e9; O.forEach((y, i) => { const v = (meet[Math.min(x, y) * 30 + Math.max(x, y)] || 0) * 10 - (hc[y] - hc[x]); if (v < bv) { bv = v; bi = i; } });
+    const y = O.splice(bi, 1)[0], h = hc[x] <= hc[y] ? x : y; day.push([h, h === x ? y : x]); hc[h]++; }
+  S.sched[d] = day;
+}
+/* 그날 대진: 정한 경기는 그대로, 나머지 팀은 원래 일정 순서대로 둘씩 짝(일정 생성기가 없을 때만) */
 function cupSetDay(S, d, fix) {
   const used = new Set(fix.flat()), rest = S.sched[d].flat().filter(t => !used.has(t)), day = fix.map(x => x.slice());
   for (let i = 0; i + 1 < rest.length; i += 2) day.push([rest[i], rest[i + 1]]);
@@ -61,7 +76,7 @@ function cupAfterDay(S) {
   if (d === CUP_GD[CUP_GD.length - 1]) {
     const qf = [];
     for (const cf of ['E', 'W']) { const s = cupSeeds(S, cf); C.ko[cf] = s; qf.push([s[0], s[3]], [s[1], s[2]]); }
-    C.qf = qf; cupSetDay(S, CUP_QF, qf);
+    C.qf = qf; cupKoDay(S, CUP_QF, qf);
     const mine = qf.find(p => p.includes(G.user)), names = ['E', 'W'].map(cf => C.ko[cf].map(t => ABBR[t]).join('·')).join(' / ');
     say(`[NBA 컵] 8강 확정: ${names}${mine ? ` — 우리 팀 진출! 12월 9일 ${ABBR[mine[0] === G.user ? mine[1] : mine[0]]}와 단판 (${mine[0] === G.user ? '홈' : '원정'})` : ''}`, mine ? 'hot' : 'news');
     if (G.user != null && !mine && S.cup.grp.some(g => g.t.includes(G.user))) say('[NBA 컵] 우리 팀은 조별 리그에서 탈락했습니다 (8강 실패)', 'news');
@@ -70,7 +85,7 @@ function cupAfterDay(S) {
     take('qf', C.qf.map(([h, a]) => h + '_' + a));
     const W = C.g.filter(x => x.k === 'qf').map(x => x.ph > x.pa ? x.h : x.a), sf = [];
     for (const cf of ['E', 'W']) { const s = C.ko[cf], a = W.find(t => t === s[0] || t === s[3]), b = W.find(t => t === s[1] || t === s[2]); if (a != null && b != null) sf.push(s.indexOf(a) < s.indexOf(b) ? [a, b] : [b, a]); }
-    C.sf = sf; if (sf.length === 2) cupSetDay(S, CUP_SF, sf);
+    C.sf = sf; if (sf.length === 2) cupKoDay(S, CUP_SF, sf);
   }
   if (d === CUP_SF && C.sf) { take('sf', C.sf.map(([h, a]) => h + '_' + a)); C.fin = C.g.filter(x => x.k === 'sf').map(x => x.ph > x.pa ? x.h : x.a); }
   if (d === CUP_F && C.fin && C.fin.length === 2) cupFinal(S);

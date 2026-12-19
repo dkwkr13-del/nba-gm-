@@ -97,7 +97,7 @@ function lgRoleMins(t, act, mins) {
 function lgAllStar(sel) {
   const L = G.lg; if (!L) return; const ex = [];
   for (const f of Object.values(L.ft)) { if (f.y !== G.year) continue; const p = findPlayer(f.id); if (!p || typeof p.team !== 'number') continue; const c = conf(p.team);
-    if (sel[c].includes(p.id)) continue; if (sel[c].length >= 13) continue; sel[c].push(p.id); f.as = true; ex.push(p); }
+    if (sel[c].includes(p.id)) continue; if (sel[c].length >= 14) continue;   /* 같은 컨퍼런스에 레전드가 둘이면 둘 다(전에는 13명에서 막혀 두 번째가 빠졌다, 2026-12-19) */ sel[c].push(p.id); f.as = true; ex.push(p); }
   if (ex.length) say(`올스타 특별 선발: 커미셔너가 ${ex.map(p => p.name).join(', ')}을(를) 특별 추천 — 마지막 시즌 레전드 헌정(정원 밖 추가)`, 'hot');
 }
 /* ── 오프시즌 은퇴 결정(engine offseasonRest가 부른다): 예고한 선수는 은퇴(드물게 번복), 나머지는 기존 확률 ── */

@@ -788,8 +788,68 @@ function alloc(total, w, noise) {
   w = w.map(x => Math.max(1e-6, x * Math.max(.3, gauss(1, noise)))); const s = w.reduce((a, b) => a + b, 0); const raw = w.map(x => total * x / s), fl = raw.map(Math.floor);
   let rem = total - fl.reduce((a, b) => a + b, 0); raw.map((x, i) => [x - fl[i], i]).sort((a, b) => b[0] - a[0]).slice(0, Math.max(0, rem)).forEach(([, i]) => fl[i]++); return fl;
 }
+/* 정규시즌 일정(2026-12-19, 실제 NBA 방식): 팀당 82경기 = 같은 디비전 4팀 × 4경기(16) + 같은 컨퍼런스 다른 디비전 10팀 중 6팀 × 4경기·4팀 × 3경기(36) + 다른 컨퍼런스 15팀 × 2경기(30).
+   홈 41·원정 41: 디비전·4경기 상대는 2-2, 다른 컨퍼런스는 1-1, 3경기 상대 4팀 중 2팀은 우리 홈 2번·2팀은 원정 2번(디비전 쌍마다 5+5 원형으로 짝을 정한다 — 해마다 바뀜).
+   경기일마다 30팀이 모두 한 경기(엔진 구조 그대로). 같은 상대와 연달아(7경기일 안) 붙는 일을 피하고, 홈·원정이 한쪽으로 몰리지 않게 그날 홈은 지금까지 홈이 적은 팀.
+   pins: { 경기일: [[홈, 원정], …] } — 미리 정한 경기(NBA 컵 조별 리그). 그 경기도 82경기 안에 든다(실제와 같이).
+   주 난수를 쓰지 않는다(해시 시드 + 일정 전용 난수). 막히면(드물게 그날 짝이 안 맞으면) 다른 시드로 다시 만든다. */
+const SCHED_DIV = () => Object.values(DIVS).map(L => L.map(a => ABBR.indexOf(a)));   /* 앞 3개 동부, 뒤 3개 서부 */
+function schedPools(R) {   /* 쌍(작은 번호*30+큰 번호) → 홈 팀 목록(경기 수만큼) */
+  const D = SCHED_DIV(), dv = [], cf = t => t < 15 ? 0 : 1, P = new Map(), add = (a, b, hs) => P.set(Math.min(a, b) * 30 + Math.max(a, b), hs);
+  D.forEach((L, i) => L.forEach(t => dv[t] = i));
+  const heavy = new Map();   /* 3경기 쌍: 키 → 홈 2번 팀 */
+  for (const c of [0, 1]) { const ds = [0, 1, 2].map(k => D[c * 3 + k]); for (const [x, y] of [[0, 1], [0, 2], [1, 2]]) { const A = ds[x], B = ds[y], s = Math.floor(R() * 5);
+    for (let i = 0; i < 5; i++) { const b1 = B[(i + s) % 5], b2 = B[(i + s + 1) % 5]; heavy.set(Math.min(A[i], b1) * 30 + Math.max(A[i], b1), A[i]); heavy.set(Math.min(A[i], b2) * 30 + Math.max(A[i], b2), b2); } } }
+  for (let a = 0; a < 30; a++) for (let b = a + 1; b < 30; b++) {
+    const k = a * 30 + b;
+    if (cf(a) !== cf(b)) add(a, b, [a, b]);
+    else if (dv[a] === dv[b]) add(a, b, [a, a, b, b]);
+    else if (heavy.has(k)) { const h = heavy.get(k); add(a, b, [h, h, h === a ? b : a]); }
+    else add(a, b, [a, a, b, b]);
+  }
+  return P;
+}
+function schedMatch(n, adj, init) {   /* 최대 매칭(Edmonds blossom). adj[v]: 이웃 목록(선호 순). init: 처음 짝(-1 없음) */
+  const match = init.slice(), p = Array(n), base = Array(n), used = Array(n), blos = Array(n), q = [];
+  const lca = (a, b) => { const u = Array(n).fill(false); for (;;) { a = base[a]; u[a] = true; if (match[a] < 0) break; a = p[match[a]]; } for (;;) { b = base[b]; if (u[b]) return b; b = p[match[b]]; } };
+  const mark = (v, b, ch) => { while (base[v] !== b) { blos[base[v]] = blos[base[match[v]]] = true; p[v] = ch; ch = match[v]; v = p[match[v]]; } };
+  const find = root => { used.fill(false); p.fill(-1); for (let i = 0; i < n; i++) base[i] = i; used[root] = true; q.length = 0; q.push(root);
+    for (let qh = 0; qh < q.length; qh++) { const v = q[qh];
+      for (const to of adj[v]) { if (base[v] === base[to] || match[v] === to) continue;
+        if (to === root || (match[to] >= 0 && p[match[to]] >= 0)) { const cb = lca(v, to); blos.fill(false); mark(v, cb, to); mark(to, cb, v);
+          for (let i = 0; i < n; i++) if (blos[base[i]]) { base[i] = cb; if (!used[i]) { used[i] = true; q.push(i); } } }
+        else if (p[to] < 0) { p[to] = v; if (match[to] < 0) return to; used[match[to]] = true; q.push(match[to]); } } }
+    return -1; };
+  for (let v = 0; v < n; v++) if (match[v] < 0) { let u = find(v); while (u >= 0) { const pv = p[u], ppv = match[pv]; match[u] = pv; match[pv] = u; u = ppv; } }
+  return match;
+}
+function schedTry(R, pins, days) {
+  const P = schedPools(R), rem = new Map([...P].map(([k, v]) => [k, v.length])), last = new Map(), H = Array(30).fill(0), N = Array(30).fill(0), out = [];
+  const take = (k, h) => { const L = P.get(k); const i = L.indexOf(h); if (i < 0) return false; L.splice(i, 1); rem.set(k, L.length); return true; };
+  for (const d in pins || {}) for (const [h, a] of pins[d]) { const k = Math.min(h, a) * 30 + Math.max(h, a); if (!take(k, h) && !take(k, a)) return null; }
+  for (let d = 0; d < days; d++) {
+    const fix = (pins && pins[d] || []).map(x => x.slice()), busy = new Set(fix.flat()), free = [...Array(30).keys()].filter(t => !busy.has(t)), ix = new Map(free.map((t, i) => [t, i])), n = free.length;
+    const left = days - d, E = [];
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const a = free[i], b = free[j], k = a * 30 + b, r = rem.get(k); if (!r) continue;
+      const ld = last.has(k) ? d - last.get(k) : 99; E.push([r * 4 - (ld < 3 ? 40 : ld < 8 ? 12 : 0) + R() * 3, i, j]); }
+    E.sort((x, y) => y[0] - x[0]);
+    const m0 = Array(n).fill(-1); for (const [, i, j] of E) if (m0[i] < 0 && m0[j] < 0) { m0[i] = j; m0[j] = i; }
+    let m = m0; if (m.some(x => x < 0)) { const adj = Array.from({ length: n }, () => []); for (const [, i, j] of E) { adj[i].push(j); adj[j].push(i); } m = schedMatch(n, adj, m0); if (m.some(x => x < 0)) return null; }
+    const day = fix;
+    for (let i = 0; i < n; i++) { const j = m[i]; if (j < i) continue; const a = free[i], b = free[j], k = a * 30 + b, L = P.get(k), ca = L.includes(a), cb = L.includes(b);
+      const h = ca && cb ? (H[a] * N[b] < H[b] * N[a] || (H[a] * N[b] === H[b] * N[a] && R() < .5) ? a : b) : ca ? a : b; take(k, h); day.push([h, h === a ? b : a]); }
+    for (const [h, a] of day) { H[h]++; N[h]++; N[a]++; last.set(Math.min(h, a) * 30 + Math.max(h, a), d); }
+    for (let i = day.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [day[i], day[j]] = [day[j], day[i]]; }
+    out.push(day);
+  }
+  return out;
+}
+function schedGen(key, pins) {
+  for (let at = 0; at < 40; at++) { const R = pxRng((hrand(hsalt(), 'sched', key, at) * 4294967296) >>> 0), s = schedTry(R, pins, 82); if (s) return s; }
+  throw new Error('일정을 만들지 못했습니다');
+}
 function newSeason() {
-  const sched = []; for (let r = 0; r < 82; r++) { const ts = [...Array(30).keys()]; for (let i = 29; i > 0; i--) { const j = Math.floor(rnd() * (i + 1));[ts[i], ts[j]] = [ts[j], ts[i]]; } const day = []; for (let i = 0; i < 30; i += 2) day.push([ts[i], ts[i + 1]]); sched.push(day); }
+  const sched = schedGen(G.year);   /* 실제 NBA 방식 일정(위) — 전에는 경기일마다 무작위 짝이라 홈경기가 팀마다 33~51, 같은 상대와 0~9번이었다 */
   const S = { sched, day: 0, inj: {}, rec: {}, streak: {}, allstar: null, deadlineDone: false, checked20: false, roles: null, mu: 0, sd: 1 }; const lk = typeof lbLockDays === 'function' ? lbLockDays() : 0; if (lk) S.lock = lk;   /* 직장 폐쇄 시즌 단축: 앞 경기일 취소(labor.js) */
   for (let t = 0; t < 30; t++) { S.rec[t] = [0, 0]; S.streak[t] = 0; }
   const st = []; for (let t = 0; t < 30; t++) st.push(strength(S, t)); S.st0 = st.map(v => Math.round(v * 100) / 100); S.mu = st.reduce((a, b) => a + b, 0) / 30; S.sd = Math.sqrt(st.reduce((a, b) => a + (b - S.mu) ** 2, 0) / 30) || 1; return S;
@@ -951,7 +1011,7 @@ function pxMins(S, t, R, fo) {   /* 정규 시간 출전 분(합 240) — boxFor
   if (fi >= 0) { const keep = Math.max(6, Math.round(mins[fi] * (.5 + .35 * hrand(hsalt(), 'gfom', G.year, typeof gcK === 'function' ? gcK(S) : S.day, t, fo)))), d = mins[fi] - keep;
     if (d > 0) { mins[fi] = keep; const os = mins.reduce((a, m, i) => i === fi ? a : a + m, 0); mins = mins.map((m, i) => i === fi ? m : Math.min(CAP, m + d * m / os)); } }
   mins = pxInt(mins, 240, CAP); const keep = mins.map((m, i) => m > 0 ? i : -1).filter(i => i >= 0);
-  const bench = po ? [] : promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, M0).slice(10, 13);   /* 가비지 타임 후보(출전 계획 0분) */
+  const inA = new Set(act.map(p => p.id)), bench = po ? [] : promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, M0).filter(p => !inA.has(p.id)).slice(0, 3);   /* 가비지 타임 후보(출전 계획 0분) — 로테이션에 이미 든 선수 빼고(마지막 홈경기 레전드가 11번째 이하였으면 두 번 들어가 박스에 중복됐다, 2026-12-19) */
   return { act: keep.map(i => act[i]).concat(bench), mins: keep.map(i => mins[i]).concat(bench.map(() => 0)), fi: keep.indexOf(fi), cap: CAP, nr: keep.length };
 }
 function pxSlots(mins, est, fi, ro) {   /* 1분 단위 코트 위 5명(48칸): 선발(분 상위 5)이 1·3쿼터를 시작하고 클로저(추정 OVR 상위 5)가 마지막 4분을 맡는다 — 남은 분은 많이 남은 순
@@ -1001,8 +1061,12 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
   const EV = ctx.pbp ? [] : null, ev = (c, k, i, x, y) => { if (EV) EV.push(c * 2 + k, i == null || i < 0 ? 63 : i, x || 0, y || 0); };   /* 중계 기록(live.js): 우리 경기만. 난수를 쓰지 않으므로 결과는 그대로 */   /* 승리 확률(홈 기준) 기록: 1분마다 + 연장 끝 */   /* 직접 지휘(ingame.js): 쿼터 사이 결정. 결정이 없으면 아래 보정은 모두 0·1이라 결과가 그대로다(난수 호출 수도 같다) */
   const on = (k, sl) => k.SL ? (sl < 48 ? k.SL[sl] : k.OT) : null;
   const sum = (k, I, f) => I.reduce((s, i) => s + k.X[i][f], 0), pickW = (k, I, f) => { const tot = I.reduce((s, i) => s + k.X[i][f], 0); let u = R() * tot; for (const i of I) { u -= k.X[i][f]; if (u <= 0) return i; } return I[I.length - 1]; };
+  /* 6반칙 퇴장 선수(경기 전 해시로 정함)의 파울이 실제로 쌓이게(2026-12-19): 그 선수가 코트에 있을 때 난 파울은, 뛴 시간 비율만큼 5개까지 따라잡을 때와 마지막 출전 1분에는 그 선수에게 준다.
+     전에는 경기 중 파울이 평균 1.5개였는데 박스에만 6개로 적혀 중계와 어긋났다. 누가 파울했는지만 바뀌고 난수 사용·점수·팀 파울은 그대로다 */
+  const foDue = k => { const pf = k.st[k.fi].pf, sl = t < 2880 ? Math.min(47, Math.floor(t / 60)) : 48; if (pf >= 6 || sl >= 48) return false; let tot = 0, done = 0;
+    for (let s = 0; s < 48; s++) if (k.SL[s].includes(k.fi)) { tot++; if (s <= sl) done++; } return tot > 0 && (done >= tot || pf < Math.ceil(5 * done / tot)); };
   const foul = (k, I, ty) => { const j = k === TM[0] ? 0 : 1, inP = TF[j] >= (end > 2880 ? 3 : 4) || (end - t <= 120 && T2[j] >= 1); TF[j]++; if (end - t <= 120) T2[j]++;   /* 팀 파울: 쿼터 5번째(연장 4번째)부터, 또는 마지막 2분 두 번째부터 보너스 */
-    const ok = I.filter(i => k.st[i].pf < 5 || i === k.fi); const i = pickW(k, ok.length ? ok : I, 'pf'); k.st[i].pf = Math.min(k.st[i].pf + 1, i === k.fi ? 6 : 5); ev(5, j, i, !ty && inP ? 4 : ty || 0); if (K) K.pf++; return inP; };   /* 파울 종류(중계): 0 일반·1 슛·2 앤드원·3 3점 슛·4 보너스·5 작전 */
+    const ok = I.filter(i => k.st[i].pf < 5 || i === k.fi); let i = pickW(k, ok.length ? ok : I, 'pf'); if (k.fi >= 0 && i !== k.fi && I.includes(k.fi) && foDue(k)) i = k.fi; k.st[i].pf = Math.min(k.st[i].pf + 1, i === k.fi ? 6 : 5); ev(5, j, i, !ty && inP ? 4 : ty || 0); if (K) K.pf++; return inP; };   /* 파울 종류(중계): 0 일반·1 슛·2 앤드원·3 3점 슛·4 보너스·5 작전 */
   const MC = new Map(), mtc = (O, D, IO, ID) => { const key = IO.join(',') + '|' + ID.join(','); let m = MC.get(key); if (m) return m;   /* 매치업: 포지션 순으로 짝 + 최고 외곽 수비수가 상대 1옵션(빅맨 아니면)을 맡는다. 도움 수비수 = 나머지 4명 중 골밑 수비 최고 */
     const a = IO.slice().sort((i, j) => O.X[i].pn - O.X[j].pn || O.X[i].u - O.X[j].u), b = ID.slice().sort((i, j) => D.X[i].pn - D.X[j].pn || D.X[i].dI - D.X[j].dI), md = new Map();
     a.forEach((i, r) => md.set(i, b[Math.min(r, b.length - 1)]));
@@ -1104,7 +1168,7 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
       if (sc[0] !== sc[1]) break;
       if (ot >= 3) { const w = R() < .5 ? 0 : 1, k = TM[w], I = on(k, 48) || k.SL[47], j = I[Math.floor(R() * I.length)]; k.st[j].fta++; k.st[j].ftm++; k.st[j].pts++; sc[w]++; OTL[w][OTL[w].length - 1]++; if (EV) { const tt = Math.min(4095, Math.round(end - 1)); ev(0, w, 0, tt >> 6, tt & 63); ev(2, w, j, 1); } break; }   /* 3차 연장 끝에도 동점(룰 최대 3OT): 마지막 자유투 */
       ot++; t = end; end += 300; off = R() < .5 ? 0 : 1;
-      for (const k of TM) { const c = [...Array(k.mins.length).keys()].filter(i => i !== k.fi).sort((x, y) => k.act[y].est - k.act[x].est).slice(0, 5); k.OT = c; for (const i of c) k.mins[i] += 5; }
+      for (const k of TM) { const HU = po && S.poHurt || {}, c0 = [...Array(k.mins.length).keys()].filter(i => i !== k.fi).sort((x, y) => k.act[y].est - k.act[x].est), c = c0.filter(i => HU[k.act[i].id] == null).concat(c0.filter(i => HU[k.act[i].id] != null)).slice(0, 5);   /* 플레이오프 경기 중 다쳐 빠진 선수는 연장에 다시 넣지 않는다(5명이 안 되면만) */ k.OT = c; for (const i of c) k.mins[i] += 5; }
     }
   }
   const L = TM.map(k => { const HU = S.poOn && S.poHurt || {};
@@ -10870,7 +10934,7 @@ function lgRoleMins(t, act, mins) {
 function lgAllStar(sel) {
   const L = G.lg; if (!L) return; const ex = [];
   for (const f of Object.values(L.ft)) { if (f.y !== G.year) continue; const p = findPlayer(f.id); if (!p || typeof p.team !== 'number') continue; const c = conf(p.team);
-    if (sel[c].includes(p.id)) continue; if (sel[c].length >= 13) continue; sel[c].push(p.id); f.as = true; ex.push(p); }
+    if (sel[c].includes(p.id)) continue; if (sel[c].length >= 14) continue;   /* 같은 컨퍼런스에 레전드가 둘이면 둘 다(전에는 13명에서 막혀 두 번째가 빠졌다, 2026-12-19) */ sel[c].push(p.id); f.as = true; ex.push(p); }
   if (ex.length) say(`올스타 특별 선발: 커미셔너가 ${ex.map(p => p.name).join(', ')}을(를) 특별 추천 — 마지막 시즌 레전드 헌정(정원 밖 추가)`, 'hot');
 }
 /* ── 오프시즌 은퇴 결정(engine offseasonRest가 부른다): 예고한 선수는 은퇴(드물게 번복), 나머지는 기존 확률 ── */
@@ -11440,7 +11504,7 @@ function tbCard() {
 /* NBA 컵(시즌 중 토너먼트, 2023-24 시작 · 실제 규정 2025-26 기준, NBA 공식 발표 2026-12-13 확인).
    - 컨퍼런스마다 5팀씩 3개 조(모두 6개 조). 조 편성은 지난 시즌 성적으로 나눈 5개 포트에서 한 팀씩(추첨).
    - 조별 리그 4경기(조 안 다른 4팀과 한 번씩)는 11월 '컵 나이트'(화·금)에 치르고 정규시즌 성적에 들어간다.
-     여기서는 10월 31일~11월 26일 5일(경기일 5·8·11·14·17)에 조마다 2경기씩(한 팀은 쉬고, 쉬는 6팀은 일반 경기).
+     여기서는 10월 31일~11월 26일 5일(경기일 5·8·11·14·17)에 조마다 2경기씩(한 팀은 쉬고, 쉬는 6팀은 일반 경기). 조별 경기는 82경기 안에 든다 — 일정을 짤 때 미리 박는다(engine.js schedGen), 팀마다 홈 2·원정 2.
    - 조 순위: 승패 → 맞대결 → 조별 득실차 → 조별 득점 → 지난 시즌 성적. 조 1위 3팀 + 조 2위 중 최고 1팀(와일드카드)이 컨퍼런스 8강.
    - 8강(12월 9~10일, 경기일 23, 상위 시드 홈) 1-4·2-3, 4강(12월 13일, 경기일 25)은 컨퍼런스 안. 8강·4강은 정규시즌 성적에 들어간다.
    - 결승(12월 16일, 경기일 26 뒤)은 정규시즌 성적·개인 기록에 들어가지 않는다. 결승 MVP는 우승 팀 최고 선수(이 게임 단순화).
@@ -11459,18 +11523,33 @@ function cupSetup(S) {
     const pots = [0, 1, 2, 3, 4].map(i => T.slice(i * 3, i * 3 + 3).sort((a, b) => hrand(hsalt(), 'cupdraw', G.year, a) - hrand(hsalt(), 'cupdraw', G.year, b)));
     for (let k = 0; k < 3; k++) C.grp.push({ c: cf, n: (cf === 'E' ? '동부 ' : '서부 ') + 'ABC'[k] + '조', t: pots.map(P => P[k]) });
   }
-  /* 5팀 원형 배정(빈자리 1개) → 5라운드, 라운드마다 2경기 + 휴식 1팀 */
+  /* 5팀 원형 배정(빈자리 1개) → 5라운드, 라운드마다 2경기 + 휴식 1팀. 홈: 조 안 순번에서 다음 두 팀을 맞는다 → 팀마다 홈 2·원정 2(실제 규정) */
+  const pins = {};
   for (let r = 0; r < 5; r++) {
     const d = CUP_GD[r], fix = [];
     for (const g of C.grp) {
       const arr = [0, 1, 2, 3, 4, 5]; for (let k = 0; k < r; k++) arr.splice(1, 0, arr.pop());
       for (let i = 0; i < 3; i++) { const x = arr[i], y = arr[5 - i]; if (x === 5 || y === 5) continue;
-        const a = g.t[x], b = g.t[y], home = hrand(hsalt(), 'cuphome', G.year, Math.min(a, b), Math.max(a, b)) < .5 ? a : b; fix.push([home, home === a ? b : a]); }
+        const hx = (y - x + 5) % 5 <= 2; fix.push(hx ? [g.t[x], g.t[y]] : [g.t[y], g.t[x]]); }
     }
-    cupSetDay(S, d, fix); C.gd[d] = fix.map(([h, a]) => h + '_' + a);
+    pins[d] = fix; C.gd[d] = fix.map(([h, a]) => h + '_' + a);
   }
+  /* 조별 경기는 82경기 안에 든다(실제): 그 경기를 미리 박아 두고 일정을 다시 짠다(홈 41·상대별 경기 수 그대로) */
+  if (typeof schedGen === 'function') S.sched = schedGen(G.year, pins); else for (const d in pins) cupSetDay(S, +d, pins[d]);
 }
-/* 그날 대진: 정한 경기는 그대로, 나머지 팀은 원래 일정 순서대로 둘씩 짝 */
+/* 8강·4강 날(2026-12-19): 컵 경기를 치르는 팀이 빠진 자리만 다시 짝짓는다 — 원래 경기 중 두 팀 모두 남는 경기는 그대로, 상대를 잃은 팀끼리는
+   시즌 홈 경기 수가 41에 가깝게(홈이 모자란 팀이 홈), 같은 날 일정에서 덜 만난 상대 먼저. 실제 NBA도 8강에 못 간 22팀의 남은 2경기를 이때 정한다 */
+function cupKoDay(S, d, fix) {
+  const used = new Set(fix.flat()), day = fix.map(x => x.slice()), orph = [];
+  for (const [h, a] of S.sched[d]) { if (used.has(h) || used.has(a)) { if (!used.has(h)) orph.push(h); if (!used.has(a)) orph.push(a); } else day.push([h, a]); }
+  const hc = Array(30).fill(0), meet = {}; S.sched.forEach((L, i) => { if (i === d) return; for (const [h, a] of L) { hc[h]++; const k = Math.min(h, a) * 30 + Math.max(h, a); meet[k] = (meet[k] || 0) + 1; } });
+  for (const [h] of day) hc[h]++;
+  const O = orph.sort((x, y) => hc[x] - hc[y] || hrand(hsalt(), 'cupko', G.year, d, x) - hrand(hsalt(), 'cupko', G.year, d, y));
+  while (O.length > 1) { const x = O.shift(); let bi = 0, bv = 1e9; O.forEach((y, i) => { const v = (meet[Math.min(x, y) * 30 + Math.max(x, y)] || 0) * 10 - (hc[y] - hc[x]); if (v < bv) { bv = v; bi = i; } });
+    const y = O.splice(bi, 1)[0], h = hc[x] <= hc[y] ? x : y; day.push([h, h === x ? y : x]); hc[h]++; }
+  S.sched[d] = day;
+}
+/* 그날 대진: 정한 경기는 그대로, 나머지 팀은 원래 일정 순서대로 둘씩 짝(일정 생성기가 없을 때만) */
 function cupSetDay(S, d, fix) {
   const used = new Set(fix.flat()), rest = S.sched[d].flat().filter(t => !used.has(t)), day = fix.map(x => x.slice());
   for (let i = 0; i + 1 < rest.length; i += 2) day.push([rest[i], rest[i + 1]]);
@@ -11500,7 +11579,7 @@ function cupAfterDay(S) {
   if (d === CUP_GD[CUP_GD.length - 1]) {
     const qf = [];
     for (const cf of ['E', 'W']) { const s = cupSeeds(S, cf); C.ko[cf] = s; qf.push([s[0], s[3]], [s[1], s[2]]); }
-    C.qf = qf; cupSetDay(S, CUP_QF, qf);
+    C.qf = qf; cupKoDay(S, CUP_QF, qf);
     const mine = qf.find(p => p.includes(G.user)), names = ['E', 'W'].map(cf => C.ko[cf].map(t => ABBR[t]).join('·')).join(' / ');
     say(`[NBA 컵] 8강 확정: ${names}${mine ? ` — 우리 팀 진출! 12월 9일 ${ABBR[mine[0] === G.user ? mine[1] : mine[0]]}와 단판 (${mine[0] === G.user ? '홈' : '원정'})` : ''}`, mine ? 'hot' : 'news');
     if (G.user != null && !mine && S.cup.grp.some(g => g.t.includes(G.user))) say('[NBA 컵] 우리 팀은 조별 리그에서 탈락했습니다 (8강 실패)', 'news');
@@ -11509,7 +11588,7 @@ function cupAfterDay(S) {
     take('qf', C.qf.map(([h, a]) => h + '_' + a));
     const W = C.g.filter(x => x.k === 'qf').map(x => x.ph > x.pa ? x.h : x.a), sf = [];
     for (const cf of ['E', 'W']) { const s = C.ko[cf], a = W.find(t => t === s[0] || t === s[3]), b = W.find(t => t === s[1] || t === s[2]); if (a != null && b != null) sf.push(s.indexOf(a) < s.indexOf(b) ? [a, b] : [b, a]); }
-    C.sf = sf; if (sf.length === 2) cupSetDay(S, CUP_SF, sf);
+    C.sf = sf; if (sf.length === 2) cupKoDay(S, CUP_SF, sf);
   }
   if (d === CUP_SF && C.sf) { take('sf', C.sf.map(([h, a]) => h + '_' + a)); C.fin = C.g.filter(x => x.k === 'sf').map(x => x.ph > x.pa ? x.h : x.a); }
   if (d === CUP_F && C.fin && C.fin.length === 2) cupFinal(S);
