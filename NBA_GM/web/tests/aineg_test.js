@@ -34,7 +34,7 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('G5', !dup && !dup2 && made === 6, `같은 구단·같은 선수 중복 거부, 동시 ${made}건에서 제한`); }
     // G6 마감 패닉·데드라인 입찰은 종전처럼 즉시, 마감 이후 열린 협상은 중단
     { reset(); const t0 = G.tradeLog.length, a0 = (G.aiNeg || []).length; let hit = 0; for (let i = 0; i < 40 && !hit; i++) { const x = G.tradeLog.length; aiTryTrade(true); if (G.tradeLog.length > x) hit = 1; } const inst = hit && (G.aiNeg || []).length === a0;   /* 스냅숏 이전에 끝난 협상 기록은 그대로 두고, 패닉 거래가 새 협상을 열지 않았는지만 본다 */
-      reset(); const n = open(); G.flags.deadlinePassed = true; run(n, 2); G.flags.deadlinePassed = false;
+      reset(); const n = open(); G.flags.deadlinePassed = true; run(n, 12); G.flags.deadlinePassed = false;   /* 다음 답변 날짜(3~11일)까지 기다려 확인 */
       ok('G6', (inst || !hit) && n.st === 'dead' && /시한/.test(n.hist.slice(-1)[0].txt), `패닉 거래 즉시 ${hit ? '확인' : '(성사 시나리오 없음)'}, 마감 뒤 협상 중단`); }
     // G7 소문은 진행 중인 실제 협상을 취재한다(행선지 = 실제 구매 팀, 첫 제안=약/추가 제시=강), 소문이 협상을 대신 체결하지 않는다
     { reset(); const n = open(2); const day0 = G.S.day; let r = null; for (let d = 8; d < 40 && !r; d++) { G.S.day = d; G.year = G.year; rumorTick(); r = G.rumors.find(z => z.hid && z.hid.neg === n.id); } G.S.day = day0;

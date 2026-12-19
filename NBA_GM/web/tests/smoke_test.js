@@ -14,6 +14,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // P2 적중률이 기자 정확도를 따른다(여러 해 합산 — 맞는 보도 비율: S·A > C·D)
     let hi = [0, 0], lo = [0, 0]; for (let yy = 0; yy < 12; yy++) { const dy = 100 * (yy + 1); G.smk = null; G.year += dy; smkSetup(); for (const r of G.smk.R) { const o = 'SA'.includes(r.tier) ? hi : 'CD'.includes(r.tier) ? lo : null; if (o) { o[1]++; o[0] += r.real; } } G.year -= dy; }
     ok('P2', hi[1] >= 5 && lo[1] >= 5 && hi[0] / hi[1] > lo[0] / lo[1] + .25, `S·A 맞는 보도 ${hi[0]}/${hi[1]} · C·D ${lo[0]}/${lo[1]}`);
+    if (d.seq[d.i] === me()) { const j = d.seq.findIndex((t, k) => k > d.i + 3 && k < 30 && t !== me()); [d.seq[d.i], d.seq[j]] = [d.seq[j], d.seq[d.i]]; }   /* 로터리로 우리 차례가 바로 지금이면 연막을 흘릴 수 없다 → 시나리오용으로 순번만 뒤로 */
     G.smk = null; smkSetup(); const S2 = G.smk;
     // P3 우리 연막: 우리 다음 지명 전 1번, 앞 순번 일부 구단의 점수 +0.7, 두 번째는 거절
     const nx = d.seq.findIndex((t, k) => k >= d.i && t === me()), Y = d.cls.filter(p => !p.drafted).sort((a, c) => c.board - a.board)[8];

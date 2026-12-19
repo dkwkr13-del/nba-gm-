@@ -10,10 +10,10 @@ const { chromium } = require('playwright'); const path = require('path');
     G.tradeLog = G.tradeLog || []; const SNAP = JSON.stringify(G), RS = RNG.s, reset = () => { G = JSON.parse(SNAP); RNG.s = RS; G.easy = false; };
     // 시즌 진행하며 생성되는 소문 관찰 (쉬운 진행으로 결정 자동 처리)
     G.easy = true; while (G.phase === 'reg' && G.S.day < 70) stepOne(); G.easy = false; const L = G.rumors.filter(r => r.kind === 'trade');
-    // R1 근거: 판매 팀은 경쟁 팀이 아님, 보도 행선지는 실제 최고 입찰 또는 실제 차점 입찰 구단뿐, 부풀림은 최대 한 단계
+    // R1 근거(표본은 시드마다 7~12건 — 6건 이상이면 판정): 판매 팀은 경쟁 팀이 아님, 보도 행선지는 실제 최고 입찰 또는 실제 차점 입찰 구단뿐, 부풀림은 최대 한 단계
     { const bad = L.filter(r => (r.b != null && r.b !== r.hid.b && r.b !== r.hid.b2) || RM_STR.indexOf(r.str) > r.hid.real + 1 || (r.hid.right && RM_STR.indexOf(r.str) !== r.hid.real) || (r.b != null && r.hid.b == null));
       const acc = id => { const z = L.filter(r => rmRep(r.rep).acc >= id); return z.length ? z.filter(r => r.hid.right).length / z.length : 0; };
-      ok('R1', L.length >= 8 && !bad.length, `70일 소문 ${L.length}건(소멸 ${L.filter(r => r.st === 'faded').length}·확인 ${L.filter(r => r.st === 'confirmed').length}·정정 ${L.filter(r => r.st === 'corrected').length}), 근거 없는 행선지·과장 ${bad.length}건`); }
+      ok('R1', L.length >= 6 && !bad.length, `70일 소문 ${L.length}건(소멸 ${L.filter(r => r.st === 'faded').length}·확인 ${L.filter(r => r.st === 'confirmed').length}·정정 ${L.filter(r => r.st === 'corrected').length}), 근거 없는 행선지·과장 ${bad.length}건`); }
     // R2 공식 원장 분리: 확인된 소문은 실제 거래 기록을 가리키고, 소문 때문에 생긴 거래 기록 항목은 없다(거래는 AI 시장·사용자 체결만)
     { const conf = G.rumors.filter(r => r.st === 'confirmed'), linked = conf.every(r => r.tl == null || ((G.tradeLog[r.tl].give.concat(G.tradeLog[r.tl].get)).includes(findPlayer(r.pid).name)));
       const tags = new Set((G.tradeLog || []).map(e => e.tag)), firstKept = G.rumors.every(r => r.hist[0].st === (r.kind === 'agent' ? 'unverified' : 'open') && r.hist[0].txt === r.txt);
