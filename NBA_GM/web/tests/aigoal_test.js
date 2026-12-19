@@ -51,7 +51,7 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('G6', Math.abs(lim - P.TAX * k) < 1e-6 && glPayLim(u, G.year + 1) === 1e9 && yrs === 1 && yy === 3 && ds[2] < dc[2] && ds[1] > dc[1] && ff < 0, `한도 ${lim.toFixed(1)} · 탱킹 노장 ${yrs}년·젊은 ${yy}년 · 드래프트 현재 기량 비중 ${ds[2]} < ${dc[2]} · FA 노장 ${ff}`); }
 
     // G7 방향 전환 뉴스: 사는 쪽 → 파는 쪽으로 두 주 연속 판정이 나오면 셀러 전환 보도 한 건(계획 이름·점수 없음), 같은 쪽 안의 변화는 보도 없음
-    { reset(); delete G.aiPl; aiPlanTick(); const t = AI()[3]; G.aiPl[t].st = 'contend'; const n0 = G.news.length;
+    { reset(); delete G.aiPl; aiPlanTick(); const t = AI()[3]; G.aiPl[t].st = 'contend'; G.news = []; const n0 = G.news.length;   /* 소식 400건 한도에 걸리면 slice(n0)가 비므로 비우고 센다 */
       planCalc = q => q === t ? 'rebuild' : F0.planCalc(q); G.S.day += 7; aiPlanTick(); G.S.day += 7; aiPlanTick(); const L = G.news.slice(n0).filter(x => x.goal === t);
       planCalc = q => q === t ? 'tank' : F0.planCalc(q); const n1 = G.news.length; G.S.day += 7; aiPlanTick(); G.S.day += 7; aiPlanTick(); const L2 = G.news.slice(n1).filter(x => x.goal === t);
       planCalc = q => q === t ? 'retool' : F0.planCalc(q); const n2 = G.news.length; G.S.day += 7; aiPlanTick(); G.S.day += 7; aiPlanTick(); const L3 = G.news.slice(n2).filter(x => x.goal === t); planCalc = F0.planCalc;

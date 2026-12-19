@@ -102,6 +102,7 @@ function faRival(p) { const fits = [...Array(30).keys()].filter(t => t !== G.use
   const sc = t => hrand('farv', p.id, G.year, t) - (typeof achFit === 'function' ? .06 * (achFit(t, p).v + achPref(t, p)) : 0);   /* 궁합·선수 선호가 좋은 구단이 경쟁자로 나설 가능성이 높다(aichem.js) */
   return fits.length ? fits.sort((a, b) => sc(a) - sc(b))[0] : null; }
 function faOffer(pid, kind = 'fa', T = null) {   /* T: 사용자가 정한 조건 {sal, yrs, opt, ntc} — 없으면 선수 요구 조건 그대로 */
+  if ((typeof lbLocked === 'function' && lbLocked())) return lbBlock();
   const p = (kind === 'fa' ? G.fa : G.pending).find(q => q.id === pid); if (!p) return { ok: false, msg: kind === 'fa' ? '그런 FA가 없습니다.' : '대기 명단에 없습니다.' };
   G.dealWait = G.dealWait || []; if (waitFor(pid)) return { ok: false, msg: '이미 제안을 보내 답을 기다리는 중입니다.' };
   if (p.rsNo != null && (G.clock || 0) < p.rsNo) return { ok: false, msg: `${p.name} 측이 며칠 더 생각하겠다고 했습니다. 조금 뒤에 다시 제안하세요.` };
@@ -154,7 +155,7 @@ const DW_ST = { open: '답 대기', agreed: '동의 — 서명 대기', signed: 
 // ── FA 조건 협상 (룰_트레이드FA §67-N) — 연봉·기간·마지막 해 옵션·트레이드 거부권을 사용자가 정하고 선수가 수락/역제안/거절 ──
 /* 맥스 연봉(2023 CBA Article II): 경력 0~6년 캡의 25%, 7~9년 30%, 10년 이상 35% */
 /* 맥스: 경력별 캡의 25/30/35% — 또는 직전 시즌 연봉의 105% 중 큰 값(2023 CBA, Hoops Rumors 맥스·연장 용어집). 직전 연봉 = 계약이 끝난 해 연봉(p.lastSal, 다음 리그 해까지) 또는 마지막 해를 뛰는 선수의 지금 연봉(연장) */
-function maxFor(p, y = G.year) { const s = yosAt(p, y), b = (s >= 10 ? .35 : s >= 7 ? .30 : .25) * P.CAP * price(y);
+function maxFor(p, y = G.year) { const s = yosAt(p, y), b = (typeof lbMaxP === 'function' ? lbMaxP(s) : s >= 10 ? .35 : s >= 7 ? .30 : .25) * P.CAP * price(y);   /* 맥스 비율은 CBA 규칙(labor.js) */
   const pr = p && p.lastSal > 0 && p.lastSalY != null && y >= p.lastSalY - 1 && y <= p.lastSalY ? p.lastSal : p && p.team != null && p.years <= 1 && p.sal > 0 && y > G.year && !p.tw ? p.sal : 0;
   return Math.max(b, pr * 1.05); }
 const negBird = (p, kind) => kind === 'resign' && typeof birdType === 'function' && birdType(p) === 'full';

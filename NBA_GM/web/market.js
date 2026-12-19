@@ -100,6 +100,7 @@ const doBid = (bid, tag) => (bid.cut && bid.cut.length && trqCut(bid), execTrade
 function sellCands(s) { const m = teamMode(s); if (typeof plSells === 'function' ? !plSells(s) : m === 'contend') return [];
   return G.teams[s].filter(p => p.age >= ((typeof plRebuilding === 'function' ? plRebuilding(s) : m === 'rebuild') ? 26 : 29) && p.est >= 72 && !isCore(s, p) && p.smax == null && !(G.S && G.S.inj && G.S.inj[p.id] && G.S.inj[p.id].g > 10)).sort((a, b) => b.est - a.est).slice(0, 2); }
 function aiTryTrade(panic, tag) {
+  if ((typeof lbLocked === 'function' && lbLocked())) return 0;   /* 직장 폐쇄: 트레이드 금지(labor.js) */
   const sellers = [...Array(30).keys()].filter(t => t !== G.user && (typeof plSells === 'function' ? plSells(t) : teamMode(t) !== 'contend')); if (!sellers.length) return 0;
   const s = sellers[Math.floor(rnd() * sellers.length)];
   for (const X of sellCands(s)) { const bid = bestDeal(s, X, [], { panic }); if (bid) { if (!bid.multi && !panic && !tag && typeof negOpen === 'function' && AINEG_ON) { if (negOpen(bid)) return 1; continue; } const r = doDeal(bid, tag || 'ai'); if (r.ok) return 1; } }

@@ -183,6 +183,7 @@ function slInvite(pid, on) {
 }
 // 오프시즌 진행 훅 (stepCore 'off'), 프리시즌 시작 시 보정
 function slTick() {
+  if ((typeof lbLocked === 'function' && lbLocked())) return;   /* 직장 폐쇄: 서머리그 취소(2011) */
   const S = slNow(); if (!S) return;
   if (S.st === 'inv' && G.t >= 2) slSim();
   if (S.win && G.t >= SL_WIN_DAY) slCloseWindow();

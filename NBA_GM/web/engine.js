@@ -138,9 +138,9 @@ const ageCoef = a => a <= 24 ? 1.10 : a <= 27 ? 1.05 : a <= 30 ? 1.0 : a <= 33 ?
    사치세·에이프런·최고·최저 연봉·MLE·루키 스케일(2023 CBA: 캡 인상률만큼 함께 오름)은 모두 이 물가를 곱해 따라간다. */
 const CAPG_SD = .02, CAPG_MIN = .02, CAPG_MAX = .10;
 let PRICE_C = { k: null, a: [1] };
-const capGrowth = y => !G || !G.capV ? P.GROW - 1 : clamp(P.GROW - 1 + .0006 + CAPG_SD * (typeof nrmH === 'function' ? nrmH('capg', hsalt(), y) : 0), CAPG_MIN, CAPG_MAX);   // 시즌 y-1 → y 인상률 (y ≥ 1)
+const capGrowth = y => (!G || !G.capV ? P.GROW - 1 : clamp(P.GROW - 1 + .0006 + CAPG_SD * (typeof nrmH === 'function' ? nrmH('capg', hsalt(), y) : 0), CAPG_MIN, typeof lbR === 'function' ? lbR('capMax') : CAPG_MAX)) + (typeof lbCapJ === 'function' ? lbCapJ(y) : 0);   /* 새 CBA의 선수 몫(BRI) 변경은 그해 캡을 한 번 올리거나 내린다(labor.js) */   // 시즌 y-1 → y 인상률 (y ≥ 1)
 const price = (y) => {          // 시즌 인덱스 y의 물가 (0 = 2026-27). 소수 시즌은 남은 몫을 기대 인상률로
-  if (!(y > 0)) return Math.pow(P.GROW, y); const k = hsalt() + (G && G.capV ? ':v' : ''); if (PRICE_C.k !== k) PRICE_C = { k, a: [1] }; const a = PRICE_C.a, n = Math.floor(y);
+  if (typeof lbSync === 'function') lbSync(); if (!(y > 0)) return Math.pow(P.GROW, y); const k = hsalt() + (G && G.capV ? ':v' : '') + (typeof lbCapKey === 'function' ? lbCapKey() : ''); if (PRICE_C.k !== k) PRICE_C = { k, a: [1] }; const a = PRICE_C.a, n = Math.floor(y);
   while (a.length <= n) a.push(a[a.length - 1] * (1 + capGrowth(a.length))); return n === y ? a[n] : a[n] * Math.pow(P.GROW, y - n); };
 function capNews() {   /* 7월 모라토리엄 무렵 새 시즌 캡 확정 발표(실제는 7월 초). G.year가 막 오른 시점에 부른다 */
   if (!G || !(G.year > 0)) return; const g = price(G.year) / price(G.year - 1) - 1, pc = (g * 100).toFixed(1);
@@ -167,9 +167,14 @@ function minExcOk(p) {
    판정은 거래 뒤 팀 연봉 기준. 거래 뒤 캡 이하 → 매칭 없음 / 1차 에이프런 이하 → max(min(200%+$0.25M, 나간+확장 TPE), 125%+$0.25M) /
    1차 초과 → 100% / 2차 초과 → 100% + 2명 이상 연봉 합산 금지. 하드캡 팀은 거래·서명 뒤 그 에이프런을 넘을 수 없다(리그 연도 동안). */
 function matchMax(out, k = price(G.year)) { return Math.max(Math.min(2 * out + .25 * k, out + P.TPEX * k), 1.25 * out + .25 * k); }   /* 구간별: ~$8.85M 200%+$0.25M / ~$35.38M 나간+확장 TPE / 그 위 125%+$0.25M (hoopsrumors TPE 용어집: '200%+$250K와 나간+$7.5M(캡 연동) 중 작은 값'과 '125%+$250K' 중 큰 값) */
-const hcOf = t => (G.hcap && G.hcap.y === G.year && G.hcap.t[t]) || 0;
-function hcSet(t, lv) { if (!G.hcap || G.hcap.y !== G.year) G.hcap = { y: G.year, t: {} }; const c = G.hcap.t[t]; G.hcap.t[t] = c ? Math.min(c, lv) : lv; }
-const hcLine = (t, k = price(G.year)) => { const h = hcOf(t); return h === 1 ? P.AP1 * k : h === 2 ? P.AP2 * k : Infinity; };
+/* 하드캡은 리그 연도별로 적는다(2026-12-19 계약 점검): 드래프트 직후 FA 시장 첫날은 아직 G.year가 지난 시즌이라, 그날 MLE·BAE를 쓴 팀의 하드캡이 기록되지 않았다.
+   G.hcap = { Y: { 연도: { 팀: 1|2 } } } (예전 저장 { y, t }도 읽는다) */
+const hcMap = (y = G.year) => { const H = G.hcap; if (!H) return null; if (H.t && H.y === y) return H.t; return (H.Y && H.Y[y]) || null; };
+const hcOf = (t, y = G.year) => { const M = hcMap(y); return (M && M[t]) || 0; };
+function hcSet(t, lv, y = G.year) { const H = G.hcap || (G.hcap = { Y: {} }); H.Y = H.Y || {}; if (H.t && H.y != null) { H.Y[H.y] = H.t; delete H.t; delete H.y; }
+  for (const k in H.Y) if (+k < G.year - 1) delete H.Y[k]; const M = H.Y[y] || (H.Y[y] = {}); M[t] = M[t] ? Math.min(M[t], lv) : lv; }
+const hcLine = (t, k = price(G.year), y = G.year) => { const h = hcOf(t, y); return h === 1 ? P.AP1 * k : h === 2 ? P.AP2 * k : Infinity; };
+const hcBlock = (t, add, y = G.year) => payroll(t) + add > hcLine(t, price(y), y) + 1e-6;   /* AI 서명(최저 연봉 포함)이 하드캡을 넘는지 */
 /* 예외 사용 장부(2026-12-15 계약 점검, 2023 CBA · Hoops Rumors 2026-27 MLE·BAE 정리): 팀마다 리그 연도별로 쓴 금액을 적는다.
    - 캡 공간으로 영입한 팀(room)은 NT-MLE·TP-MLE·BAE를 잃고 룸 예외(RMLE $9.366M, 최대 3년)만 쓴다.
    - NT-MLE($15.044M, 최대 4년)·TP-MLE($6.064M, 최대 2년)는 한 묶음으로 나눠 쓸 수 있다. 합계가 TP-MLE 금액을 넘으면 1차 에이프런 하드캡, 아니면 2차.
@@ -206,8 +211,8 @@ function excPick(t, sal, yrs, pay, hold, y, minS) {
 function excUse(t, how, sal, y = G.year) {
   const L = excLed(t, y), k = price(y);
   if (how === '캡 공간' || how === 'room') L.room = true;
-  else if (how === 'BAE' || how === 'bae') { L.bae += sal; (G.baeY || (G.baeY = {}))[t] = y; if (y === G.year) hcSet(t, 1); }
-  else if (how === 'NT-MLE' || how === 'TP-MLE' || how === 'ntmle' || how === 'tpmle') { L.mle += sal; if (t === G.user) G.mleUsed = true; if (y === G.year) hcSet(t, L.mle > P.TPMLE * k + 1e-6 ? 1 : 2); }
+  else if (how === 'BAE' || how === 'bae') { L.bae += sal; (G.baeY || (G.baeY = {}))[t] = y; hcSet(t, 1, y); }
+  else if (how === 'NT-MLE' || how === 'TP-MLE' || how === 'ntmle' || how === 'tpmle') { L.mle += sal; if (t === G.user) G.mleUsed = true; hcSet(t, L.mle > P.TPMLE * k + 1e-6 ? 1 : 2, y); }
   else if (how === '룸 예외' || how === 'rmle') L.rm += sal;
   else if (how === 'DPE' && typeof dpeUse === 'function') dpeUse(t, sal);
 }
@@ -414,12 +419,15 @@ function label(p, t = G.year) {
 const MKT_ADJ = [[70, .9], [72, .85], [74, .9], [76, 1], [78, 1.12], [84, 1.15], [86, 1.22], [88, 1.28], [91, 1.3]];
 const mktAdj = o => interp(MKT_ADJ, clamp(o, 70, 91));
 function marketEst(p, t) {
-  const est = p.ovr + .1 * 3.5; let yrs = p.age <= 27 ? 4 : p.age <= 31 ? 3 : 2; if (est < 73) yrs = Math.min(yrs, 2);
+  const est = p.ovr + repBump(p) + .1 * 3.5; let yrs = p.age <= 27 ? 4 : p.age <= 31 ? 3 : 2; if (est < 73) yrs = Math.min(yrs, 2);
   let o = est, num = 0, den = 0; for (let k = 0; k < yrs; k++) { num += FV(o) * Math.pow(P.GROW, k) * Math.pow(.92, k); den += Math.pow(1.05, k) * Math.pow(.92, k); o += driftExp(p.age + k); }
   const sal = clamp(num / den * mktAdj(est) * price(t), minHit(p, t, yrs), typeof maxFor === 'function' ? maxFor(p, t) : P.MAXSAL * price(t)); return { sal, yrs, est };
 }
+/* 스타 명성 프리미엄(2026-12-19 계약 점검: 15시즌 뒤 캡 30% 이상 계약 25명 → 9~11명, 35% 이상 9명 → 1~4명). 실제로는 한때 88+였던 30대 초반 스타가
+   조금 내려와도 맥스를 받는다(2023~25: 빌·조지·하든·카와이 31~33세 맥스). 29~34세이고 커리어 최고가 88 이상이면 최고와의 차이의 절반(최대 +3)을 몸값 추정에 더한다 */
+const repBump = p => p.age >= 29 && p.age <= 34 && (p.maxOvr || 0) >= 88 ? clamp(((p.maxOvr || 0) - p.ovr) * .5, 0, 3) : 0;
 function marketOffer(p, t, bubble = 0) {
-  let est = p.ovr + gauss(0, 1.4) + bubble + (rnd() < .10 ? uni(2, 5) : 0);
+  let est = p.ovr + repBump(p) + gauss(0, 1.4) + bubble + (rnd() < .10 ? uni(2, 5) : 0);
   let yrs = p.age <= 27 ? pick([4, 5]) : p.age <= 31 ? pick([3, 4]) : pick([1, 2]); if (est < 73) yrs = Math.min(yrs, 2);
   let o = est, num = 0, den = 0;
   for (let k = 0; k < yrs; k++) { num += FV(o) * Math.pow(P.GROW, k) * Math.pow(.92, k); den += Math.pow(1.05, k) * Math.pow(.92, k); o += driftExp(p.age + k); }
@@ -515,14 +523,22 @@ function uvNorm() {
 }
 function beginSeason() {
   normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; p.ps = null; } for (const p of G.fa || []) { if (p.ss != null) p.ss = null; if (p.ps != null) p.ps = null; }   /* FA 풀도 새 시즌 기록으로(예전엔 개막 때 미계약 선수가 지난 시즌 기록을 들고 있다가 시즌 중 계약하면 그 위에 쌓여 152경기 같은 기록이 생겼다) */ if (typeof twSeasonReset === 'function') twSeasonReset();
+  minCatchUp();   /* 최저 연봉 따라 올리기(아래) */
+  if (typeof faUpgrade === 'function' && G.year > 0 && !(typeof lbLocked === 'function' && lbLocked())) faUpgrade('pre');   /* 첫 시즌(2026-27 실제 로스터)은 건드리지 않는다 */   /* 캠프 직전: 남은 쓸 만한 FA ↔ 벤치 끝 교체(famkt.js) */
   if (typeof faTopUp === 'function') faTopUp();   /* 트레이드로 14명 아래가 된 AI 팀 보강(famkt.js) */
   if (typeof gevRole === 'function') gevRole(); uvNorm(); for (const t in G.teams) if (+t !== G.user) assignRoles(+t);   /* 시즌 시작 역할 재배정: 오프시즌 배정(offseasonRest)은 G.year 증가 전이라 신인 경력(rkExp)이 한 해 밀려 1년차 배율이 새 신인 대신 2년차에 걸렸다(우리 팀은 normalizeUser에서 배정) */
   return judgeRoles();   /* MLE는 리그 연도(오프시즌)에 새로 생긴다(excLed) — 예전에는 개막에 다시 생겨 한 해에 두 번 쓸 수 있었다 */
 }
+/* 최저 연봉 따라 올리기(2026-12-19 계약 점검: 10시즌 동안 최저 연봉보다 적게 받는 계약 590건). 실제 최저 연봉 계약은 해마다 그 시즌·그 연차의 최저액을 받는다(연차가 늘고 캡이 오르면 같이 오른다).
+   루키 스케일·투웨이·비보장(2라운드 ng2) 계약은 제외 */
+function minCatchUp() { const y = G.year;
+  for (const t in G.teams) for (const p of G.teams[t]) { if (p.rookie && p.draftYear != null && y - p.draftYear >= 6) p.rookie = false;   /* 예전 저장: 루키 연장 뒤 남은 루키 꼬리표 정리(루키 스케일은 최대 4년) */
+    if (p.tw || p.rookie || p.ng2 || !(p.sal > 0)) continue; const mn = minPay(p, y); if (p.sal >= mn - 1e-6) continue;
+    const sch = p.sched && Math.abs(p.sal - p.sched[0]) < 1e-6; p.sal = mn; if (sch) { p.sched[0] = mn; for (let i = 1; i < p.sched.length; i++) p.sched[i] = Math.max(p.sched[i], mn); } } }
 function normalizeUser() {
   const t = G.user; if (t == null) return; const R = G.teams[t];
   if (typeof rfaQoAccept === 'function') rfaQoAccept();   /* 남은 오퍼시트 포기·우리 RFA는 QO 1년 계약 */
-  for (const p of G.pending) G.fa.push(p); G.pending = [];
+  if (!(typeof lbLocked === 'function' && lbLocked())) { for (const p of G.pending) G.fa.push(p); G.pending = []; }   /* 직장 폐쇄 중에는 재계약 권리 유지(labor.js) */
   while (R.length > 15) { const c = R.reduce((a, b) => a.est < b.est ? a : b); if (typeof cutPlayer === 'function') cutPlayer(t, c, { kind: 'cut' }); else { R.splice(R.indexOf(c), 1); c.team = null; G.fa.push(c); } G.autoCut = (G.autoCut || []).concat(c.name); }
   while (R.length < 14) R.push(makeFiller(t));
   assignRoles(t);
@@ -658,7 +674,7 @@ function offseasonRest(inst) {
       if (p.stashedY === Y) p.stashedY = null; else grow(p, p.roleBoost || 0, minutesRb(p));   /* 올해 스태시에서 합류한 선수는 해외 성장으로 이미 반영 */
       if (p.draftYear !== Y && !rkNew) { contractOptions(p, Y, +t); const sch = p.sched && Math.abs(p.sal - p.sched[0]) < 1e-6; if (p.years >= 3 || (p.sal > 0 && !isMinSal(p, Y))) p.mxNo = true; p.years--;   /* 최저 연봉 예외 트레이드 자격: 3년 이상 계약·최저 초과 연도 표시 */
         if (p.years <= 0) delete p.mxNo;
-        if (p.ext && p.years <= 0) { if (typeof extActivate === 'function') extActivate(p, Y); else { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; p.sched = null; } }   /* 연장 조건(인상·옵션·키커): cdetail.js */
+        if (p.ext && p.years <= 0) { if (typeof extActivate === 'function') extActivate(p, Y); else { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; p.sched = null; p.rookie = false; } }   /* 연장 조건(인상·옵션·키커): cdetail.js */
         else if (sch && p.years > 0 && p.sched.length > 1) { p.sched.shift(); p.sal = p.sched[0]; }   // 실제 계약: 확정 연봉표 그대로 (명목 $)
         else { p.sched = null; if (p.years > 0 && !p.rookie) p.sal *= raiseOf(p); } }
       if (rnd() < retireProb(p, R)) { R.splice(R.indexOf(p), 1); G.retired.push(`${p.name} (${p.age}세, ${typeof ABBR !== 'undefined' ? ABBR[+t] : t})`); if (G.retired.length > 40) G.retired.shift();
@@ -679,7 +695,7 @@ function offseasonRest(inst) {
       const o = marketOffer(p, Y + 1, bub);
       if (+t === G.user) { R.splice(R.indexOf(p), 1); p.team = null; p.prevSal = p.sal; p.sal = o.sal; p.years = o.yrs; p.rookie = false; G.pending.push(p); continue; }
       const keep = rnd() < (typeof glKeepP === 'function' ? glKeepP(+t, p, coreLine, o) : p.est >= coreLine ? .775 : .25);   /* 구단 목표 반영(aiplan.js glKeepP) */ p.rookie = false; p.flag = p.flag.filter(f => f !== '거품' && f !== '폭발');
-      if (keep) { const prev = p.sal; p.sal = o.sal; p.years = o.yrs; if (typeof markRS === 'function') markRS(p, +t, prev, Y + 1); if (p.rkExp && typeof rfaOpen === 'function') rfaOpen(p, Y + 1); } else { R.splice(R.indexOf(p), 1); p.team = null; p.sal = o.sal; p.years = o.yrs; p.exT = +t; p.exY = Y + 1; G.fa.push(p); } } }   /* exT·exY: 지난 시즌을 마친 팀 — 사인 앤 트레이드 자격(wait.js sntFrom) */
+      if (keep) { const prev = p.sal; p.sal = o.sal; p.years = o.yrs; if (typeof markRS === 'function') markRS(p, +t, prev, Y + 1); if (typeof faOptFor === 'function' && +t !== G.user) { const op = faOptFor(p, p.years, 'bird'); if (op.yrs) p.years = op.yrs; if (op.opt && p.years >= 2) { const r = raiseOf(p); p.sched = [...Array(p.years).keys()].map(i => p.sal * Math.pow(r, i)); p.opt = [[Y + p.years, op.opt]]; } }   /* AI 재계약에도 옵션(famkt.js faOptFor). 계약 첫 시즌 = Y+1 */ if (p.rkExp && typeof rfaOpen === 'function') rfaOpen(p, Y + 1); } else { R.splice(R.indexOf(p), 1); p.team = null; p.sal = o.sal; p.years = o.yrs; p.exT = +t; p.exY = Y + 1; G.fa.push(p); } } }   /* exT·exY: 지난 시즌을 마친 팀 — 사인 앤 트레이드 자격(wait.js sntFrom) */
   G.coachNew = Object.keys(G.teams).map(Number).filter(t => rnd() < .16 || (G.wins[t] < 25 && rnd() < .3));
   if (typeof stfOffseason === 'function') stfOffseason();   /* 스태프: 우리 감독은 우리가 정한다 · AI 감독 교체 · 계약 만료 (staff.js) */
   G.fa.sort((a, b) => b.est - a.est); excLed(0, Y + 1);   /* 새 리그 연도의 예외 장부를 연다(우리 MLE도 새로) */
@@ -703,7 +719,7 @@ function summarySeason() {
   const m = Object.values(r).reduce((a, b) => a + b, 0) / 30, s = Math.sqrt(Object.values(r).reduce((a, b) => a + (b - m) ** 2, 0) / 30) || 1; const wins = {};
   for (const t in G.teams) { const pw = clamp(.5 + .135 * (r[t] - m) / s, .18, .82); let w = 0; for (let i = 0; i < 82; i++) if (rnd() < pw) w++; wins[t] = w; }
   labelsAndHist(wins); draftSetup(makeClass(G.year));
-  while (G.draft.i < 60) aiPickAt(G.draft.i); draftEnd(); offseasonRest(true); G.year++;
+  while (G.draft.i < 60) aiPickAt(G.draft.i); draftEnd(); if (typeof lbExpiry === 'function') lbExpiry(true); offseasonRest(true); G.year++;
 }
 function newLeague(seed, user) {
   RNG.s = seed >>> 0 || 1;
@@ -764,7 +780,7 @@ function alloc(total, w, noise) {
 }
 function newSeason() {
   const sched = []; for (let r = 0; r < 82; r++) { const ts = [...Array(30).keys()]; for (let i = 29; i > 0; i--) { const j = Math.floor(rnd() * (i + 1));[ts[i], ts[j]] = [ts[j], ts[i]]; } const day = []; for (let i = 0; i < 30; i += 2) day.push([ts[i], ts[i + 1]]); sched.push(day); }
-  const S = { sched, day: 0, inj: {}, rec: {}, streak: {}, allstar: null, deadlineDone: false, checked20: false, roles: null, mu: 0, sd: 1 };
+  const S = { sched, day: 0, inj: {}, rec: {}, streak: {}, allstar: null, deadlineDone: false, checked20: false, roles: null, mu: 0, sd: 1 }; const lk = typeof lbLockDays === 'function' ? lbLockDays() : 0; if (lk) S.lock = lk;   /* 직장 폐쇄 시즌 단축: 앞 경기일 취소(labor.js) */
   for (let t = 0; t < 30; t++) { S.rec[t] = [0, 0]; S.streak[t] = 0; }
   const st = []; for (let t = 0; t < 30; t++) st.push(strength(S, t)); S.mu = st.reduce((a, b) => a + b, 0) / 30; S.sd = Math.sqrt(st.reduce((a, b) => a + (b - S.mu) ** 2, 0) / 30) || 1; return S;
 }
@@ -1129,13 +1145,14 @@ function hsTick(S, only) {   /* only: 플레이오프에서 그날 경기하는 
       say(`${ABBR[t]} 하드십 예외 승인 — ${f.name}와(과) ${po ? '임시' : '10일'} 계약 (부상자 ${R.filter(p => S.inj[p.id]).length}명)`, t === G.user ? 'injury' : 'news'); } }
 }
 function playDay() {
-  const S = G.S; if (S.day >= 82) return false; const C = typeof coPend === 'function' ? coPend('reg') : null;   /* 직접 지휘로 멈췄던 날: 경기 전 처리는 이미 했다 — 멈춘 경기부터 이어서 */
+  const S = G.S; if (S.day >= 82) return false; if (S.lock && S.day < S.lock) { for (const id of Object.keys(S.inj)) { S.inj[id].g--; if (S.inj[id].g <= 0) delete S.inj[id]; } S.day++; return true; }   /* 직장 폐쇄로 취소된 경기일: 부상만 회복 */
+  const C = typeof coPend === 'function' ? coPend('reg') : null;   /* 직접 지휘로 멈췄던 날: 경기 전 처리는 이미 했다 — 멈춘 경기부터 이어서 */
   if (!C) {
   if (typeof stfDay === 'function') stfDay(S);
   for (const id of Object.keys(S.inj)) { S.inj[id].g--; if (S.inj[id].g <= 0) { const p = findPlayer(+id), o = S.inj[id]; if (p && p.est >= 78) say(`${p.name} 부상 복귀`); delete S.inj[id]; if (p && typeof stfReturn === 'function') stfReturn(S, p, o); } }
   if (typeof rlPre === 'function') rlPre(S);   // 정규시즌 피로 회복·그날 휴식(load.js)
   const road = {}; for (const [, a] of S.sched[S.day]) road[a] = 1;
-  for (const t in G.teams) for (const p of G.teams[t]) { const ill = rnd() < ILL_P; if (S.inj[p.id] || (!ill && rnd() > INJ_P * (road[t] ? 1.1 : 1) * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1) * (typeof rlInjMul === 'function' ? rlInjMul(S, p, +t) : 1) * (typeof medInjMul === 'function' ? medInjMul(p) : 1) * (typeof sgInjMul === 'function' ? sgInjMul(S, p) : 1))) continue; const ir = injRoll(rnd, ill, p); let g = ir.g;
+  for (const t in G.teams) for (const p of G.teams[t]) { const ill = rnd() < ILL_P; if (S.inj[p.id] || (!ill && rnd() > INJ_P * (road[t] ? 1.1 : 1) * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof lbInjMul === 'function' ? lbInjMul(S) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1) * (typeof rlInjMul === 'function' ? rlInjMul(S, p, +t) : 1) * (typeof medInjMul === 'function' ? medInjMul(p) : 1) * (typeof sgInjMul === 'function' ? sgInjMul(S, p) : 1))) continue; const ir = injRoll(rnd, ill, p); let g = ir.g;
     if (g !== 999 && typeof facInjLen === 'function' && G.user != null) g = Math.max(1, Math.round(g * facInjLen(+t)));
     if (g !== 999 && typeof stfInjLen === 'function') g = Math.max(1, Math.round(g * stfInjLen(+t)));
     let txt = ir.txt; const re = !ill && typeof stfReinj === 'function' ? stfReinj(S, p, g) : null; if (re) { g = re.g; txt = '재발 — ' + txt; }
@@ -1302,7 +1319,7 @@ function awardsLine(aw) {   /* 어워드 화면용 시즌 기록 한 줄(공개 
 /* 65경기 수상 자격 — 룰_시즌수상 [수상 자격 필터]: 20분 이상 출전 경기 + 15~19분 경기 2개까지. 시즌 아웃 부상 예외: 부상 전 62경기 이상 + 그때 팀 경기 수의 85% 이상.
    MVP·DPOY·MIP·All-NBA에 적용(신인왕 제외). 자격자가 너무 적으면(옛 저장·짧은 시즌) 40경기 기준으로 되돌린다. */
 const awCnt = s => (s.g20 || 0) + Math.min(2, s.g15 || 0);
-function awElig(p) { const s = p.ss; if (!s) return false; if (s.g20 == null && s.g15 == null) return s.g >= 65; const c = awCnt(s); if (c >= 65) return true; const e = s.se; return !!(e && e.c >= 62 && e.c >= .85 * e.d); }
+function awElig(p) { const s = p.ss; if (!s) return false; const G65 = typeof lbG65 === 'function' ? lbG65() : 65; if (s.g20 == null && s.g15 == null) return s.g >= G65; const c = awCnt(s); if (c >= G65) return true; const e = s.se; return !!(e && e.c >= 62 && e.c >= .85 * e.d); }
 function awPool(n) { const all = allPlayers().filter(p => p.ss && p.ss.g >= 40), el = all.filter(awElig); return el.length >= n ? el : all; }
 function awards() {
   const pl = awPool(15), pl40 = allPlayers().filter(p => p.ss && p.ss.g >= 40), ppg = p => p.ss.pts / p.ss.g, S = G.S;

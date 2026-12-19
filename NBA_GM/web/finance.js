@@ -64,6 +64,7 @@ function finStatement(o) {   // 우리(기본) 또는 AI(o.t) 구단의 시즌 �
     oth: OTH0 * k * m * (1 + .08 * Math.min(3, stars)) * tx.oth + (user ? (f.cur.cash || 0) : 0), po: o.made ? ((o.champ ? 4 : o.round + 1) * 9 + (o.champ ? 15 : 0)) * k * m : 0, dist: o.dist || 0, trc: user ? (f.cur.trc || 0) : ((f.cur.trcAI || {})[t] || 0) };
   const exp = { pay: o.payAvg - (o.deadAvg || 0), dead: o.deadAvg || 0, tax: taxOf(o.payEnd, user ? finRepeater() : finRepeaterAI(t)), ops: OPS0 * k * (.5 + .5 * m) - (typeof stfPay === 'function' ? STF_BASE * k : 0), staff: typeof stfPay === 'function' ? stfPay(t, user) : 0, fac: FAC_KEYS.reduce((a2, q) => a2 + FAC_OPS[q][facLvl(t, q) - 1] * k, 0),
     scout: user ? scoutCost() + (ob ? ob.tripSp : 0) : OWN_ARCH[ownerArchOf(t)].sc * k, capex: user ? f.cur.capex : (f.cur.capexAI[t] || 0), e10: user ? (f.cur.e10 || 0) : 0, osb: user ? (f.cur.osb || 0) : 0, floor: user ? (f.cur.floor || 0) : ((f.cur.floorAI || {})[t] || 0) };
+  const gf = typeof lbGF === 'function' ? lbGF() : 1; if (gf < 1) { for (const q of ['gate', 'tv', 'spon', 'oth']) rev[q] *= gf; exp.pay *= gf; exp.tax *= gf; }   /* 직장 폐쇄 단축 시즌: 취소된 경기만큼 수입·연봉·사치세가 줄어든다(labor.js) */
   const R = Object.values(rev).reduce((a2, b2) => a2 + b2, 0), X = Object.values(exp).reduce((a2, b2) => a2 + b2, 0); return { rev, exp, R, X, net: R - X, m: (R - X) / X };
 }
 /* 날마다 쌓는 페이롤 = 연봉 '연 환산' 합. 시즌 중 계약(투웨이 전환·하드십)은 sal이 이미 일할된 이번 시즌 몫이라, 매일 평균에 그대로 넣으면 두 번 일할된다 → p.pro.f로 되돌린다 */

@@ -47,7 +47,7 @@ const faRoleWant = p => p.est >= 80 ? .7 : p.est >= 74 ? .1 : -.4;
 /* 제안 o={t, sal, yrs} 의 선수 쪽 효용. 항목별 값도 돌려준다(이유 설명용). */
 function faUtil(p, o, W) {
   W = W || faPref(p); const ask = p.sal > 0 ? p.sal : marketEst(p, G.year).sal, m = o.sal / ask, C = faCtx(), ab = typeof ABBR !== 'undefined' ? ABBR[o.t] : null;
-  const x = { money: clamp((m - 1) * 4, -2, 1.5), win: C.z[o.t] || 0, role: clamp(faRoleVal(o.t, p) - faRoleWant(p), -1.4, .6),
+  const x = { money: clamp((m - 1) * 4, o.ring ? -1 : -2, 1.5),   /* 반지 사냥 제안(최저 연봉)은 금액 손해를 절반만 본다 — 우승 도전 팀 최저 계약을 받아들이는 베테랑의 실제 선택 */ win: C.z[o.t] || 0, role: clamp(faRoleVal(o.t, p) - faRoleWant(p), -1.4, .6),
     loyal: p.faFrom != null && p.faFrom === o.t ? 1 : 0, market: typeof MKT !== 'undefined' && ab && MKT[ab] ? clamp((MKT[ab] - 1.05) / .45, -1, 1) : 0, secure: clamp((o.yrs - 2.5) / 2, -1, 1) };
   let u = 0; for (const k of FA_PK) u += W[k] * x[k];
   u += (typeof achFit === 'function' && o.t !== G.user ? achFit(o.t, p).v * .05 : 0) + (hrand('fau', p.id, o.t, G.year) - .5) * .2;
@@ -55,6 +55,7 @@ function faUtil(p, o, W) {
 }
 /* 이 제안을 받아들일 만한가: 금액이 요구의 바닥(시장이 길어질수록 낮아짐)을 넘거나, 돈 말고 다른 점이 충분히 좋을 때 */
 function faAccept(p, o, U, stage) { const floor = [.94, .88, .8, .62, .45][Math.min(4, stage)], W = faPref(p);
+  if (o.ring && U.x.win >= .4 && W.win >= W.money) return true;   /* 반지 사냥: 우승을 돈보다 중시하는 베테랑은 우승 후보의 최저 연봉도 받는다(faDecide가 이미 효용 1위로 골랐을 때만 여기 온다) */
   const other = FA_PK.filter(k => k !== 'money').reduce((a, k) => a + W[k] * U.x[k], 0) / Math.max(.2, 1 - W.money); return U.m >= floor - .12 * clamp(other, -1, 1); }
 
 // ── 시장 상태 ──
@@ -64,7 +65,7 @@ function faTeamOpen(t) { const O = G.fam.off; let n = 0; for (const k in O) if (
 function faUserOffer(p) { const o = typeof waitFor === 'function' ? waitFor(p.id) : null; if (!o) return null; const T = o.T || { sal: o.sal, yrs: o.yrs }; return { st: o.st, o, t: G.user, sal: T.sal, yrs: T.yrs }; }
 /* 시장 열기: offseasonRest에서 AI 재계약 결정 뒤 */
 function faOpen(y, inst) {
-  G.fam = { y, d: 0, open: true, inst: !!inst, off: {}, log: [], seen: {} };
+  G.fam = { y, d: 0, open: true, inst: !!inst, off: {}, log: [], seen: {} }; if ((typeof lbLocked === 'function' && lbLocked())) { G.fam.lock = true; G.fam.inst = false; for (const p of G.fa) if (p.faFrom == null) p.faFrom = p.exT != null && p.exY === y ? p.exT : null; for (const p of G.pending) p.faFrom = G.user; return; }   /* 직장 폐쇄: 시장은 열린 채 멈춘다(labor.js lbLift가 푼다) */
   for (const p of G.fa) if (p.faFrom == null) p.faFrom = p.exT != null && p.exY === y ? p.exT : null;
   for (const p of G.pending) p.faFrom = G.user;
   if (inst) { faRunAll(y); faClose(true); }
@@ -73,13 +74,14 @@ function faOpen(y, inst) {
 function faRound(y, stage, inst) {
   const F = G.fam, ts = Object.keys(G.teams).map(Number).sort((a, b) => (G.wins[a] || 0) - (G.wins[b] || 0)), pool = faPool(y); let made = 0, signed = 0;
   for (const t of ts) {
-    const R = G.teams[t], need = (typeof aiStdTarget === 'function' ? aiStdTarget(t, y) : 15) - R.length; if (t === G.user || need <= 0 || faTeamOpen(t) >= Math.min(2, need)) continue; const pay = payroll(t);   /* 열린 제안은 최대 2건(빈자리만큼) — 서명 때 캡을 다시 확인한다 */
+    const R = G.teams[t], need = (typeof aiStdTarget === 'function' ? aiStdTarget(t, y) : 15) - R.length; if (t !== G.user && need <= 0 && !faTeamOpen(t)) { faRing(t, pool, y); continue; } if (t === G.user || need <= 0 || faTeamOpen(t) >= Math.min(2, need)) continue; const pay = payroll(t);   /* 열린 제안은 최대 2건(빈자리만큼) — 서명 때 캡을 다시 확인한다 */
     const elig = pool.filter(p => p.team == null && !(typeof buyoutBlock === 'function' && p.buyout && buyoutBlock(t, p)) && !p.slHold && aiFaFits(t, p, pay, y) && aiFaAfford(t, p, pay, y, Math.min(2, stage)) && !faOffs(p.id).some(o => o.t === t) && !(F.no && F.no[t + ':' + p.id]));
     const p = typeof aiFaPick === 'function' ? aiFaPick(t, elig, Math.min(2, stage)) : elig[0]; if (!p) continue;
     if (p.sal <= 0) { const o = marketOffer(p, y); p.sal = o.sal; p.years = o.yrs; }
     const h = aiFaHow(t, p, pay, y); let sal = h.how === 'min' ? p.sal : Math.min(p.sal * faTeamVal(t, p) * (h.how === 'room' && p.est >= 76 ? 1.06 : 1), h.cap, typeof maxFor === 'function' ? maxFor(p, y) : 1e9);
-    sal = Math.max(sal, minPay(p, y)); let yrs = typeof glFaYears === 'function' ? glFaYears(t, p) : p.years; yrs = Math.max(1, Math.min(yrs, h.yrs || 5, 4));
-    faOffs(p.id).push({ t, sal, yrs, how: h.how, d: F.d }); made++;
+    sal = Math.max(sal, minPay(p, y)); let yrs = typeof glFaYears === 'function' ? glFaYears(t, p) : p.years; yrs = Math.max(1, Math.min(yrs, h.yrs || 5, 4)); if (typeof lbFaYears === 'function') yrs = lbFaYears(t, p, yrs);   /* CBA 협상이 불확실하면 긴 계약을 줄인다(labor.js) */
+    const op = faOptFor(p, yrs, h.how); if (op.yrs) yrs = op.yrs;
+    faOffs(p.id).push({ t, sal, yrs, how: h.how, d: F.d, opt: op.opt }); made++;
     if (!inst && p.est >= 74 && p.faDue == null) p.faDue = F.d + (p.est >= 84 ? 1 + Math.floor(hrand('fadue', p.id, y) * 2) : Math.floor(hrand('fadue', p.id, y) * 2)) + (chTraits(p).patience > .8 ? 1 : 0);
   }
   for (const p of pool) { const L = faOffs(p.id); if (!L.length || p.team != null) continue; if (!inst && p.faDue != null && F.d < p.faDue && stage < 3) { faRumor(p, L); continue; } if (faDecide(p, y, stage)) signed++; }
@@ -97,9 +99,11 @@ function faDecide(p, y, stage) {
 /* 이유(가장 크게 앞선 항목) — 숫자 없이 말로 */
 function faWhy(p, a, b, W) { W = W || faPref(p); const A = faUtil(p, a, W).x, B = faUtil(p, b, W).x; let k = 'money', d = -1e9; for (const q of FA_PK) { const v = W[q] * (A[q] - B[q]); if (v > d) { d = v; k = q; } } return k; }
 function faSignAI(p, o, y, why) {
-  const t = o.t, R = G.teams[t], pay = payroll(t); if (!R || R.length >= 15) { faDrop(p, t); return false; }
+  const t = o.t, R = G.teams[t]; if (R && R.length >= 15 && o.cut != null) { const c = R.find(q => q.id === o.cut); if (c && typeof cutPlayer === 'function') cutPlayer(t, c, { kind: 'cut' }); }   /* 우승 도전 팀의 최저 연봉 제안(faRing): 벤치 끝을 내보내고 자리 마련 */
+  const pay = payroll(t); if (!R || R.length >= 15 || (typeof hcBlock === 'function' && hcBlock(t, o.sal, y))) { faDrop(p, t); return false; }   /* 하드캡 팀은 최저 연봉 계약도 에이프런을 넘길 수 없다 */
   const s0 = p.sal; p.sal = o.sal; const h = aiFaHow(t, p, pay, y); if (h.cap < o.sal - 1e-6 && !(h.how === 'min')) { p.sal = s0; faDrop(p, t); return false; }
-  p.years = Math.max(1, Math.min(o.yrs, h.yrs || 5)); excUse(t, h.how, p.sal, y);
+  p.years = Math.max(1, Math.min(o.yrs, h.yrs || 5)); excUse(t, h.how, p.sal, y); p.opt = null; p.sched = null;
+  if (o.opt && p.years >= 2) { p.sched = [...Array(p.years).keys()].map(k => p.sal * Math.pow(1.05, k)); p.opt = [[y + p.years - 1, o.opt]]; }   /* y = 계약 첫 리그 연도 */   /* 마지막 해 옵션(wait.js negApply와 같은 형식) */
   const pend = G.pending.includes(p); (pend ? G.pending : G.fa).splice((pend ? G.pending : G.fa).indexOf(p), 1); p.team = t; R.push(p); if (typeof markFA === 'function') markFA(p, t, y);
   delete G.fam.off[p.id]; delete p.faDue; const F = G.fam; F.log.push({ d: F.d, pid: p.id, n: p.name, t, sal: p.sal, yrs: p.years, from: p.faFrom }); if (F.log.length > 200) F.log.shift();
   if (!F.inst) { say(`FA 계약: ${p.name} → ${teamName(t)} (${fmt(p.sal)}×${p.years}년)${p.faFrom != null && p.faFrom !== t && p.est >= 74 ? ` · ${ABBR[p.faFrom]}에서 이적` : ''}`, 'trade');
@@ -119,7 +123,7 @@ function faRumor(p, L) { const F = G.fam; if (F.inst || p.est < 76 || L.length <
   if (own && G.user != null && !(F.warn || (F.warn = {}))[p.id]) { F.warn[p.id] = 1; addMsg({ from: '비서 한소라', title: `재계약 대상 ${p.name}에게 다른 구단 제안`, body: `${p.name} 측이 ${L.length}개 구단의 제안을 받고 있습니다(${L.map(o => ABBR[o.t]).join('·')}). 며칠 안에 결정할 것 같습니다. 붙잡으려면 재계약 화면에서 조건을 제시하세요.` }); } }
 
 /* 하루 진행('off' 1~5일) */
-function faTick() { if (!FA_ON() || G.phase !== 'off' || G.fam.inst) return; const F = G.fam; if (F.d >= G.t) return; F.d = G.t; faRound(F.y, F.d <= 2 ? 0 : F.d <= 4 ? 1 : 2, false); }
+function faTick() { if (!FA_ON() || !G.fam || G.fam.lock || !(G.phase === 'off' || (G.phase === 'pre' && G.fam.post && G.fam.open)) || G.fam.inst) return; if (G.phase === 'pre') { faRound(G.fam.y, 2, false); return; }   /* 직장 폐쇄 뒤 프리시즌의 짧은 시장: 날마다 늦은 차례 */ const F = G.fam; if (F.d >= G.t) return; F.d = G.t; faRound(F.y, F.d <= 2 ? 0 : F.d <= 4 ? 1 : 2, false); }
 /* 지연 없이 끝까지 (번인·시장 닫기) */
 function faRunAll(y, from = 0) { let idle = 0; for (let r = 0; r < 14 && idle < 2; r++) { G.fam.d = Math.max(G.fam.d, r); const st = Math.min(4, from + Math.floor(r / 3)), x = faRound(y, st, true); idle = x.made || x.signed ? 0 : idle + 1; } }
 /* 시장 닫기: 프리시즌 시작(startPre). 남은 차례를 바로 돌리고 로스터 정리·AI 연장 */
@@ -138,7 +142,7 @@ function faExtPlan(y, inst) {
   for (const t of Object.keys(G.teams).map(Number)) { if (t === G.user) continue; const R = G.teams[t], g = typeof aiGoalOf === 'function' && AIPL_ON ? aiGoalOf(t) : null, d = g ? g.dir : 'tween';
     const line = R.map(q => q.est).sort((a, b) => b - a)[8] || 0;   /* 로테이션(9번째)까지 */
     for (const p of R) { if (p.ext || p.years !== 1 || p.td || p.tw) continue; let pr = 0, rk = false;
-      if (p.rookie && p.pick && p.pick <= 30) { rk = true; pr = Math.pow(clamp((p.est - 70) / 9, 0, 1), 1.3) * .8; if (d === 'tank' && p.est < 74) pr *= .5; }
+      if (p.rookie && p.pick && p.pick <= 30) { rk = true; pr = Math.pow(clamp((p.est - 70) / 9, 0, 1), 1.3) * .55;   /* .8 → .55(2026-12-19: 15시즌 평균 루키 연장 16건/년 → 실제 10건 안팎) */ if (d === 'tank' && p.est < 74) pr *= .5; }
       else if (!p.rookie && p.age <= 32 && p.est >= Math.max(69, line)) { pr = .36 + (d === 'contend' || d === 'winnow' ? .1 : 0); if ((d === 'rebuild' || d === 'tank') && p.age >= 28) pr = .04; if (g && (g.fin === 'tax' || g.fin === 'apron') && p.sal >= 15 * price(y)) pr *= .6; }
       if (!pr || hrand('aiext', p.id, y) >= pr) continue;
       const me = marketEst(p, y + 1), xc = typeof extCap === 'function' ? extCap(p, y + 1) : { yrs: 5, sal: maxFor(p, y + 1) };
@@ -150,9 +154,47 @@ function faExtPlan(y, inst) {
 }
 function faExtDo(e, quiet) { const p = findPlayer(e.pid); if (!p || p.team !== e.t || p.ext || p.years !== 1) return; p.ext = { sal: e.sal, years: e.yrs }; if (typeof extMark === 'function') extMark(p);
   if (!quiet) say(`연장 계약: ${p.name}(${ABBR[e.t]}) ${fmt(e.sal)}×${e.yrs}년${e.rk ? ' · 루키 연장' : ''} (내년부터)`, 'trade'); }
-function faExtTick() { if (!G.extQ || !G.extQ.length || G.phase !== 'pre') return; const L = G.extQ.filter(e => e.day <= G.t); if (!L.length) return; G.extQ = G.extQ.filter(e => e.day > G.t); for (const e of L) faExtDo(e, false); }
+function faExtTick() { if ((typeof lbLocked === 'function' && lbLocked())) return; if (!G.extQ || !G.extQ.length || G.phase !== 'pre') return; const L = G.extQ.filter(e => e.day <= G.t); if (!L.length) return; G.extQ = G.extQ.filter(e => e.day > G.t); for (const e of L) faExtDo(e, false); }
 
 /* 개막 전 AI 로스터 보강: 트레이드(3대1 등)로 14명 아래가 된 AI 팀은 남은 FA 중 최저 연봉으로 받을 선수를(없으면 캠프 초청 선수를) 채운다 — 실제 규정은 최소 14명(2주 유예) */
-function faTopUp() { const y = G.year; for (const t of Object.keys(G.teams).map(Number)) { if (t === G.user) continue; const R = G.teams[t];
+/* AI 계약 옵션(2026-12-19 계약 점검: 종전 AI 새 계약 옵션 0건 — 실제로는 주전급 계약의 마지막 해 선수 옵션, 젊은 선수 최저 계약의 팀 옵션이 흔하다).
+   선수 옵션: 성향 1순위가 돈·역할이고 추정 78+ 다년 계약, 또는 27세 이하 돈 중시 74+는 2년 + 선수 옵션(브리지 계약, wait.js negAsk와 같은 규칙).
+   팀 옵션: 25세 이하 최저 연봉 다년 계약. 설계 추정 */
+function faOptFor(p, yrs, how) {
+  const top = typeof negTop === 'function' ? negTop(p) : null, h = hrand('fopt', p.id, G.year);
+  if (top === 'money' && p.age <= 27 && p.est >= 74 && how !== 'min') return { opt: 'PO', yrs: 2 };
+  if (yrs >= 2 && p.est >= 78 && (top === 'money' || top === 'role')) return { opt: 'PO' };
+  if (yrs >= 2 && p.est >= 76 && p.age >= 30 && h < .35) return { opt: 'PO' };   /* 30대 주전급: 마지막 해 선수 옵션이 흔하다 */
+  if (yrs >= 2 && how === 'min' && p.age <= 26) return { opt: 'TO' };
+  if (yrs >= 3 && p.est < 74 && p.age <= 25 && h < .4) return { opt: 'TO' };
+  return { opt: '' };
+}
+/* 우승 반지 사냥(2026-12-19 계약 점검: 종전 우승 중시 선수도 92%가 최고액을 골랐다 — 우승 후보는 로스터가 꽉 차 제안 자체를 못 냈다).
+   실제처럼 우승 도전 팀(정규시즌 승률 상위 8팀)은 벤치 끝 싼 선수를 내보내는 조건으로, 우승을 중시하는 28세+ 베테랑에게 최저 연봉 1년을 제안한다.
+   선수는 faUtil로 다른 제안과 비교한다(우승 가중치가 크면 덜 받고 간다). 팀당 시장마다 한 건. */
+function faRing(t, pool, y) {
+  const F = G.fam; F.ring = F.ring || {}; if (F.ring[t]) return; const rk = Object.keys(G.teams).map(Number).sort((a, b) => (G.wins[b] || 0) - (G.wins[a] || 0)).indexOf(t); if (rk < 0 || rk >= 8) return;
+  const R = G.teams[t], cheap = R.filter(p => !p.tw && !(p.rookie && p.pick && p.pick <= 30) && (p.years || 0) <= 1 && p.sal <= minPay(p, y) * 2 + 1e-9 && !p.ext).sort((a, b) => a.est - b.est)[0]; if (!cheap) return;
+  const c = pool.filter(p => p.team == null && !p.slHold && !p.buyout && p.age >= 28 && p.est >= cheap.est + 2 && typeof negTop === 'function' && negTop(p) === 'win' && !faOffs(p.id).some(o => o.t === t)).sort((a, b) => b.est - a.est)[0]; if (!c) return;
+  if (typeof hcBlock === 'function' && hcBlock(t, minPay(c, y) + cheap.sal, y)) return; F.ring[t] = 1; faOffs(c.id).push({ t, sal: minPay(c, y), yrs: 1, how: 'min', d: F.d, cut: cheap.id, ring: 1 });
+}
+/* 로스터 업그레이드(2026-12-19 계약 점검): 시장이 닫힌 뒤 남은 쓸 만한 FA는 실제로 캠프 직전·시즌 초에 최저 연봉 1년에 서명하고, 구단은 벤치 끝의 싼 선수를 내보낸다.
+   종전엔 AI가 꽉 찬 로스터를 바꾸지 않아(faTopUp도 추정 74 미만만) 개막 날 미계약 추정 72+가 시작 20명 → 8시즌 뒤 75~90명으로 쌓였다(실제는 캠프 뒤 남는 쓸 만한 FA가 드묾).
+   대상: 로스터의 싼 선수(최저 연봉 2배 이하·남은 계약 1년 이하·1라운드 루키 스케일 아님·투웨이 아님) 중 추정이 가장 낮은 선수보다 FA가 2.5 이상 높으면 교체.
+   FA는 1년 최저 연봉(연차별)에 서명. 개막 직전(beginSeason)과 시즌 중 30경기일에 한 번씩, 구단마다 한 명. 난수 미사용. */
+function faUpgrade(why) {
+  if (!G.fa || !G.fa.length || (typeof lbLocked === 'function' && lbLocked())) return 0; const y = G.year; let n = 0;
+  const ok = q => !q.slHold && !q.buyout && !q.tw && q.age <= 35;
+  const ts = Object.keys(G.teams).map(Number).filter(t => t !== G.user).sort((a, b) => (G.wins[a] || 0) - (G.wins[b] || 0));
+  /* 내보낼 벤치 끝은 33세 미만만(2026-12-19 전체 테스트: 35세+ 로스터 선수가 실제 15~17명인데 7.8명으로 줄었다 — 실제 구단은 최저 연봉 노장을 리더 몫으로 남긴다) */
+  for (let pass = 0; pass < 2; pass++) for (const t of ts) { const R = G.teams[t];   /* 팀마다 두 번까지(2026-12-19: 한 번으로는 개막 때 남은 72+ FA가 55~97명 — 실제 20명 안팎) */
+    const cheap = R.filter(p => !p.tw && !(p.rookie && p.pick && p.pick <= 30) && (p.years || 0) <= 1 && p.sal <= minPay(p, y) * 2 + 1e-9 && !p.ext && p.age < 33).sort((a, b) => a.est - b.est)[0]; if (!cheap) continue;
+    const f = G.fa.filter(q => ok(q) && !(typeof rqSignBan === 'function' && rqSignBan(q, t))).sort((a, b) => b.est - a.est)[0]; if (!f || f.est < cheap.est + 2.5) continue; if (typeof hcBlock === 'function' && hcBlock(t, minPay(f, y) + (typeof deadOf === 'function' ? cheap.sal : 0))) continue;   /* 내보낸 선수 연봉은 데드캡으로 남는다 */
+    if (typeof cutPlayer === 'function') cutPlayer(t, cheap, { kind: 'cut' }); else continue;
+    G.fa.splice(G.fa.indexOf(f), 1); Object.assign(f, { team: t, sal: minPay(f, y), years: 1, sched: null, opt: null, ext: null }); R.push(f); if (typeof markFA === 'function') markFA(f, t, y); n++;
+    if (f.est >= 76) say(`[계약] ${teamName(t)}, 남아 있던 FA ${f.name} 최저 연봉 1년 계약 — ${cheap.name} 방출`, 'trade'); }
+  if (n && why) G.faUpN = (G.faUpN || 0) + n; return n;
+}
+function faTopUp() { if ((typeof lbLocked === 'function' && lbLocked())) return; const y = G.year; for (const t of Object.keys(G.teams).map(Number)) { if (t === G.user) continue; const R = G.teams[t];
   while (R.length < 14) { const p = G.fa.filter(q => !q.slHold && !q.buyout && !q.tw && q.age < 34).sort((a, b) => b.est - a.est).find(q => q.est < 74);
-    if (!p) { R.push(makeFiller(t)); continue; } G.fa.splice(G.fa.indexOf(p), 1); p.team = t; p.sal = minPay(p, y); p.years = 1; R.push(p); if (typeof markFA === 'function') markFA(p, t, y); } } }
+    if (!p || (typeof hcBlock === 'function' && hcBlock(t, minPay(p, y)))) { R.push(makeFiller(t)); continue; } G.fa.splice(G.fa.indexOf(p), 1); p.team = t; p.sal = minPay(p, y); p.years = 1; R.push(p); if (typeof markFA === 'function') markFA(p, t, y); } } }

@@ -87,6 +87,7 @@ function qoSubmit(pid) {
 function qoWithdraw(pid) { const p = G.pending.find(q => q.id === pid); if (!p || !p.rfa) return { ok: false, msg: '제출한 QO가 없습니다.' }; p.rfa = null; return { ok: true, msg: `${p.name} QO 철회 — UFA 흐름으로 돌아갑니다.` }; }
 /* 오프시즌 3~4일차: AI가 우리 RFA에게 오퍼시트 (game.js stepCore off) */
 function rfaTick() {
+  if ((typeof lbLocked === 'function' && lbLocked())) return;
   if (G.phase !== 'off' || (G.t !== 3 && G.t !== 4) || G.user == null) return;
   for (const p of G.pending) { if (!p.rfa || p.rfa.sheet || hrand('rfaosh', G.year, p.id, G.t) >= (p.est >= 62 ? .35 : .08)) continue;
     const base = p.sal, cand = [...Array(30).keys()].filter(t => t !== me() && G.teams[t].length < 15).map(t => [t, payroll(t)]).filter(([t, pay]) => pay + base <= Math.min(P.AP1 * price(G.year), aiPayCap(t, G.year))).sort((a, b) => hrand('rfat', G.year, p.id, a[0]) - hrand('rfat', G.year, p.id, b[0]));

@@ -83,6 +83,7 @@ function moveAsset(p, from, to, room) {
   if (typeof trqMoved === 'function') trqMoved(p, from, to);   /* 트레이드 요청 선수: 이적으로 요청 종료(market.js) */
 }
 function tradeLegal(uT, give, aT, get, gp = [], tp = [], cs = [0, 0]) {   /* cs = [uT가 보내는 현금, aT가 보내는 현금]($M) */
+  if ((typeof lbLocked === 'function' && lbLocked())) return lbBlock();
   if (G.phase === 'reg' && G.flags.deadlinePassed) return { ok: false, msg: '트레이드 마감이 지났습니다.' }; if (G.phase === 'po' || (G.phase === 'draft' && (!G.draft || G.draft.done))) return { ok: false, msg: '지금은 트레이드할 수 없습니다.' };
   const gv = give.map(findPlayer), gt = get.map(findPlayer), kg = gp.map(pickById), kt = tp.map(pickById), cU = Math.max(0, +(cs && cs[0]) || 0), cA = Math.max(0, +(cs && cs[1]) || 0); if (!gv.length && !gt.length && !kg.length && !kt.length && !cU && !cA) return { ok: false, msg: '거래 대상이 없습니다.' };
   if (!(gv.length + kg.length + (cU > 0)) || !(gt.length + kt.length + (cA > 0))) return { ok: false, msg: '양쪽 모두 선수·지명권·현금 중 하나 이상을 내놓아야 합니다.' };
@@ -321,6 +322,7 @@ const protTxt = pr => pr ? ` (Top-${pr.n} 보호 · ${pr.fb === 'convey' ? '이�
    mv = [{ k: 'p'|'k', id, from, to }] — 자산마다 보내는 팀·받는 팀. 팀마다 들어오는 연봉과 나가는 연봉으로 급여 매칭(2팀과 같은 tradeMatchErr·TPE·하드캡),
    로스터·스텝이언·거부권·동결 픽·10일 계약·FA 영입 직후 제한도 팀마다 같다. 현금은 2팀 트레이드에서만. 각 팀은 최소 하나를 보내고 하나를 받는다 */
 function mtLegal(teams, mv, pr = {}) {
+  if (typeof lbLocked === 'function' && lbLocked()) return lbBlock();   /* 직장 폐쇄: 다자 트레이드도 금지 */
   if (G.phase === 'reg' && G.flags.deadlinePassed) return { ok: false, msg: '트레이드 마감이 지났습니다.' }; if (G.phase === 'po' || G.phase === 'draft') return { ok: false, msg: '지금은 다자 트레이드를 할 수 없습니다.' };
   const T = [...new Set(teams)]; if (T.length < 3 || T.length > 4) return { ok: false, msg: '다자 트레이드는 3팀 또는 4팀입니다.' };
   if (!mv.length) return { ok: false, msg: '거래 대상이 없습니다.' }; const seen = new Set();

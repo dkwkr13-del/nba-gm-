@@ -45,7 +45,8 @@ const { chromium } = require('playwright'); const path = require('path');
     { G = JSON.parse(snap); RNG.s = rs; G.user = 99; const d = G.draft; while (d.i < 60) aiPickAt(d.i); const again = JSON.stringify(ensureDT().log.filter(x => x.kind === 'cash'));
       ok('D4', again === res[0].log, '같은 시점 재실행 같은 결과(드래프트 해시)'); }
     // D5 우리 팀 드래프트 당일 현금 매입: 적은 현금은 거절, 실제 수준(약 $2~3.5M)이면 2라운드 순번을 산다
-    { G = JSON.parse(snap); RNG.s = rs; const d = G.draft, iT = [...Array(60).keys()].find(j => j >= 44 && d.seq[j] !== me()), H = d.seq[iT], r1 = dtPropose(iT, [], .3), s0 = cashBook().s[me()] || 0, r2 = dtPropose(iT, [], 3.5);
+    { G = JSON.parse(snap); RNG.s = rs; const d = G.draft, iT = [...Array(60).keys()].find(j => j >= 44 && d.seq[j] !== me()), H = d.seq[iT], rz = (cashBook().r[H] = 0), r1 = dtPropose(iT, [], .3),   /* 픽스처: 파는 팀이 이번 리그 해에 이미 받은 현금(리그 상태에 따라 다름)은 비우고 시작 — 한도 검사는 D6 */
+      s0 = cashBook().s[me()] || 0, r2 = dtPropose(iT, [], 3.5);
       ok('D5', !r1.ok && r2.ok && d.seq[iT] === me() && Math.abs((cashBook().s[me()] || 0) - s0 - 3.5) < e && (cashBook().r[H] || 0) >= 3.5 - e && ensureDT().log.some(x => /현금 \$3\.50M/.test(x.ga)), `${iT + 1}번(${ABBR[H]}): 현금 $300K 거절(${r1.msg}) · $3.5M 수락(${r2.msg})`);
       const r3 = dtPropose([...Array(60).keys()].find(j => j > iT && d.seq[j] !== me()), [], cashLim() + 1); ok('D6', !r3.ok && /한도 초과/.test(r3.msg), `한도 넘는 현금 제안 막힘: ${r3.msg}`); }
     return out;

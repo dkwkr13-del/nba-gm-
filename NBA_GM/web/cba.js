@@ -41,10 +41,10 @@ function cbaRenounce(pid) {
 // ── 슈퍼맥스 ──
 const SMAX_K = { mvp: 'MVP', dpoy: '올해의 수비수', a1: '올-NBA 1팀', a2: '올-NBA 2팀', a3: '올-NBA 3팀' };
 function smaxElig(p, t = p && p.team) {
-  if (!p || typeof t !== 'number' || p.ext || p.smax != null || p.rookie) return null; const yos = typeof yosOf === 'function' ? yosOf(p) : 0; if (yos < 7 || yos > 9) return null;
+  if (!p || typeof t !== 'number' || p.ext || p.smax != null || p.rookie) return null; const yos = typeof yosOf === 'function' ? yosOf(p) : 0; if (yos < (typeof lbSmaxYos === 'function' ? lbSmaxYos() : 7) || yos > 9) return null;   /* 슈퍼맥스 연차는 CBA 규칙(labor.js) */
   if (!(p.years >= 1 && p.years <= 2) || (p.fasY != null && p.fasT === t) || birdN(p).n < 1) return null;
   const rec = desAward(p); if (!rec) return null;
-  return { rec, sal: capNow() * SMAX_PCT, yos, est: birdN(p).est };
+  return { rec, sal: capNow() * (typeof lbMaxP === 'function' ? lbMaxP(10) : SMAX_PCT), yos, est: birdN(p).est };
 }
 /* 슈퍼맥스·지정 루키 연장 공통 수상 기준 — 룰_CBA재정 §79-B [자격 기준 — 정본]. 수상은 65경기 필터를 통과한 것만 기록된다(awPool).
    ① All-NBA(1~3팀) 직전 시즌 또는 직전 3시즌 중 2회 ② DPOY 직전 시즌 또는 3시즌 중 2회 ③ MVP 직전 3시즌 중 1회. 충족한 기록 배열, 아니면 null */

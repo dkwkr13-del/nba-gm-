@@ -120,9 +120,16 @@ function migrateSave(g, head) {
   if (log.length) g.migr = log; return g;
 }
 function afterLoad() {   // 기존 ensure* 체인 + 커리어 기본값
+  if (typeof lbEnsure === 'function') { lbEnsure(); lbSync(); }   /* CBA 재협상(labor.js): 옛 저장은 2023 CBA 값으로 */
   ensureScouts(); if (typeof ensureTW === 'function') ensureTW(); if (typeof ensureTalk === 'function') ensureTalk(); if (typeof ensurePicks === 'function') ensurePicks();
   if (typeof ensureCareer === 'function') ensureCareer();
   if (typeof archFix === 'function') archFix(G);   /* 없어진 아키타입 코드 옮기기(2026-12-12) */
+  relinkDrafted();
 }
+/* 드래프트 명단(G.draft.cls·G.drafted)은 게임 중 지명된 선수 객체 그 자체를 가리킨다. JSON 저장은 같은 객체를 따로 복사하므로, 불러온 뒤에는
+   로스터 쪽만 바뀌고 명단 쪽은 저장 때 모습에 멈췄다(2026-12-19 saveload_test: 웨이버로 옮긴 2라운드 신인이 명단에서 옛 팀으로 남아 저장 전후 진행이 달라짐).
+   불러올 때 같은 id의 살아 있는 선수 객체로 다시 잇는다 */
+function relinkDrafted() { if (typeof findPlayer !== 'function' || !G) return; const fix = L => { if (!Array.isArray(L)) return; for (let i = 0; i < L.length; i++) { const x = L[i]; if (!x || x.id == null) continue; const p = findPlayer(x.id); if (p && p !== x) L[i] = p; } };
+  fix(G.drafted); if (G.draft) fix(G.draft.cls); }
 
 // ── 슬롯 저장/불러오기 ──

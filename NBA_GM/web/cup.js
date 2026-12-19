@@ -12,7 +12,7 @@ const CUP_PRIZE = [530933, 212373, 106187, 53093];
 const cupOn = S => !!(S && S.cup);
 function cupPrevW(t) { return G.wins && G.wins[t] != null ? G.wins[t] : 41; }
 function cupSetup(S) {
-  if (!S || !S.sched || S.sched.length < 82) return;
+  if (!S || !S.sched || S.sched.length < 82 || S.lock) return;   /* 직장 폐쇄 단축 시즌에는 NBA컵 없음(labor.js) */
   const C = S.cup = { grp: [], gd: {}, g: [], ko: {}, done: false };
   for (const cf of ['E', 'W']) {
     const T = [...Array(30).keys()].filter(t => conf(t) === cf), str = t => cupPrevW(t) + (G.wins ? 0 : strength(S, t) * .01);

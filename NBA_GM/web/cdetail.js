@@ -41,7 +41,7 @@ function extDesc(t) {
 }
 /* 연장 발효(engine.js offseasonRest, Y = 끝난 시즌): 조건이 있는 연장은 연봉표·옵션·키커를 남긴다. 조건 없는 연장(AI·슈퍼맥스·루키 연장)은 해마다 8%(p.rz) */
 function extActivate(p, Y) {
-  const e = p.ext; p.sal = e.sal; p.years = e.years; p.ext = null; p.sched = null;
+  const e = p.ext; p.sal = e.sal; p.years = e.years; p.ext = null; p.sched = null; p.rookie = false;   /* 루키 연장이 시작되면 더는 루키 스케일 계약이 아니다(2026-12-19: 꼬리표가 남아 인상·최대 연봉 검사·루키 연장 계획이 연장 뒤에도 루키로 다뤘다) */
   if (e.rs == null) { p.rz = 8; return; }   /* 조건 없는 연장(슈퍼맥스·루키 연장·AI)은 해마다 8%(2023 CBA 연장 최대 인상) — 예전 5% */
   delete p.rz;
   p.sched = [...Array(e.years).keys()].map(i => e.sal * Math.pow(1 + e.rs / 100, i)); p.opt = e.opt ? [[Y + e.years, e.opt]] : null;
