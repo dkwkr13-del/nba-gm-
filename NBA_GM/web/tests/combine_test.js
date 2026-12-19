@@ -44,7 +44,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // C8 저장 왕복
     { const pk = await packSave('t'), up = await unpackSave(pk.str); const q = up.ok && up.G.scout.find(x => x.cmb && !x.cmb.skip); ok('C8', up.ok && up.G.cmb && up.G.cmb.y === G.cmb.y && q && q.body && q.cmb.sc, `저장 왕복 ${up.ok}`); }
     // C9 워크아웃 의료진: 컴바인 불참 선수는 우리 의료진 메디컬, 참가 선수는 없음(컴바인 공유 정보 사용)
-    { const sk = cls.find(x => x.cmb && x.cmb.skip) || cls[0], pt = cls.find(x => x.cmb && !x.cmb.skip); const was = sk.cmb && sk.cmb.skip; if (!was) { sk.cmb = { y: G.cmb.y, skip: 1, med: 'na' }; }
+    { const noAv = x => !(typeof stAvoid === 'function' && stAvoid(G.user, x)), sk = cls.find(x => x.cmb && x.cmb.skip && noAv(x)) || cls.find(noAv),   /* 우리 워크아웃을 거부하는 선수(steer.js)는 검사 대상이 아니다 — 시나리오마다 갈려서 제외 */ pt = cls.find(x => x.cmb && !x.cmb.skip); const was = sk.cmb && sk.cmb.skip; if (!was) { sk.cmb = { y: G.cmb.y, skip: 1, med: 'na' }; }
       const a = cmbOurMed(sk), c = cmbOurMed(pt); ok('C9', ['clean', 'minor', 'major'].includes(a) && c === null, `불참 선수 우리 검사 ${a} · 참가 선수 ${c}`); }
     // C10 결정성 + 드래프트 직전 보완: 같은 시드 → 같은 결과 / 컴바인 전에 플레이오프가 끝나면 드래프트 직전에 연다
     { const sig = () => JSON.stringify(G.scout.slice(0, 60).map(p => [p.id, p.cmb ? [p.cmb.sc, p.cmb.med, p.cmb.mv] : 0])); const a = sig();

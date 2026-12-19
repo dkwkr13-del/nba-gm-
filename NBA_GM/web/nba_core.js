@@ -319,7 +319,7 @@ function makeClass(year) {
     const lat = rnd() < .22 ? uni(.04, .09) : 0;
     pool.push({ id, name: mkName(), age, ovr: now, peak, tc: ceil + vis, sig, dp: dname, arch, arch2, est: en, estCeil: ec, board, en0: en, usgVis: usgCeil(peak, arch) - lat * .3, uo: peak, latent: lat,
       ts: .555 + (peak - 78) * .002 + gauss(0, .02), medH, draftYear: year, team: null, sal: 0, years: 0, rookie: false, hist: [], flag: [], avail: 1, overseas, maxOvr: now, pick: null,
-      usg: 0, mpg: 0, ppg: 0, lastPpg: null, lastUsg: null, lastMpg: null, roleBoost: 0, ss: null, mood: 70, m: 1, _da: da, _tz: nrmH('tln', year, hk) });
+      usg: 0, mpg: 0, ppg: 0, lastPpg: null, lastUsg: null, lastMpg: null, roleBoost: 0, ss: null, mood: 70, m: 1, _da: da, _raw: raw, _bR: board + .5 * (raw - now), _tz: nrmH('tln', year, hk) });
     const q = pool[pool.length - 1]; q.gpos = genPos(q); if (overseas) natName(q, year, hk);
   }
   pool.sort((a, b) => b.board - a.board);
@@ -332,8 +332,9 @@ function makeClass(year) {
   { const cut = pool[TL_K - 1].board - .01; for (let k = TL_K; k < pool.length; k++) { const b = pool[k].board + TL_SD * pool[k]._tz; pool[k].board = b <= cut - .5 ? b : cut - .5 * Math.exp(-(b - cut + .5)); }   /* 45위 값 근처는 부드럽게 눌러 같은 값(동점)이 생기지 않게 */
     const tail = pool.slice(TL_K).sort((a, b) => b.board - a.board); pool.splice(TL_K, tail.length, ...tail); }
   for (const p of pool) delete p._tz;
-  pool.forEach((p, k) => { const da = (p._da || 0) * clamp((k - LATE_RK) / LATE_W, 0, 1); delete p._da; if (!da) return; const np = Math.max(p.ovr, p.peak - da), dd = p.peak - np; if (dd <= 0) return;
-    p.peak = np; p.uo = np; p.usgVis = usgCeil(np, p.arch) - p.latent * .3; p.ts -= dd * .002; });
+  { const rk = new Map(pool.slice().sort((a, b) => b._bR - a._bR).map((p, i) => [p, i]));   /* 순위는 입단 OVR 압축(RK_KNEE) 전 값으로 매긴 빅보드 점수 — 압축과 무관하게 같은 선수가 같은 정점을 갖는다(rookiebal B0) */
+  pool.forEach(p => { const da = (p._da || 0) * clamp((rk.get(p) - LATE_RK) / LATE_W, 0, 1), raw = p._raw; delete p._da; delete p._raw; delete p._bR; if (!da) return; const np = Math.max(raw, p.peak - da), dd = p.peak - np; if (dd <= 0) return;
+    p.peak = np; p.uo = np; p.usgVis = clamp(p.usgVis - dd * .006, .14 - p.latent * .3, .36); p.ts -= dd * .002; }); }   /* usgCeil 기울기만큼(난수 없이 — 주 난수열 불변) */
   return pool;
 }
 function refineScout(cls, m) {   // 시간이 지날수록(m↓)·담당 스카우트가 붙을수록 추정 오차가 줄어든다. 노이즈는 선수별 고정(재배치로 리롤 불가)
@@ -708,8 +709,8 @@ function offseasonRest(inst) {
         if (+t === G.user && typeof addMsg === 'function') addMsg({ from: '구단 프런트', title: `은퇴 발표: ${p.name}`, body: `${p.name}(${p.age}세)이(가) 현역 은퇴를 발표했습니다. 로스터 자리가 하나 비었습니다.` });
         if (+t === G.user || (p.lastPpg || 0) >= 10 || (p.real && p.age >= 35)) say(`[은퇴] ${p.name}(${p.age}세)이(가) 은퇴를 발표했습니다${+t === G.user ? ' — 우리 구단 선수' : ''}`, +t === G.user ? 'hot' : 'news'); }
     } }
-  for (const p of G.fa.slice()) { grow(p);
-    if (p.ovr < (p.age <= 24 ? 55 : 60) || (p.age >= 30 && p.ovr < 66) || rnd() < retireProb(p, null)) { G.fa.splice(G.fa.indexOf(p), 1); if (typeof lgRetired === 'function') lgRetired(p, null); } }
+  for (const p of G.fa.slice()) { grow(p); const low = p.ovr < 60;
+    if ((low || (p.age >= 30 && p.ovr < 66) || rnd() < retireProb(p, null)) && !(low && p.age <= 24 && p.ovr >= 55)) {   /* 난수 호출 순서는 예전과 같게(60 미만이면 은퇴 판정을 굴리지 않는다) */ G.fa.splice(G.fa.indexOf(p), 1); if (typeof lgRetired === 'function') lgRetired(p, null); } }
   /* FA: 일자리 없는 노장·은퇴 확률(아래). 2026-12-19: ① 24세 이하는 OVR 55까지 남긴다(G리그·해외에서 뛰며 크는 미지명·방출 유망주 — 예전 60 기준은 입단 OVR 55~59인 미지명 신인을 첫 오프시즌에 모두 지워
      늦게 크는 선수가 리그에 돌아올 길이 없었다. 실제 시작 로스터 5~10년차 미지명 44명). (한 시즌 미계약 27세+ 해외 이적은 시험에서 35세+ 로스터 선수를 15 → 12.5명으로 줄여 넣지 않았다) */
   if (typeof bioOffseason === 'function') bioOffseason(); if (typeof skGrow === 'function') skGrow();   /* 젊은 선수 키 성장·비시즌 몸 관리(bio.js, 해시 — 주 난수열 불변) */
