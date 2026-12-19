@@ -335,3 +335,12 @@ details.pnl>summary.pnl-h{cursor:pointer;list-style:none;margin:0}details.pnl>su
 .shotbar{display:flex;height:12px;border-radius:var(--rpill);overflow:hidden;background:var(--ov1);border:1px solid var(--line)}.shotbar i{display:block;height:100%}
 .shotkey{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:var(--fs-sm);color:var(--tx2)}.shotkey i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:0}
 .b1{background:var(--gB)}.b2{background:var(--gold)}.b3{background:var(--gD)}.b4{background:var(--gA)}
+/* 스카우팅 리포트 가독성(2026-12-19) */
+.srep-lead{font-size:var(--fs-base);margin-bottom:var(--s3)}
+.srep-sw{display:flex;gap:var(--s3);align-items:flex-start;padding:6px 0}.srep-l{flex:0 0 40px;font-size:var(--fs-sm);font-weight:700;padding-top:4px}.srep-sw.up .srep-l{color:var(--gA)}.srep-sw.dn .srep-l{color:var(--gF)}.srep-c{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.gpill{display:inline-flex;align-items:baseline;gap:6px;background:var(--bg2);border:1px solid var(--line);border-radius:var(--rpill);padding:3px 10px;font-size:var(--fs-md);white-space:nowrap}
+.srep-h{font-size:var(--fs-sm);color:var(--tx3);font-weight:600;margin:var(--s3) 0 6px}
+.srep-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}.srep-grid .sg{display:flex;justify-content:space-between;align-items:baseline;gap:8px;background:var(--bg2);border:1px solid var(--line);border-radius:var(--r2);padding:6px 10px;font-size:var(--fs-md)}.srep-grid .sg>span{color:var(--tx2)}
+.srep-out{font-size:var(--fs-md);line-height:1.6}
+.srow>.sv{text-align:right}
+@media (max-width:640px){.srep-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.srep-sw{flex-direction:column;gap:4px}.srep-l{flex:none;padding-top:0}}

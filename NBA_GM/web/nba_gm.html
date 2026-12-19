@@ -335,6 +335,15 @@ details.pnl>summary.pnl-h{cursor:pointer;list-style:none;margin:0}details.pnl>su
 .shotbar{display:flex;height:12px;border-radius:var(--rpill);overflow:hidden;background:var(--ov1);border:1px solid var(--line)}.shotbar i{display:block;height:100%}
 .shotkey{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:var(--fs-sm);color:var(--tx2)}.shotkey i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:0}
 .b1{background:var(--gB)}.b2{background:var(--gold)}.b3{background:var(--gD)}.b4{background:var(--gA)}
+/* 스카우팅 리포트 가독성(2026-12-19) */
+.srep-lead{font-size:var(--fs-base);margin-bottom:var(--s3)}
+.srep-sw{display:flex;gap:var(--s3);align-items:flex-start;padding:6px 0}.srep-l{flex:0 0 40px;font-size:var(--fs-sm);font-weight:700;padding-top:4px}.srep-sw.up .srep-l{color:var(--gA)}.srep-sw.dn .srep-l{color:var(--gF)}.srep-c{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.gpill{display:inline-flex;align-items:baseline;gap:6px;background:var(--bg2);border:1px solid var(--line);border-radius:var(--rpill);padding:3px 10px;font-size:var(--fs-md);white-space:nowrap}
+.srep-h{font-size:var(--fs-sm);color:var(--tx3);font-weight:600;margin:var(--s3) 0 6px}
+.srep-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}.srep-grid .sg{display:flex;justify-content:space-between;align-items:baseline;gap:8px;background:var(--bg2);border:1px solid var(--line);border-radius:var(--r2);padding:6px 10px;font-size:var(--fs-md)}.srep-grid .sg>span{color:var(--tx2)}
+.srep-out{font-size:var(--fs-md);line-height:1.6}
+.srow>.sv{text-align:right}
+@media (max-width:640px){.srep-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.srep-sw{flex-direction:column;gap:4px}.srep-l{flex:none;padding-top:0}}
 </style></head>
 <body><div id="app"></div><div id="modal"></div><div id="toast" role="status" aria-live="polite"></div>
 <script>'use strict';
@@ -11814,13 +11823,15 @@ function scoutRepCard(p) {
   const grp = (ks) => { if (!A) return '—'; const x = ks.reduce((a, k) => a + A[RT_IX[k]], 0) / ks.length; return grL(x); };
   const sty = srStyle(p), arch = ARCH_KO[p.arch] ? ARCH_KO[p.arch] + (p.arch2 && ARCH_KO[p.arch2] ? ' / ' + ARCH_KO[p.arch2] : '') : '';
   const src = own ? '코치진 평가 — 훈련·경기를 매일 지켜본 판단이라 범위가 좁습니다' : p.team == null && p.tc != null && !obsMin(p) ? `스카우트 종합 — 현재 보고서 ${R.length}건${R.length ? ` (${[...new Set(R.map(r => r.nm))].join(', ')})` : ', 담당 스카우트 없이 공개 정보뿐'}` : `프로 스카우팅 — 공개 기록·영상 기준(리그 누적 출전 ${Math.round(obsMin(p)).toLocaleString()}분)`;
-  const nmc = ([k, , x]) => `${RT_KO[k]} ${gradeTxt(grL(x))}`, B = [['슈팅', ['three', 'mid', 'ft']], ['마무리', ['close', 'layup', 'dunk']], ['플레이메이킹', ['pass', 'handle', 'spdball']], ['외곽 수비', ['perim', 'lat', 'stl']], ['골밑 수비', ['intd', 'blk', 'diq']], ['리바운드', ['oreb', 'dreb']], ['운동능력', ['spd', 'acc', 'vert', 'str']]];
+  /* 2026-12-19 가독성: 강점·약점은 '이름 등급' 칩, 묶음 평가는 이름 바로 옆에 등급이 붙는 격자, 전망은 문단 */
+  const nmc = ([k, , x]) => `<span class="gpill">${RT_KO[k]} ${gradeTxt(grL(x))}</span>`, B = [['슈팅', ['three', 'mid', 'ft']], ['마무리', ['close', 'layup', 'dunk']], ['플레이메이킹', ['pass', 'handle', 'spdball']], ['외곽 수비', ['perim', 'lat', 'stl']], ['골밑 수비', ['intd', 'blk', 'diq']], ['리바운드', ['oreb', 'dreb']], ['운동능력', ['spd', 'acc', 'vert', 'str']]];
   const strH = A ? z0.filter(x => x[1] >= .6 && x[2] >= 69.5).sort((a, b) => b[1] - a[1]).slice(0, 4).map(nmc) : [], wkH = A ? z0.filter(x => x[1] <= -.6 || x[2] < 49.5).sort((a, b) => a[1] - b[1]).slice(0, 3).map(nmc) : [];
+  const sw = (l, L, cls) => `<div class="srep-sw ${cls}"><span class="srep-l">${l}</span><div class="srep-c">${L.length ? L.join('') : '<span class="dim small">리그 수준에서 내세울 무기는 아직 없음</span>'}</div></div>`;
   const body = `<div class="srep-lead"><b>${SR_POS[posKo(p)] || posKo(p)} · ${esc(arch)}</b> — 지금 기량은 <b>${srRole(v)}</b>(OVR ${gradeTxt(ovrRng(p), grL(v))})로 봅니다.</div>
-  ${statRow('강점', strH.length ? strH.join(' · ') : '<span class="dim">리그 수준에서 내세울 무기는 아직 없음</span>')}${wkH.length ? statRow('약점', wkH.join(' · ')) : ''}
-  <div class="srep-grp">${B.map(([l, ks]) => statRow(l, A ? gradeTxt(grp(ks)) : '—')).join('')}</div>
-${statRow('전망', `<span class="wr">${srOutlook(p)}</span>`, { cls: 'srow-long' })}
-  <div class="small dim mt-6">${src}. 강점·약점은 같은 포지션 리그 선수와 비교한 것입니다. 어디까지 클지는 정해진 숫자가 아니라 관측이 쌓이며 바뀌는 판단입니다.</div>`;
+  ${sw('강점', strH, 'up')}${wkH.length ? sw('약점', wkH, 'dn') : ''}
+  <div class="srep-h">묶음 평가</div><div class="srep-grid">${B.map(([l, ks]) => `<div class="sg"><span>${l}</span>${A ? gradeTxt(grp(ks)) : '<b class="dim">—</b>'}</div>`).join('')}</div>
+  <div class="srep-h">전망</div><div class="srep-out">${srOutlook(p)}</div>
+  <div class="small dim mt-8">${src}. 강점·약점은 같은 포지션 리그 선수와 비교한 것입니다. 어디까지 클지는 정해진 숫자가 아니라 관측이 쌓이며 바뀌는 판단입니다.</div>`;
   return panel('스카우팅 리포트', body, { right: `${who} · ${srConf(p)}` });
 }
 
@@ -12392,7 +12403,7 @@ const gradeChip = (v, sd = 0, o = {}) => `<b class="gchip g-${grKey(grL(v))}${o.
 /* 이미 만든 등급 글(범위)에 색만: gradeTxt('B~B+', 중심 등급 글자) */
 const gradeTxt = (txt, center, o = {}) => `<b class="gchip g-${grKey(center || txt)}${o.cls ? ' ' + o.cls : ''}">${txt}</b>`;
 /* 능력치 줄: 이름은 왼쪽, 값은 오른쪽 정렬 */
-const statRow = (label, val, o = {}) => `<div class="srow${o.cls ? ' ' + o.cls : ''}"><span>${label}</span>${val}</div>`;
+const statRow = (label, val, o = {}) => `<div class="srow${o.cls ? ' ' + o.cls : ''}"><span>${label}</span>${/^<b class="gchip[^>]*>[^<]*<\/b>$/.test(val) ? val : `<span class="sv">${val}</span>`}</div>`;   /* 값은 한 덩어리로(여러 요소면 감싼다) */
 /* 구역 패널: panel('제목', 본문, { right: '보조 글', fold: 1, open: 1, cls, mt }) — 접기(fold)는 <details> */
 function panel(title, body, o = {}) {
   const cls = ['card', 'pnl', o.mt !== 0 && 'mt-' + (o.mt || 10), o.cls].filter(Boolean).join(' '), right = o.right != null ? `<span class="pnl-r">${o.right}</span>` : '';

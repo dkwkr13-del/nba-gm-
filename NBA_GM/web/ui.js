@@ -189,7 +189,7 @@ const gradeChip = (v, sd = 0, o = {}) => `<b class="gchip g-${grKey(grL(v))}${o.
 /* 이미 만든 등급 글(범위)에 색만: gradeTxt('B~B+', 중심 등급 글자) */
 const gradeTxt = (txt, center, o = {}) => `<b class="gchip g-${grKey(center || txt)}${o.cls ? ' ' + o.cls : ''}">${txt}</b>`;
 /* 능력치 줄: 이름은 왼쪽, 값은 오른쪽 정렬 */
-const statRow = (label, val, o = {}) => `<div class="srow${o.cls ? ' ' + o.cls : ''}"><span>${label}</span>${val}</div>`;
+const statRow = (label, val, o = {}) => `<div class="srow${o.cls ? ' ' + o.cls : ''}"><span>${label}</span>${/^<b class="gchip[^>]*>[^<]*<\/b>$/.test(val) ? val : `<span class="sv">${val}</span>`}</div>`;   /* 값은 한 덩어리로(여러 요소면 감싼다) */
 /* 구역 패널: panel('제목', 본문, { right: '보조 글', fold: 1, open: 1, cls, mt }) — 접기(fold)는 <details> */
 function panel(title, body, o = {}) {
   const cls = ['card', 'pnl', o.mt !== 0 && 'mt-' + (o.mt || 10), o.cls].filter(Boolean).join(' '), right = o.right != null ? `<span class="pnl-r">${o.right}</span>` : '';

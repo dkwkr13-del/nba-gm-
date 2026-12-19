@@ -199,13 +199,15 @@ function scoutRepCard(p) {
   const grp = (ks) => { if (!A) return '—'; const x = ks.reduce((a, k) => a + A[RT_IX[k]], 0) / ks.length; return grL(x); };
   const sty = srStyle(p), arch = ARCH_KO[p.arch] ? ARCH_KO[p.arch] + (p.arch2 && ARCH_KO[p.arch2] ? ' / ' + ARCH_KO[p.arch2] : '') : '';
   const src = own ? '코치진 평가 — 훈련·경기를 매일 지켜본 판단이라 범위가 좁습니다' : p.team == null && p.tc != null && !obsMin(p) ? `스카우트 종합 — 현재 보고서 ${R.length}건${R.length ? ` (${[...new Set(R.map(r => r.nm))].join(', ')})` : ', 담당 스카우트 없이 공개 정보뿐'}` : `프로 스카우팅 — 공개 기록·영상 기준(리그 누적 출전 ${Math.round(obsMin(p)).toLocaleString()}분)`;
-  const nmc = ([k, , x]) => `${RT_KO[k]} ${gradeTxt(grL(x))}`, B = [['슈팅', ['three', 'mid', 'ft']], ['마무리', ['close', 'layup', 'dunk']], ['플레이메이킹', ['pass', 'handle', 'spdball']], ['외곽 수비', ['perim', 'lat', 'stl']], ['골밑 수비', ['intd', 'blk', 'diq']], ['리바운드', ['oreb', 'dreb']], ['운동능력', ['spd', 'acc', 'vert', 'str']]];
+  /* 2026-12-19 가독성: 강점·약점은 '이름 등급' 칩, 묶음 평가는 이름 바로 옆에 등급이 붙는 격자, 전망은 문단 */
+  const nmc = ([k, , x]) => `<span class="gpill">${RT_KO[k]} ${gradeTxt(grL(x))}</span>`, B = [['슈팅', ['three', 'mid', 'ft']], ['마무리', ['close', 'layup', 'dunk']], ['플레이메이킹', ['pass', 'handle', 'spdball']], ['외곽 수비', ['perim', 'lat', 'stl']], ['골밑 수비', ['intd', 'blk', 'diq']], ['리바운드', ['oreb', 'dreb']], ['운동능력', ['spd', 'acc', 'vert', 'str']]];
   const strH = A ? z0.filter(x => x[1] >= .6 && x[2] >= 69.5).sort((a, b) => b[1] - a[1]).slice(0, 4).map(nmc) : [], wkH = A ? z0.filter(x => x[1] <= -.6 || x[2] < 49.5).sort((a, b) => a[1] - b[1]).slice(0, 3).map(nmc) : [];
+  const sw = (l, L, cls) => `<div class="srep-sw ${cls}"><span class="srep-l">${l}</span><div class="srep-c">${L.length ? L.join('') : '<span class="dim small">리그 수준에서 내세울 무기는 아직 없음</span>'}</div></div>`;
   const body = `<div class="srep-lead"><b>${SR_POS[posKo(p)] || posKo(p)} · ${esc(arch)}</b> — 지금 기량은 <b>${srRole(v)}</b>(OVR ${gradeTxt(ovrRng(p), grL(v))})로 봅니다.</div>
-  ${statRow('강점', strH.length ? strH.join(' · ') : '<span class="dim">리그 수준에서 내세울 무기는 아직 없음</span>')}${wkH.length ? statRow('약점', wkH.join(' · ')) : ''}
-  <div class="srep-grp">${B.map(([l, ks]) => statRow(l, A ? gradeTxt(grp(ks)) : '—')).join('')}</div>
-${statRow('전망', `<span class="wr">${srOutlook(p)}</span>`, { cls: 'srow-long' })}
-  <div class="small dim mt-6">${src}. 강점·약점은 같은 포지션 리그 선수와 비교한 것입니다. 어디까지 클지는 정해진 숫자가 아니라 관측이 쌓이며 바뀌는 판단입니다.</div>`;
+  ${sw('강점', strH, 'up')}${wkH.length ? sw('약점', wkH, 'dn') : ''}
+  <div class="srep-h">묶음 평가</div><div class="srep-grid">${B.map(([l, ks]) => `<div class="sg"><span>${l}</span>${A ? gradeTxt(grp(ks)) : '<b class="dim">—</b>'}</div>`).join('')}</div>
+  <div class="srep-h">전망</div><div class="srep-out">${srOutlook(p)}</div>
+  <div class="small dim mt-8">${src}. 강점·약점은 같은 포지션 리그 선수와 비교한 것입니다. 어디까지 클지는 정해진 숫자가 아니라 관측이 쌓이며 바뀌는 판단입니다.</div>`;
   return panel('스카우팅 리포트', body, { right: `${who} · ${srConf(p)}` });
 }
 
