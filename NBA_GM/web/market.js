@@ -17,6 +17,7 @@ function aiTradeEval(t, inP, outP, inK, outK, o = {}) {
   if (o.req) need *= TRQ_NEED;   // 트레이드를 요청한 선수: 판매 팀이 오래 끌지 못한다(협상력 하락)
   if (o.panic) need *= .6;   // 데드라인 직전 셀러 요구치 하락 (룰_트레이드FA: 데드라인 패닉)
   if (o.fair) need = Math.max(0, need * .35);   // 사용자에게 먼저 내는 제안: 시장가 기준 '약간 손해 없는' 수준 (사용자 내부 사정은 모름)
+  if (o.shop) need -= 3;   /* 트레이드 블록에 올린 선수(tblock.js): 공개적으로 내놓은 쪽은 협상력이 떨어져 첫 제안이 시장가보다 조금 낮게 온다 */
   return { gain, need, ok: gain >= need && !(fa && fa.block), block: !!(fa && fa.block), core, bad: inP.filter((p, i) => vP[i] < -3), chem: ch && ch.note, chemAdj: ch ? ch.adj : 0, needAdj: nd, goalAdj: gl };
 }
 
@@ -29,7 +30,7 @@ function buildBid(b, s, X, o = {}) {
   /* 트레이드 요청 선수(o.req): 원소속 구단은 받는 인원 때문에 15명을 넘으면 최저 연봉급 선수를 방출하고 받는다(실제 대형 트레이드에서 흔한 정리) */
   const legal = () => { let lg = legal0(); if (lg.ok || !o.req || !/로스터 15명 초과/.test(lg.msg)) return lg; const R = G.teams[s], over = R.length - 1 + outs.filter(p => !isRight(p)).length - 15; if (over < 1 || over > 2) return lg;
     const W = trqWaivers(s, over, [X].concat(outs)); if (!W) return lg; const I = W.map(p => R.indexOf(p)).sort((a, c) => c - a), H = I.map(i => R.splice(i, 1)[0]); lg = legal0(); for (let j = H.length - 1; j >= 0; j--) R.splice(I[j], 0, H[j]); if (lg.ok) lg.cut = W.map(p => p.id); return lg; };
-  const sEval = () => aiTradeEval(s, outs, [X], ks, [], o.toUser ? { mode: 'middle', fair: true } : { panic: o.panic, req: o.req });   // 사용자 팀은 AI가 내부 기조를 모르므로 중립 시장가로 본다
+  const sEval = () => aiTradeEval(s, outs, [X], ks, [], o.toUser ? { mode: 'middle', fair: true, shop: o.shop } : { panic: o.panic, req: o.req, shop: o.shop });   // 사용자 팀은 AI가 내부 기조를 모르므로 중립 시장가로 본다
   // 1) 급여 매칭·로스터를 맞출 선수 (구매 팀이 덜 아끼는 순, 가능하면 연봉이 맞는 한 명)
   const needSal = (X.sal - .1 * price(G.year)) / 1.25, one = pool.find(([p]) => p.sal >= needSal && p.sal <= X.sal * 1.25 + 1); if (one) outs.push(one[0]);
   let lg = legal(), i = 0; while (!lg.ok && outs.length < 3 && i < pool.length) { if (!/급여 매칭|로스터|양쪽 모두/.test(lg.msg)) return null;

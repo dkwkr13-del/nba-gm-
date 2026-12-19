@@ -25,7 +25,7 @@ const { chromium } = require('playwright'); const path = require('path');
       delete S.inj[R[2].id]; S.rf = {}; S.ret = {}; const t2 = txt(); ok('B2b', !t2.includes('부상 결장') && !t2.includes('몸이 무거운') && !t2.includes('복귀 관리 중'), '상태가 풀리면 항목도 사라짐'); }
     // B3 응답 대기 중인 협상·제안이 '곧 닥칠 일'에 남은 일수와 함께 나오고, 답이 오면 사라진다
     { reset(); const g = (() => { for (const t of [...Array(30).keys()].filter(t => t !== u)) for (const x of G.teams[u].filter(p => p.est >= 70).sort((a, b) => a.est - b.est)) for (const q of G.teams[t].filter(p => !isCore(t, p)).sort((a, b) => a.est - b.est).slice(0, 4)) { const d = { give: [x.id], get: [q.id], gp: [], tp: [] }; if (!legalD(d, t).ok) continue; const e = aiTradeEval(t, [x], [q], [], []); if (e.gain >= e.need + 4) return { t, x, q }; } return null; })();
-      const c = openTradeTalk(g.t, [g.x.id], [g.q.id]); dealAct(c.id, { k: 'offer' }); const d0 = waitLeft(c.wait), t = txt(), has = t.includes(`${teamName(g.t)} 트레이드 제안 — 답 대기`) && t.includes(`${d0}일 안에 소식함으로 답이 옵니다`);
+      const c = openTradeTalk(g.t, [g.x.id], [g.q.id]); dealAct(c.id, { k: 'offer' }); const d0 = waitLeft(c.wait), t = txt(), has = t.includes(`${teamName(g.t)} 트레이드 제안 — 답 대기`) && t.includes(`${c.wait.when} 소식함으로 답이 옵니다`);
       const btn = [...el().querySelectorAll('[data-a=tview]')].find(z => +z.dataset.v === c.id); let k = 0; while (c.wait && k++ < 6) stepOne(); const t2 = txt(); ok('B3', has && !!btn && !t2.includes('트레이드 제안 — 답 대기'), `대기 ${d0}일 표시·대화 버튼 ${!!btn}·답신 뒤 항목 사라짐 ${!t2.includes('트레이드 제안 — 답 대기')}`); }
     // B4 숨은 값 비노출: (a) 케미·감독 입지는 같은 말 구간 안에서 숨은 값만 바꿔도 같은 말(추세 문구 제외) (b) 피로 값(회복 반영값 포함)은 화면에 나오지 않는다
     { reset(); const S = G.S, C = ensureChem(), R = rlTop(u).filter(p => p.mpg > 0); S.rf = {};

@@ -17,7 +17,7 @@ const { chromium } = require('playwright'); const path = require('path');
     const per = t => ({ iP: m.mv.filter(x => x.k === 'p' && x.to === t).map(x => findPlayer(x.id)), oP: m.mv.filter(x => x.k === 'p' && x.from === t).map(x => findPlayer(x.id)), iK: m.mv.filter(x => x.k === 'k' && x.to === t).map(x => pickById(x.id)), oK: m.mv.filter(x => x.k === 'k' && x.from === t).map(x => pickById(x.id)) });
     const ev = t => { const x = per(t); return aiTradeEval(t, x.iP, x.oP, x.iK, x.oK, t === m.s ? { panic: true } : {}); };
     const es = ev(m.s), ea = m.T.slice(2).map(ev), eb = ev(m.b), bNeed = ((typeof plWinNow === 'function' ? plWinNow(m.b) : teamMode(m.b) === 'contend') ? .5 : 2) - 3;
-    ok('M2', es.ok && es.gain >= es.need + MT_FRICTION - 1e-9 && ea.every(e => e.gain >= 0 && !e.block) && aiVal(m.b, m.X) - per(m.b).oP.reduce((a, p) => a + aiVal(m.b, p), 0) + per(m.b).iK.reduce((a, k) => a + aiPickVal(m.b, k), 0) - per(m.b).oK.reduce((a, k) => a + aiPickVal(m.b, k), 0) >= bNeed - 1e-9,
+    ok('M2', es.ok && es.gain >= es.need + MT_FRICTION - 1e-9 && ea.every(e => e.gain >= 0 && !e.block) && eb.gain >= bNeed - 1e-9,   /* 구매 팀: 2팀 거래와 같은 판단값(aiTradeEval gain — 케미 보정 포함)으로 본다. 종전 식은 케미 보정을 빼서 경계(−2.54 vs −2.5)에서 코드와 어긋났다 */
       `판매 ${es.gain.toFixed(1)}/${(es.need + MT_FRICTION).toFixed(1)} · 흡수 ${ea.map(e => e.gain.toFixed(1)).join(',')} · 구매 ${eb.gain.toFixed(1)}`);
     // 체결: 자산 이동 · 거래 기록 · 로스터 15명 이하
     const F = m.mv.filter(x => x.k === 'p' && x.from === m.b && x.to !== m.s), L0 = (G.tradeLog || []).length, r = doDeal(m, 'deadline'), last = G.tradeLog[G.tradeLog.length - 1];

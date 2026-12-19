@@ -285,9 +285,14 @@ function makeClass(year) {
        공개 관측(ceil·tc)과 무관한 숨은 발달 편차 N(0,4) + 늦게 피는 선수 5%(+5~12)를 더하고, 리그 전체 재능 분포가 그대로이도록 정점 편차를 0.88배로 줄인다.
        근거: 1989~2019 드래프트 올스타 배출(1순위 63%, 로터리 25.7%, 15~30순위 7.8%, 2라운드 2.5%, 요키치 41·버틀러 30·그린 35순위 등) — 보정 전 게임은 15순위 이후 스타가 실제의 1/3이었다. 해시라 주 난수열 불변 */
     const DEV_MU = 66.2 + shock, hk = i + ':' + ceil.toFixed(5), dev = nrmH('dev', year, hk) * 4 + (hrand('lb', year, hk) < .05 ? 5 + 7 * hrand('lba', year, hk) : 0) - .425;   // 해시 키는 순번·상한(같은 난수 상태면 같은 결과, id 카운터와 무관)
-    const peak = DEV_MU + (ceil - loss - DEV_MU) * .88 + dev, raw = ceil - P.GAP[age] + gauss(0, 2), overseas = rnd() < .15;
+    /* 지명 뒤 성장 폭(2026-12-18 긴 시즌 점검): 종전 식은 정점 − 입단 OVR이 평균 0~4라 4~30순위가 뽑힐 때 이미 정점 근처였다(지명 후 5년 성장 +2.8, 19~22세 연 +1 — §55 정본 +2.2의 절반).
+       입단 OVR(raw)은 실제 2K 루키 수준과 맞아 그대로 두고 정점만 올린다. 일괄로 올리면 15시즌 뒤 85+가 29 → 52명, 80+가 97 → 125명으로 불어서, 정점 70 이하만 +3 · 76 이상은 0(벤치급 버스트가 로테이션으로 크고 스타·주전 수는 그대로) */
+    const pk0 = DEV_MU + (ceil - loss - DEV_MU) * .88 + dev; let peak = pk0 + DEV_ADD * clamp((76 - pk0) / 6, 0, 1) + TOP_ADD * clamp((pk0 - 80) / 5, 0, 1); const raw = ceil - P.GAP[age] + gauss(0, 2), overseas = rnd() < .15;
     /* 입단 즉시 리그 상위권이 되는 것을 막는 압축(설계 추정): 79 초과분은 40%만 반영. 정점(peak)은 그대로라 27세까지의 성장으로 따라잡는다. 난수 호출 수 불변 */
     const now = raw > P.RK_KNEE ? P.RK_KNEE + (raw - P.RK_KNEE) * P.RK_SLOPE : raw;
+    /* 최상위·로터리 버스트(2026-12-19 사용자 요청 "최상위 픽 버스트 좀 더, 로터리도 조금"): 상한이 높은 유망주 중 일부는 숨은 이유(부상 후유증·성장 정체·적응 실패)로 거의 크지 못한다.
+       실제 예: 앤서니 베넷·하심 타비트(1·2순위), 그렉 오든(부상). 공개 관측(상한·현재)은 그대로라 드래프트 전에는 보이지 않는다. 해시라 주 난수열 불변 */
+    if (ceil >= 77 && hrand('tbust', year, hk) < (ceil >= 82 ? .08 : .10)) { const ref = raw > TB_KNEE ? TB_KNEE + (raw - TB_KNEE) * TB_SLOPE : raw; peak = Math.min(peak, ref + 1.5 * hrand('tbusta', year, hk) - .5); }   /* 기준 = 기본 압축값의 입단 OVR(압축 상수를 바꿔도 정점은 그대로 — rookiebal B0) */
     const sig = P.EST_SIG[age] + (overseas ? 2 : 0);
     const ec = ceil + (gauss(0, sig) + gauss(0, 5)) * P.BOARD_NZ, en = now + gauss(0, sig * .6);   /* 공개 빅보드 = 30개 구단 관측의 합의라 한 구단 관측(scouting.js aiView, 오차 sig×0.33~0.6)보다 나쁘지 않다(예전엔 오차가 훨씬 커서 빅보드만 따르는 1~3순위가 4~10순위보다 못했다) */
     const board = .5 * ec + .35 * en + .15 * (en + (age - 20) * 2.5) - (age - 20) * (P.BOARD_AGE || 0);
@@ -317,12 +322,24 @@ function makeFiller(t, ovr) {
 /* 나이별 기대 OVR 변화 — 룰_선수시스템 §55 [정본 성장·쇠퇴표]. 29세+ 쇠퇴는 2026-12-13 실제 기록에 맞춰 완화:
    32세+ 20점 선수의 다음 시즌 득점 변화가 실제 약 −1.5~−2점(2021-22~2025-26, 26명)인데 게임은 −3.7점, 35세+ 출전 선수가 6시즌 만에 20명 → 5명으로 줄었다(실제 해마다 10~20명).
    시장 제안(marketOffer) 계약 가치·개인 트레이너 쇠퇴 감속(staff.js)도 이 값을 쓴다. */
-const driftExp = a => a <= 22 ? 2.2 : a <= 25 ? 1.0 : a <= 26 ? .5 : a <= 28 ? 0 : a <= 29 ? -.2 : a <= 30 ? -.5 : a <= 31 ? -.8 : a <= 32 ? -1.0 : a <= 33 ? -1.3 : a <= 34 ? -1.7 : a <= 35 ? -2.3 : a <= 36 ? -3.0 : a <= 37 ? -3.8 : -4.8;
+/* 29세+ 기대 변화(2026-12-18 긴 시즌 점검): 정본표 값을 그대로 쓰면 시설·코치 훈련 보너스·성장 이벤트·평균 회귀가 더해져 리그 안 실제 변화가 표보다 0.2~0.5 완만했다
+   (4시드 × 15시즌: 30세 −0.26·32세 −0.62·33세 −0.79 — 표 −0.5·−1.0·−1.3). 리그 평균이 표와 같아지게 보정한 값이다 */
+const driftExp = a => a <= 22 ? 2.2 : a <= 25 ? 1.0 : a <= 26 ? .5 : a <= 28 ? 0 : a <= 29 ? -.3 : a <= 30 ? -.65 : a <= 31 ? -.95 : a <= 32 ? -1.25 : a <= 33 ? -1.6 : a <= 34 ? -2.0 : a <= 35 ? -2.4 : a <= 36 ? -3.1 : a <= 37 ? -3.8 : -4.8;
+const DEV_ADD = 3;
+const TB_KNEE = P.RK_KNEE, TB_SLOPE = P.RK_SLOPE;   /* 숨은 버스트 정점 기준(입단 압축 기본값) */
+const TOP_ADD = 1.5;   /* 클래스 최상위(정점 80+)는 최대 +1.5(85+에서): 3시드 × 15시즌 1~3순위 올스타가 28%로 실제(1989~2019 1순위 63%)의 절반이었다. +2.5는 15시즌 뒤 85+ 42명·90+ 16명(실제 27·7)으로 불어서 1.5 + 스타 쇠퇴 강화로 85+ 34·90+ 11, 1~3순위 올스타 40% */
+/* 늦게 크는 선수(대기만성형, 2026-12-18): 약 8%는 개발 곡선이 2년 늦다 — 26세에 멈추지 않고 28세까지 크고, 24세에 정점이 2~5 더 열린다.
+   실제 예: 지미 버틀러(30순위, 25세 기량발전상)·파스칼 시아캄·프레드 밴블릿·제일런 브런슨(25~27세 도약). 빈도는 설계 추정(30세 전후 반등은 growev.js 따로) */
+const lateShift = p => hrand('lbl', p.id) < .08 ? 2 : 0;
+/* 오래 잘하는 선수(장수형, 2026-12-19 사용자 요청 "커리·듀란트·르브론처럼 30대 후반·40대까지 잘하는 선수"): 약 7%는 하락이 4년 늦고 높은 OVR 가중 하락도 받지 않는다(하락 ×0.75).
+   실제 시작 때 34세+ OVR 80+로 남아 있는 선수(르브론·커리·듀란트 등)는 이미 증명된 장수형이라 real.js가 표시한다(p.durR).
+   실제: 시즌 시작 리그(2026-27) 35세+ OVR 80+ 7명·85+ 2~3명, 32~34세 80+ 6~8명 — 긴 시즌 측정에서 이 수준을 본다 */
+const durable = p => !!(p.durR || hrand('dur', p.id) < .07);
 const DRIFT_SD = a => a <= 29 ? .8 : a <= 32 ? 1.1 : a <= 35 ? 1.5 : 2.0;
 /* 쇠퇴 시작 나이 보정(§55 쇠퇴 가속·방어): 성실성 S + 멘탈 S → +2세, 성실성 D/F → −2세. 성실성=workEthic, 멘탈은 인내 성향(pat)으로 근사(설계 추정) */
 const declineShift = p => { const we = hrand('trait', p.id, 'work'); return we >= .85 && hrand('trait', p.id, 'pat') >= .6 ? 2 : we < .15 ? -2 : 0; };
 /* 잠재까지 남은 차이 중 올해 메우는 비율: 18~22세 개발기에 앞당겨(§55 루키 연차표·§유망주 개발 곡선 "18~20 폭발적") 25~26세에 정점 도달 — 설계 추정 */
-const growFrac = a => a >= 26 ? 1 : Math.min(1, 1.8 / Math.max(1, 27 - a));
+const growFrac = a => a >= 26 ? 1 : Math.min(1, 2.2 / Math.max(1, 27 - a));   /* 2026-12-18: 1.8 → 2.2 — 상위 유망주가 23~25세에 거의 정점(실제 23~25세 상위 30명 83.5 = 26~28세 83.3, 게임은 81.5) */
 /* 출전 시간과 성장(룰_팀운영 개발 트리거: 30분+ 최적화 · 20분 미만 벤치 결박 −2): 24세 이하·건강했던 시즌만.
    v3 잠재(PEAK)가 기회를 이미 일부 반영하므로 문서 폭(−2)의 1/4 수준으로 줄인 설계 추정 */
 function minutesRb(p) { if (p.age > 24 || !(p.avail >= .9)) return 0; const m = p.mpg || 0; return m >= 30 ? .5 : m >= 24 ? .25 : m < 12 ? -.5 : 0; }
@@ -346,20 +363,22 @@ function grow(p, rb = 0, mrb = 0) {
   if (p.motiv && p.motiv.n > 0) { rb += p.motiv.v * .035; p.motiv.n--; }   /* 슬라이드 반발 심리(press.js): 첫 두 오프시즌 성장에 소폭 가산 */
   if (p.slRb) { rb += p.slRb; p.slRb = 0; }   // 서머리그 성장 보너스 (summer.js, 1회)
   const a = p.age, ev = G && G.year != null ? cbEvt(p) : null; let step, cbAdd = 0;
-  if (ev) { p.peak += ev.v; if (a > 26) cbAdd = ev.v * .5; }   /* 27세+는 잠재가 성장을 이끌지 않으므로 돌파분 절반을 바로 OVR에 */
+  if (ev) { p.peak += ev.v; if (a > 26 + lateShift(p)) cbAdd = ev.v * .5; }   /* 27세+는 잠재가 성장을 이끌지 않으므로 돌파분 절반을 바로 OVR에 */
   if (typeof gevPot === 'function' && G && G.year != null) gevPot(p);
-  const fr = growFrac(a);   /* 그해 남은 폭을 메우는 비율 */
-  if (a <= 26) step = (p.peak - p.ovr) * fr + gauss(0, 1.0);
-  else { const ad = a - declineShift(p); let d = driftExp(Math.max(27, ad)); if (d < 0 && p.flag.includes('major_inj')) d *= 1.5;   /* 큰 부상 경험: 쇠퇴 ×1.5(§55) */
+  const ls = lateShift(p), fr = growFrac(a - ls);   /* 그해 남은 폭을 메우는 비율 (늦게 크는 선수는 2년 늦게) */
+  if (ls && a === 24 && !p.lbG) { p.lbG = 1; p.peak += 2 + 3 * hrand('lbla', p.id); }
+  if (a <= 26 + ls) step = (p.peak - p.ovr) * fr + gauss(0, 1.0);
+  else { const du = durable(p), ad = a - declineShift(p) - (du ? 4 : 0); let d = driftExp(Math.max(27, ad)); if (d < 0 && p.flag.includes('major_inj')) d *= 1.5;   /* 큰 부상 경험: 쇠퇴 ×1.5(§55) */
+    if (d < 0) d *= du ? .75 : clamp(1 + (p.ovr - 74) / 9, .6, 2.4);   /* 높은 곳에서 더 떨어진다(2026-12-18 긴 시즌 점검, 2026-12-19 강화: 32~34세 OVR 80+가 15시즌 뒤 20명 → 15명, 실제 시작 7~8명): OVR 74는 표 그대로, 80이면 ×1.67, 86이면 ×2.33, 87+ ×2.4(상한) — 일정 비율 하락이면 15시즌 뒤 32~34세 상위 30명이 실제보다 6 높았다(29~31세 대비 실제 −4.9, 게임 −1.3) */
     /* 27세+: 해마다의 출렁임(z·부진한 오프시즌)은 누적되지 않고 0.6씩 이어지다 사라진다(AR(1), 2026-12-12). 평균 변화 = 나이 곡선 그대로,
        연간 변화 표준편차 = DRIFT_SD 그대로(z 표준편차 ×0.9). 종전 무작위 보행은 5시즌에 편차가 √5배로 쌓여 상위 꼬리가 부풀었다(85+ 52 → 73명, 8시드).
        인원 상한은 없다: 실제처럼 좋은 해·나쁜 해가 다음 해로 일부만 이어질 뿐이다. */
     const z = gauss(0, DRIFT_SD(Math.max(27, ad)) * .9), r0 = p.rw || 0; step = d + z - .4 * r0; p.rw = .6 * r0 + z; }
-  if (a <= 26 && step > 0 && p.avail < .5) step *= .5;
+  if (a <= 26 + ls && step > 0 && p.avail < .5) step *= .5;
   if (mrb > 0) step += Math.min(mrb, Math.max(0, p.peak - p.ovr - step)); else step += mrb;   /* 출전 시간: 잠재까지 가는 속도만 바꾼다(잠재 상향 없음) */   /* 부상 시즌: 성장 50% 감소(룰_팀운영 개발 트리거) */
-  if (rnd() < .07) { step -= 2; if (a > 26) p.rw = (p.rw || 0) - 2; }   /* 부진한 오프시즌(27세+는 위 출렁임에 포함돼 이후 회복). 큰 부상은 시즌 중 부상 모델(§54)이 따로 낸다 */
+  if (rnd() < .07) { step -= 2; if (a > 26 + ls) p.rw = (p.rw || 0) - 2; }   /* 부진한 오프시즌(27세+는 위 출렁임에 포함돼 이후 회복). 큰 부상은 시즌 중 부상 모델(§54)이 따로 낸다 */
   step += rb + (typeof facGrow === 'function' ? facGrow(p) : 0) + (typeof stfGrow === 'function' ? stfGrow(p) : 0); if (rb > 0 && a <= 28) p.peak += rb * .6;
-  if (p.midG && p.midG.y === G.year) { step -= p.midG.v * (a <= 26 ? 1 - fr : 1); delete p.midG; }   /* 올스타 휴식기에 앞당긴 성장분(midU24): 기본 성장이 '남은 폭 × 비율'이라 이미 v×비율만큼 줄었으니 나머지만 뺀다 → 연말 OVR 기대값 불변 */
+  if (p.midG && p.midG.y === G.year) { step -= p.midG.v * (a <= 26 + ls ? 1 - fr : 1); delete p.midG; }   /* 올스타 휴식기에 앞당긴 성장분(midU24): 기본 성장이 '남은 폭 × 비율'이라 이미 v×비율만큼 줄었으니 나머지만 뺀다 → 연말 OVR 기대값 불변 */
   step += cbAdd; if (typeof gevStep === 'function') step += gevStep(p, step);   /* 성장 이벤트(growev.js §55): 브레이크아웃·슬럼프·3년차 도약·멘토링 */
   step = Math.min(8, step);   /* §55 연간 순증가 상한 +8(이벤트 포함 순증가) */
   if (p.injRec && --p.injRec.n <= 0) { step += p.injRec.v; delete p.injRec; }   /* 큰 부상 회복분(상한 밖) */
@@ -386,7 +405,9 @@ function label(p, t = G.year) {
 /* 몸값 보정(2026-12-15 계약 점검): 실제 2026-27 시작 연봉(루키 계약 제외)을 OVR 구간별 중앙값으로 비교하면 시장가 곡선(FV)이 78~88 구간에서 10~20% 낮고
    72~74는 높았다. 그대로 두면 AI 계약이 쌓이면서 캡 25% 이상 선수가 37명(실제) → 5시즌 뒤 22명, 30% 이상이 19명 → 8명으로 줄었다.
    FV는 트레이드 가치에도 쓰이므로 몸값에만 곱한다 */
-const MKT_ADJ = [[70, .9], [72, .85], [74, .9], [76, 1], [78, 1.12], [84, 1.15], [88, 1.06], [91, 1]];
+/* 2026-12-18 긴 시즌 점검(8시드 × 15시즌): 위 보정 뒤에도 캡 25% 이상 선수가 39명 → 12~15시즌째 24명, 35% 이상이 8명 → 1명으로 줄었고 사치세 팀도 12 → 7팀.
+   실제로는 86+ 스타가 연차별 맥스(25·30·35%)를 받는데 FV가 맥스에 눌린 평균 연봉이라 연차 10년 넘은 스타도 30% 안팎에서 멈췄다. 86+는 연차별 맥스에 닿게 올림 */
+const MKT_ADJ = [[70, .9], [72, .85], [74, .9], [76, 1], [78, 1.12], [84, 1.15], [86, 1.22], [88, 1.28], [91, 1.3]];
 const mktAdj = o => interp(MKT_ADJ, clamp(o, 70, 91));
 function marketEst(p, t) {
   const est = p.ovr + .1 * 3.5; let yrs = p.age <= 27 ? 4 : p.age <= 31 ? 3 : 2; if (est < 73) yrs = Math.min(yrs, 2);
@@ -489,7 +510,7 @@ function uvNorm() {
   L.forEach((p, i) => { const tgt = at(i / (L.length - 1)), d = (tgt - p.usgVis) * UV_W; const u0 = p.usgVis; p.usgVis = +clamp(p.usgVis + d, .1, .38).toFixed(4); if (p.usg && p.team === G.user) p.usg = Math.max(.05, p.usg + p.usgVis - u0); });   /* 사용자 팀은 역할을 다시 배정하지 않으므로 이번 역할 사용률도 같은 만큼 옮겨 상한 초과 벌점이 생기지 않게 */
 }
 function beginSeason() {
-  normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; p.ps = null; } if (typeof twSeasonReset === 'function') twSeasonReset();
+  normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; p.ps = null; } for (const p of G.fa || []) { if (p.ss != null) p.ss = null; if (p.ps != null) p.ps = null; }   /* FA 풀도 새 시즌 기록으로(예전엔 개막 때 미계약 선수가 지난 시즌 기록을 들고 있다가 시즌 중 계약하면 그 위에 쌓여 152경기 같은 기록이 생겼다) */ if (typeof twSeasonReset === 'function') twSeasonReset();
   if (typeof faTopUp === 'function') faTopUp();   /* 트레이드로 14명 아래가 된 AI 팀 보강(famkt.js) */
   if (typeof gevRole === 'function') gevRole(); uvNorm(); for (const t in G.teams) if (+t !== G.user) assignRoles(+t);   /* 시즌 시작 역할 재배정: 오프시즌 배정(offseasonRest)은 G.year 증가 전이라 신인 경력(rkExp)이 한 해 밀려 1년차 배율이 새 신인 대신 2년차에 걸렸다(우리 팀은 normalizeUser에서 배정) */
   return judgeRoles();   /* MLE는 리그 연도(오프시즌)에 새로 생긴다(excLed) — 예전에는 개막에 다시 생겨 한 해에 두 번 쓸 수 있었다 */

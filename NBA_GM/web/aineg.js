@@ -10,7 +10,12 @@ let AINEG_ON = true;
 const NEG_MAX = 6, NEG_KEEP = 80;
 /* 단장 성격(숨은 값, trade_talk.js gmOf): 인내심은 라운드 사이 간격과 철수 문턱·참는 라운드 수에, 정직성은 협상이 새어 나갈 가능성(소문)에 쓴다. 난수 미사용 */
 const negPat = t => gmOf(t).patience;
-function negGap(n, k) { const p = negPat(n.s), base = 1 + Math.floor(hrand('negnx', n.id, k) * 2); return Math.max(1, base + (p > .7 ? 1 : 0) - (p < .25 && base > 1 ? 1 : 0)); }
+/* 라운드 사이 간격(2026-12-19 "협상은 현실처럼 길게"): 실제 날짜로 시즌 중 3~8일(인내심 높은 판매 단장 +3일, 낮으면 −2일), 오프시즌 1~2주, 마감 5일 전부터는 다음 날.
+   종전엔 진행 1~2번(시즌 중 약 2~4일)이라 대부분 며칠 만에 끝났다 */
+function negGap(n, k) { const p = negPat(n.s), h = hrand('negnx', n.id, k);
+  if (G.phase === 'reg' && G.S && typeof DEADLINE_DAY !== 'undefined' && DEADLINE_DAY - G.S.day <= 5) return 1;
+  const D = Math.max(1, (G.phase === 'off' ? 7 : 3) + Math.floor(h * (G.phase === 'off' ? 8 : 6)) + (p > .7 ? 3 : 0) - (p < .25 ? 2 : 0));
+  return typeof calSteps === 'function' ? calSteps(D) : Math.max(1, Math.round(D / 2)); }
 const negLeakP = n => .3 + .5 * (1 - Math.min(gmOf(n.s).honest, gmOf(n.b).honest));
 const negList = () => G.aiNeg || (G.aiNeg = []);
 const negBusy = t => negList().some(n => n.st === 'open' && (n.s === t || n.b === t));

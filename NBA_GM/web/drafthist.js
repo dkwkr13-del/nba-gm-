@@ -6,7 +6,7 @@
    ─ 매 드래프트 종료 때 dhRefresh()가 이전 클래스의 "마지막으로 마친 시즌" 관측값(출전·득점·올스타/올-NBA 등 공개 이력)을 행에 저장해
      은퇴·방출 뒤에도 남긴다. 숨은 OVR·잠재·AI 값은 저장·표시하지 않는다.
    ─ 재평가(N년 뒤): 마친 시즌 수(c.k)와 관측 출전·이력으로 스타급/주전급/로테이션/벤치/후보/이탈로 나누고
-     순번 기대와 비교해 '기대 이상·스틸·기대 미달·버스트'를 표시한다. 구간(분·이력)과 기대 등급은 설계 추정이다.
+     순번 기대와 비교해 '기대 이상·스틸·대형 스틸·기대 미달·버스트'를 표시한다(순번별 기준은 dhVerdict 주석). 구간(분·이력)은 설계 추정이다.
    ─ 화면: 리그 → 드래프트 탭(dhPage). 소식함 드래프트 메시지에서 바로 이동.
    ─ 스카우트 적중 기록: 드래프트 종료 직전(보고서 삭제 전) dhSnap()이 우리 보드 순위(bd = 우리 추정 현재·상한 평균 순위)와
      스카우트별 마지막 보고서(sr = [스카우트 id, 현재 추정, 상한 추정])를 지명자 행에 저장한다(스카우트 이름·전문분야는 G.dhsc).
@@ -65,10 +65,17 @@ function dhTier(c, r) {
   if (s.as || s.a || s.mvp) return 'star'; if (s.mpg >= 26) return 'st'; if (s.mpg >= 14) return 'rot'; if (s.mpg > 0) return 'bench'; return 'rsv';
 }
 const dhExpect = n => n <= 5 ? 4 : n <= 14 ? 3 : n <= 30 ? 2 : 1;
+/* 순번별 기대치 판정(2026-12-19 사용자 정의): "최상위 픽은 기대치가 최소 올스타·올-NBA급이니 그 정도 안 되면 버스트",
+   "로터리·중후반 픽은 주전급으로만 안착해도 성공", "2라운더·언드래프티는 살아만 있어도 스틸, 올스타 이상이면 대형 스틸".
+   1~3순위: 3년 뒤 로테이션 이하 또는 4년 뒤 올스타급 미만 = 버스트. 4~14순위: 4년 뒤 주전급 미만 = 버스트(2~3년 뒤 벤치 이하는 기대 미달), 스타급 = 기대 이상.
+   15~30순위: 3년 뒤 벤치 이하·이탈 = 버스트, 주전급↑ = 스틸. 2라운드: 3년 뒤 NBA 로스터에 남아 있으면 스틸, 스타급(올스타·올-NBA 이력) = 대형 스틸.
+   비교(게임 3시드×15시즌 실측 vs 실제): 1~3순위 올스타 미만 57%(실제 절반 안팎), 2라운드 6~8년 뒤 잔류 32%(실제 약 20%, 2009~14 지명자). */
 function dhVerdict(c, r, tier) {
-  if (!tier) return ''; const rk = DH_TIER[tier][0], d = rk - dhExpect(r.n);
-  if (r.n > 14 && rk >= 4) return 'steal'; if (r.n <= 14 && c.k >= 3 && rk <= 2) return 'bust';
-  return d >= 2 ? 'up' : d <= -2 && c.k >= 2 ? 'down' : '';
+  if (!tier) return ''; const rk = DH_TIER[tier][0], k = c.k || 0, n = r.n, nba = r.s && (r.s.k === 'nba' || r.s.k === 'tw');
+  if (n > 30) return rk >= 5 ? 'bigsteal' : k >= 3 && nba ? 'steal' : rk >= 4 ? 'up' : '';
+  if (n > 14) return rk >= 4 ? 'steal' : k >= 3 && rk <= 2 ? 'bust' : k >= 2 && rk === 0 ? 'down' : '';
+  if (n > 3) return rk >= 5 ? 'up' : k >= 4 && rk < 4 ? 'bust' : k >= 3 && rk <= 2 ? 'bust' : k >= 2 && rk <= 2 ? 'down' : '';
+  return rk >= 5 ? '' : (k >= 3 && rk <= 3) || (k >= 4 && rk < 5) ? 'bust' : k >= 2 && rk <= 3 ? 'down' : '';
 }
 /* 적중 기록: 결과 = 주전급 이상(관측 등급 4↑). 스카우트 집계는 2시즌 이상 지난 클래스만 */
 const dhGood = (c, r) => { const t = dhTier(c, r); return t ? DH_TIER[t][0] >= 4 : null; };
@@ -87,14 +94,14 @@ function dhScoutStats() {   /* 스카우트별 누적: 자기 평가(현재·상
 /* 1·3·5·10년 뒤 소식함 재평가(스카우트팀): 공개 기록 기준 스틸·버스트·우리 지명자 결과 */
 const DH_REVIEW_YEARS = [1, 3, 5, 10];
 function dhReview(c) {
-  if (G.user == null) return; const sm = dhClassSum(c), v = { steal: [], bust: [], up: [], down: [] };
+  if (G.user == null) return; const sm = dhClassSum(c), v = { bigsteal: [], steal: [], bust: [], up: [], down: [] };
   for (const r of c.rows) { const k = dhVerdict(c, r, dhTier(c, r)); if (k) v[k].push(r); }
   const bs = dhBoardStats(c), nm = r => `${r.name}(${r.n}순위, ${r.t === me() ? '우리 지명' : ABBR[r.t]})`, top = (L, asc) => L.slice().sort((a, b) => asc ? a.n - b.n : b.n - a.n).slice(0, 3).map(nm).join(', ');
   const mine = c.rows.filter(r => r.t === me() && !r.pass).map(r => { const t = dhTier(c, r); return `${r.name}(${r.n}순위) — ${t ? DH_TIER[t][1] : '기록 전'}${dhVerdict(c, r, t) ? ' · ' + DH_V_KO[dhVerdict(c, r, t)] : ''}`; });
   const tsum = Object.keys(DH_TIER).sort((a, b) => DH_TIER[b][0] - DH_TIER[a][0]).filter(k => sm.T[k]).map(k => `${DH_TIER[k][1]} ${sm.T[k]}명`).join(' · ');
-  addMsg({ from: '스카우트팀', title: `${c.lb} 드래프트 ${c.k}년 뒤 재평가`, body: `${c.lb} 드래프트 지명자 ${sm.n}명을 ${c.k}시즌 공개 기록(출전 시간·올스타·올-NBA 이력)으로 다시 봤습니다.\n${tsum}.\n${v.steal.length ? '스틸: ' + top(v.steal) + '\n' : ''}${v.bust.length ? '버스트: ' + top(v.bust, true) + '\n' : ''}${v.up.length && !v.steal.length ? '기대 이상: ' + top(v.up) + '\n' : ''}${v.down.length && !v.bust.length ? '기대 미달: ' + top(v.down, true) + '\n' : ''}${bs ? '우리 보드: 상위 10명 중 주전급↑ ' + bs.top.g + '명' + (bs.hi.n ? ', 시장보다 높게 본 ' + bs.hi.n + '명 중 ' + bs.hi.g + '명' : '') + '\n' : ''}${mine.length ? '우리 지명자: ' + mine.join(' / ') : '우리 구단은 이 클래스에서 지명한 선수가 없습니다.'}\n등급 구간은 설계 추정이며 이후 성장·부상으로 달라질 수 있습니다.` });
+  addMsg({ from: '스카우트팀', title: `${c.lb} 드래프트 ${c.k}년 뒤 재평가`, body: `${c.lb} 드래프트 지명자 ${sm.n}명을 ${c.k}시즌 공개 기록(출전 시간·올스타·올-NBA 이력)으로 다시 봤습니다.\n${tsum}.\n${v.bigsteal.length ? '대형 스틸: ' + top(v.bigsteal) + '\n' : ''}${v.steal.length ? '스틸: ' + top(v.steal) + '\n' : ''}${v.bust.length ? '버스트: ' + top(v.bust, true) + '\n' : ''}${v.up.length && !v.steal.length && !v.bigsteal.length ? '기대 이상: ' + top(v.up) + '\n' : ''}${v.down.length && !v.bust.length ? '기대 미달: ' + top(v.down, true) + '\n' : ''}${bs ? '우리 보드: 상위 10명 중 주전급↑ ' + bs.top.g + '명' + (bs.hi.n ? ', 시장보다 높게 본 ' + bs.hi.n + '명 중 ' + bs.hi.g + '명' : '') + '\n' : ''}${mine.length ? '우리 지명자: ' + mine.join(' / ') : '우리 구단은 이 클래스에서 지명한 선수가 없습니다.'}\n등급 구간은 설계 추정이며 이후 성장·부상으로 달라질 수 있습니다.` });
 }
-const DH_V_KO = { steal: '스틸', bust: '버스트', up: '기대 이상', down: '기대 미달' };
+const DH_V_KO = { bigsteal: '대형 스틸', steal: '스틸', bust: '버스트', up: '기대 이상', down: '기대 미달' };
 function dhClassSum(c) {
   const T = {}; let n = 0; for (const r of c.rows) { const k = dhTier(c, r); if (!k) continue; T[k] = (T[k] || 0) + 1; n++; }
   const F = {}; for (const r of c.rows) if (r.n > 30) F[r.f] = (F[r.f] || 0) + 1;

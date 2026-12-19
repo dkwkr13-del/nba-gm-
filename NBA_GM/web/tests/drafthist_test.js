@@ -23,6 +23,10 @@ const { chromium } = require('playwright'); const path = require('path');
     { const mk = (k, n, s) => [{ k, rows: [] }, { n, s, id: 1, f: 'r1' }]; const T = (k, n, s) => { const [cc, r] = mk(k, n, s); return dhVerdict(cc, r, dhTier(cc, r)); };
       const a = T(3, 3, { k: 'nba', mpg: 8, ppg: 3, as: 0, a: 0, mvp: 0 }), bb2 = T(3, 40, { k: 'nba', mpg: 30, ppg: 15, as: 0, a: 0, mvp: 0 }), e = T(1, 20, { k: 'nba', mpg: 18, ppg: 8, as: 0, a: 0, mvp: 0 }), f = T(2, 8, { k: 'out', mpg: 0, ppg: 0, as: 0, a: 0, mvp: 0 }), g = T(3, 2, { k: 'nba', mpg: 33, ppg: 22, as: 1, a: 0, mvp: 0 });
       ok('H4', a === 'bust' && bb2 === 'steal' && e === '' && f === 'down' && dhTier({ k: 0 }, { n: 1, s: null }) === null && g === '', `3픽 벤치 3년 ${a} · 40픽 주전 ${bb2} · 20픽 로테이션 1년 "${e}" · 8픽 이탈 2년 ${f}`); }
+    // H4b 순번별 기대치(사용자 정의): 최상위=올스타급 미만 버스트, 로터리=주전 미만 버스트, 2라운드=생존 스틸·올스타 대형 스틸
+    { const T = (k, n, s) => { const cc = { k, rows: [] }, r = { n, s, id: 1, f: 'r1' }; return dhVerdict(cc, r, dhTier(cc, r)); }, S = (k, mpg, as) => ({ k, mpg, ppg: mpg / 2, as: as || 0, a: 0, mvp: 0 });
+      const v = [T(5, 2, S('nba', 30)), T(4, 10, S('nba', 20)), T(4, 10, S('nba', 29)), T(3, 45, S('nba', 6)), T(3, 45, S('fa', 0)), T(6, 50, S('nba', 32, 1)), T(3, 25, S('nba', 8)), T(3, 25, S('nba', 29)), T(4, 6, S('nba', 31, 1))];
+      ok('H4b', v.join(',') === 'bust,bust,,steal,,bigsteal,bust,steal,up', `2픽 주전 5년 ${v[0]} · 10픽 로테이션 4년 ${v[1]} · 10픽 주전 "${v[2]}" · 45픽 벤치 생존 ${v[3]} · 45픽 FA "${v[4]}" · 50픽 올스타 ${v[5]} · 25픽 벤치 3년 ${v[6]} · 25픽 주전 ${v[7]} · 6픽 올스타 ${v[8]}`); }
     // H5 한 시즌 뒤 재평가: 다음 드래프트 종료 때 이전 클래스에 관측값 저장·k=1, 등급 분포가 퇴화하지 않음
     { let n = 0; while (G.phase !== 'draft' && n++ < 4000) stepOne(); careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish();
       const c1 = G.dhist[0], c2 = G.dhist[1], tiers = {}; for (const r of c1.rows) { const t = dhTier(c1, r); if (t) tiers[t] = (tiers[t] || 0) + 1; }

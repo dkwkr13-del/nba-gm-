@@ -1,4 +1,4 @@
-/* NBA 단장 게임 엔진 묶음(화면 없음) — build.py가 만든다. 직접 고치지 말 것. 파일: fmt.js engine.js realdata.js real.js ratings.js game.js save.js picks.js talk.js trade_talk.js market.js chem.js persona.js aichem.js aiplan.js aineg.js rumor.js wait.js famkt.js twoway.js scouting.js pstat.js college.js oleague.js ingame.js workout.js combine.js draftmock.js owner.js finance.js tix.js deadcap.js summer.js dtrade.js camp.js press.js stash.js overseas.js rookie.js drafthist.js career.js staff.js growev.js coach.js tactics.js gamecenter.js timeout.js fatigue.js load.js stafftalk.js cba.js cdetail.js cbax.js cup.js surg.js asw.js notify.js */
+/* NBA 단장 게임 엔진 묶음(화면 없음) — build.py가 만든다. 직접 고치지 말 것. 파일: fmt.js engine.js realdata.js real.js ratings.js game.js save.js picks.js talk.js trade_talk.js market.js chem.js persona.js aichem.js aiplan.js aineg.js rumor.js wait.js famkt.js twoway.js scouting.js pstat.js college.js oleague.js ingame.js workout.js combine.js draftmock.js owner.js finance.js tix.js deadcap.js summer.js dtrade.js camp.js press.js stash.js overseas.js rookie.js drafthist.js career.js staff.js growev.js coach.js tactics.js gamecenter.js timeout.js fatigue.js load.js stafftalk.js cba.js cdetail.js cbax.js tblock.js cup.js surg.js asw.js notify.js */
 'use strict';
 /* 글자 다듬기(엔진·화면 공용, 2026-12-15 엔진·화면 분리). 엔진도 소식·기사 문구를 만들 때 쓰므로 화면 파일이 아니라 엔진 묶음에 들어간다.
    순수 함수만 둔다: 상태를 읽거나 바꾸지 않는다(posKo는 선수의 포지션 글자만 읽는다). */
@@ -293,9 +293,14 @@ function makeClass(year) {
        공개 관측(ceil·tc)과 무관한 숨은 발달 편차 N(0,4) + 늦게 피는 선수 5%(+5~12)를 더하고, 리그 전체 재능 분포가 그대로이도록 정점 편차를 0.88배로 줄인다.
        근거: 1989~2019 드래프트 올스타 배출(1순위 63%, 로터리 25.7%, 15~30순위 7.8%, 2라운드 2.5%, 요키치 41·버틀러 30·그린 35순위 등) — 보정 전 게임은 15순위 이후 스타가 실제의 1/3이었다. 해시라 주 난수열 불변 */
     const DEV_MU = 66.2 + shock, hk = i + ':' + ceil.toFixed(5), dev = nrmH('dev', year, hk) * 4 + (hrand('lb', year, hk) < .05 ? 5 + 7 * hrand('lba', year, hk) : 0) - .425;   // 해시 키는 순번·상한(같은 난수 상태면 같은 결과, id 카운터와 무관)
-    const peak = DEV_MU + (ceil - loss - DEV_MU) * .88 + dev, raw = ceil - P.GAP[age] + gauss(0, 2), overseas = rnd() < .15;
+    /* 지명 뒤 성장 폭(2026-12-18 긴 시즌 점검): 종전 식은 정점 − 입단 OVR이 평균 0~4라 4~30순위가 뽑힐 때 이미 정점 근처였다(지명 후 5년 성장 +2.8, 19~22세 연 +1 — §55 정본 +2.2의 절반).
+       입단 OVR(raw)은 실제 2K 루키 수준과 맞아 그대로 두고 정점만 올린다. 일괄로 올리면 15시즌 뒤 85+가 29 → 52명, 80+가 97 → 125명으로 불어서, 정점 70 이하만 +3 · 76 이상은 0(벤치급 버스트가 로테이션으로 크고 스타·주전 수는 그대로) */
+    const pk0 = DEV_MU + (ceil - loss - DEV_MU) * .88 + dev; let peak = pk0 + DEV_ADD * clamp((76 - pk0) / 6, 0, 1) + TOP_ADD * clamp((pk0 - 80) / 5, 0, 1); const raw = ceil - P.GAP[age] + gauss(0, 2), overseas = rnd() < .15;
     /* 입단 즉시 리그 상위권이 되는 것을 막는 압축(설계 추정): 79 초과분은 40%만 반영. 정점(peak)은 그대로라 27세까지의 성장으로 따라잡는다. 난수 호출 수 불변 */
     const now = raw > P.RK_KNEE ? P.RK_KNEE + (raw - P.RK_KNEE) * P.RK_SLOPE : raw;
+    /* 최상위·로터리 버스트(2026-12-19 사용자 요청 "최상위 픽 버스트 좀 더, 로터리도 조금"): 상한이 높은 유망주 중 일부는 숨은 이유(부상 후유증·성장 정체·적응 실패)로 거의 크지 못한다.
+       실제 예: 앤서니 베넷·하심 타비트(1·2순위), 그렉 오든(부상). 공개 관측(상한·현재)은 그대로라 드래프트 전에는 보이지 않는다. 해시라 주 난수열 불변 */
+    if (ceil >= 77 && hrand('tbust', year, hk) < (ceil >= 82 ? .08 : .10)) { const ref = raw > TB_KNEE ? TB_KNEE + (raw - TB_KNEE) * TB_SLOPE : raw; peak = Math.min(peak, ref + 1.5 * hrand('tbusta', year, hk) - .5); }   /* 기준 = 기본 압축값의 입단 OVR(압축 상수를 바꿔도 정점은 그대로 — rookiebal B0) */
     const sig = P.EST_SIG[age] + (overseas ? 2 : 0);
     const ec = ceil + (gauss(0, sig) + gauss(0, 5)) * P.BOARD_NZ, en = now + gauss(0, sig * .6);   /* 공개 빅보드 = 30개 구단 관측의 합의라 한 구단 관측(scouting.js aiView, 오차 sig×0.33~0.6)보다 나쁘지 않다(예전엔 오차가 훨씬 커서 빅보드만 따르는 1~3순위가 4~10순위보다 못했다) */
     const board = .5 * ec + .35 * en + .15 * (en + (age - 20) * 2.5) - (age - 20) * (P.BOARD_AGE || 0);
@@ -325,12 +330,24 @@ function makeFiller(t, ovr) {
 /* 나이별 기대 OVR 변화 — 룰_선수시스템 §55 [정본 성장·쇠퇴표]. 29세+ 쇠퇴는 2026-12-13 실제 기록에 맞춰 완화:
    32세+ 20점 선수의 다음 시즌 득점 변화가 실제 약 −1.5~−2점(2021-22~2025-26, 26명)인데 게임은 −3.7점, 35세+ 출전 선수가 6시즌 만에 20명 → 5명으로 줄었다(실제 해마다 10~20명).
    시장 제안(marketOffer) 계약 가치·개인 트레이너 쇠퇴 감속(staff.js)도 이 값을 쓴다. */
-const driftExp = a => a <= 22 ? 2.2 : a <= 25 ? 1.0 : a <= 26 ? .5 : a <= 28 ? 0 : a <= 29 ? -.2 : a <= 30 ? -.5 : a <= 31 ? -.8 : a <= 32 ? -1.0 : a <= 33 ? -1.3 : a <= 34 ? -1.7 : a <= 35 ? -2.3 : a <= 36 ? -3.0 : a <= 37 ? -3.8 : -4.8;
+/* 29세+ 기대 변화(2026-12-18 긴 시즌 점검): 정본표 값을 그대로 쓰면 시설·코치 훈련 보너스·성장 이벤트·평균 회귀가 더해져 리그 안 실제 변화가 표보다 0.2~0.5 완만했다
+   (4시드 × 15시즌: 30세 −0.26·32세 −0.62·33세 −0.79 — 표 −0.5·−1.0·−1.3). 리그 평균이 표와 같아지게 보정한 값이다 */
+const driftExp = a => a <= 22 ? 2.2 : a <= 25 ? 1.0 : a <= 26 ? .5 : a <= 28 ? 0 : a <= 29 ? -.3 : a <= 30 ? -.65 : a <= 31 ? -.95 : a <= 32 ? -1.25 : a <= 33 ? -1.6 : a <= 34 ? -2.0 : a <= 35 ? -2.4 : a <= 36 ? -3.1 : a <= 37 ? -3.8 : -4.8;
+const DEV_ADD = 3;
+const TB_KNEE = P.RK_KNEE, TB_SLOPE = P.RK_SLOPE;   /* 숨은 버스트 정점 기준(입단 압축 기본값) */
+const TOP_ADD = 1.5;   /* 클래스 최상위(정점 80+)는 최대 +1.5(85+에서): 3시드 × 15시즌 1~3순위 올스타가 28%로 실제(1989~2019 1순위 63%)의 절반이었다. +2.5는 15시즌 뒤 85+ 42명·90+ 16명(실제 27·7)으로 불어서 1.5 + 스타 쇠퇴 강화로 85+ 34·90+ 11, 1~3순위 올스타 40% */
+/* 늦게 크는 선수(대기만성형, 2026-12-18): 약 8%는 개발 곡선이 2년 늦다 — 26세에 멈추지 않고 28세까지 크고, 24세에 정점이 2~5 더 열린다.
+   실제 예: 지미 버틀러(30순위, 25세 기량발전상)·파스칼 시아캄·프레드 밴블릿·제일런 브런슨(25~27세 도약). 빈도는 설계 추정(30세 전후 반등은 growev.js 따로) */
+const lateShift = p => hrand('lbl', p.id) < .08 ? 2 : 0;
+/* 오래 잘하는 선수(장수형, 2026-12-19 사용자 요청 "커리·듀란트·르브론처럼 30대 후반·40대까지 잘하는 선수"): 약 7%는 하락이 4년 늦고 높은 OVR 가중 하락도 받지 않는다(하락 ×0.75).
+   실제 시작 때 34세+ OVR 80+로 남아 있는 선수(르브론·커리·듀란트 등)는 이미 증명된 장수형이라 real.js가 표시한다(p.durR).
+   실제: 시즌 시작 리그(2026-27) 35세+ OVR 80+ 7명·85+ 2~3명, 32~34세 80+ 6~8명 — 긴 시즌 측정에서 이 수준을 본다 */
+const durable = p => !!(p.durR || hrand('dur', p.id) < .07);
 const DRIFT_SD = a => a <= 29 ? .8 : a <= 32 ? 1.1 : a <= 35 ? 1.5 : 2.0;
 /* 쇠퇴 시작 나이 보정(§55 쇠퇴 가속·방어): 성실성 S + 멘탈 S → +2세, 성실성 D/F → −2세. 성실성=workEthic, 멘탈은 인내 성향(pat)으로 근사(설계 추정) */
 const declineShift = p => { const we = hrand('trait', p.id, 'work'); return we >= .85 && hrand('trait', p.id, 'pat') >= .6 ? 2 : we < .15 ? -2 : 0; };
 /* 잠재까지 남은 차이 중 올해 메우는 비율: 18~22세 개발기에 앞당겨(§55 루키 연차표·§유망주 개발 곡선 "18~20 폭발적") 25~26세에 정점 도달 — 설계 추정 */
-const growFrac = a => a >= 26 ? 1 : Math.min(1, 1.8 / Math.max(1, 27 - a));
+const growFrac = a => a >= 26 ? 1 : Math.min(1, 2.2 / Math.max(1, 27 - a));   /* 2026-12-18: 1.8 → 2.2 — 상위 유망주가 23~25세에 거의 정점(실제 23~25세 상위 30명 83.5 = 26~28세 83.3, 게임은 81.5) */
 /* 출전 시간과 성장(룰_팀운영 개발 트리거: 30분+ 최적화 · 20분 미만 벤치 결박 −2): 24세 이하·건강했던 시즌만.
    v3 잠재(PEAK)가 기회를 이미 일부 반영하므로 문서 폭(−2)의 1/4 수준으로 줄인 설계 추정 */
 function minutesRb(p) { if (p.age > 24 || !(p.avail >= .9)) return 0; const m = p.mpg || 0; return m >= 30 ? .5 : m >= 24 ? .25 : m < 12 ? -.5 : 0; }
@@ -354,20 +371,22 @@ function grow(p, rb = 0, mrb = 0) {
   if (p.motiv && p.motiv.n > 0) { rb += p.motiv.v * .035; p.motiv.n--; }   /* 슬라이드 반발 심리(press.js): 첫 두 오프시즌 성장에 소폭 가산 */
   if (p.slRb) { rb += p.slRb; p.slRb = 0; }   // 서머리그 성장 보너스 (summer.js, 1회)
   const a = p.age, ev = G && G.year != null ? cbEvt(p) : null; let step, cbAdd = 0;
-  if (ev) { p.peak += ev.v; if (a > 26) cbAdd = ev.v * .5; }   /* 27세+는 잠재가 성장을 이끌지 않으므로 돌파분 절반을 바로 OVR에 */
+  if (ev) { p.peak += ev.v; if (a > 26 + lateShift(p)) cbAdd = ev.v * .5; }   /* 27세+는 잠재가 성장을 이끌지 않으므로 돌파분 절반을 바로 OVR에 */
   if (typeof gevPot === 'function' && G && G.year != null) gevPot(p);
-  const fr = growFrac(a);   /* 그해 남은 폭을 메우는 비율 */
-  if (a <= 26) step = (p.peak - p.ovr) * fr + gauss(0, 1.0);
-  else { const ad = a - declineShift(p); let d = driftExp(Math.max(27, ad)); if (d < 0 && p.flag.includes('major_inj')) d *= 1.5;   /* 큰 부상 경험: 쇠퇴 ×1.5(§55) */
+  const ls = lateShift(p), fr = growFrac(a - ls);   /* 그해 남은 폭을 메우는 비율 (늦게 크는 선수는 2년 늦게) */
+  if (ls && a === 24 && !p.lbG) { p.lbG = 1; p.peak += 2 + 3 * hrand('lbla', p.id); }
+  if (a <= 26 + ls) step = (p.peak - p.ovr) * fr + gauss(0, 1.0);
+  else { const du = durable(p), ad = a - declineShift(p) - (du ? 4 : 0); let d = driftExp(Math.max(27, ad)); if (d < 0 && p.flag.includes('major_inj')) d *= 1.5;   /* 큰 부상 경험: 쇠퇴 ×1.5(§55) */
+    if (d < 0) d *= du ? .75 : clamp(1 + (p.ovr - 74) / 9, .6, 2.4);   /* 높은 곳에서 더 떨어진다(2026-12-18 긴 시즌 점검, 2026-12-19 강화: 32~34세 OVR 80+가 15시즌 뒤 20명 → 15명, 실제 시작 7~8명): OVR 74는 표 그대로, 80이면 ×1.67, 86이면 ×2.33, 87+ ×2.4(상한) — 일정 비율 하락이면 15시즌 뒤 32~34세 상위 30명이 실제보다 6 높았다(29~31세 대비 실제 −4.9, 게임 −1.3) */
     /* 27세+: 해마다의 출렁임(z·부진한 오프시즌)은 누적되지 않고 0.6씩 이어지다 사라진다(AR(1), 2026-12-12). 평균 변화 = 나이 곡선 그대로,
        연간 변화 표준편차 = DRIFT_SD 그대로(z 표준편차 ×0.9). 종전 무작위 보행은 5시즌에 편차가 √5배로 쌓여 상위 꼬리가 부풀었다(85+ 52 → 73명, 8시드).
        인원 상한은 없다: 실제처럼 좋은 해·나쁜 해가 다음 해로 일부만 이어질 뿐이다. */
     const z = gauss(0, DRIFT_SD(Math.max(27, ad)) * .9), r0 = p.rw || 0; step = d + z - .4 * r0; p.rw = .6 * r0 + z; }
-  if (a <= 26 && step > 0 && p.avail < .5) step *= .5;
+  if (a <= 26 + ls && step > 0 && p.avail < .5) step *= .5;
   if (mrb > 0) step += Math.min(mrb, Math.max(0, p.peak - p.ovr - step)); else step += mrb;   /* 출전 시간: 잠재까지 가는 속도만 바꾼다(잠재 상향 없음) */   /* 부상 시즌: 성장 50% 감소(룰_팀운영 개발 트리거) */
-  if (rnd() < .07) { step -= 2; if (a > 26) p.rw = (p.rw || 0) - 2; }   /* 부진한 오프시즌(27세+는 위 출렁임에 포함돼 이후 회복). 큰 부상은 시즌 중 부상 모델(§54)이 따로 낸다 */
+  if (rnd() < .07) { step -= 2; if (a > 26 + ls) p.rw = (p.rw || 0) - 2; }   /* 부진한 오프시즌(27세+는 위 출렁임에 포함돼 이후 회복). 큰 부상은 시즌 중 부상 모델(§54)이 따로 낸다 */
   step += rb + (typeof facGrow === 'function' ? facGrow(p) : 0) + (typeof stfGrow === 'function' ? stfGrow(p) : 0); if (rb > 0 && a <= 28) p.peak += rb * .6;
-  if (p.midG && p.midG.y === G.year) { step -= p.midG.v * (a <= 26 ? 1 - fr : 1); delete p.midG; }   /* 올스타 휴식기에 앞당긴 성장분(midU24): 기본 성장이 '남은 폭 × 비율'이라 이미 v×비율만큼 줄었으니 나머지만 뺀다 → 연말 OVR 기대값 불변 */
+  if (p.midG && p.midG.y === G.year) { step -= p.midG.v * (a <= 26 + ls ? 1 - fr : 1); delete p.midG; }   /* 올스타 휴식기에 앞당긴 성장분(midU24): 기본 성장이 '남은 폭 × 비율'이라 이미 v×비율만큼 줄었으니 나머지만 뺀다 → 연말 OVR 기대값 불변 */
   step += cbAdd; if (typeof gevStep === 'function') step += gevStep(p, step);   /* 성장 이벤트(growev.js §55): 브레이크아웃·슬럼프·3년차 도약·멘토링 */
   step = Math.min(8, step);   /* §55 연간 순증가 상한 +8(이벤트 포함 순증가) */
   if (p.injRec && --p.injRec.n <= 0) { step += p.injRec.v; delete p.injRec; }   /* 큰 부상 회복분(상한 밖) */
@@ -394,7 +413,9 @@ function label(p, t = G.year) {
 /* 몸값 보정(2026-12-15 계약 점검): 실제 2026-27 시작 연봉(루키 계약 제외)을 OVR 구간별 중앙값으로 비교하면 시장가 곡선(FV)이 78~88 구간에서 10~20% 낮고
    72~74는 높았다. 그대로 두면 AI 계약이 쌓이면서 캡 25% 이상 선수가 37명(실제) → 5시즌 뒤 22명, 30% 이상이 19명 → 8명으로 줄었다.
    FV는 트레이드 가치에도 쓰이므로 몸값에만 곱한다 */
-const MKT_ADJ = [[70, .9], [72, .85], [74, .9], [76, 1], [78, 1.12], [84, 1.15], [88, 1.06], [91, 1]];
+/* 2026-12-18 긴 시즌 점검(8시드 × 15시즌): 위 보정 뒤에도 캡 25% 이상 선수가 39명 → 12~15시즌째 24명, 35% 이상이 8명 → 1명으로 줄었고 사치세 팀도 12 → 7팀.
+   실제로는 86+ 스타가 연차별 맥스(25·30·35%)를 받는데 FV가 맥스에 눌린 평균 연봉이라 연차 10년 넘은 스타도 30% 안팎에서 멈췄다. 86+는 연차별 맥스에 닿게 올림 */
+const MKT_ADJ = [[70, .9], [72, .85], [74, .9], [76, 1], [78, 1.12], [84, 1.15], [86, 1.22], [88, 1.28], [91, 1.3]];
 const mktAdj = o => interp(MKT_ADJ, clamp(o, 70, 91));
 function marketEst(p, t) {
   const est = p.ovr + .1 * 3.5; let yrs = p.age <= 27 ? 4 : p.age <= 31 ? 3 : 2; if (est < 73) yrs = Math.min(yrs, 2);
@@ -497,7 +518,7 @@ function uvNorm() {
   L.forEach((p, i) => { const tgt = at(i / (L.length - 1)), d = (tgt - p.usgVis) * UV_W; const u0 = p.usgVis; p.usgVis = +clamp(p.usgVis + d, .1, .38).toFixed(4); if (p.usg && p.team === G.user) p.usg = Math.max(.05, p.usg + p.usgVis - u0); });   /* 사용자 팀은 역할을 다시 배정하지 않으므로 이번 역할 사용률도 같은 만큼 옮겨 상한 초과 벌점이 생기지 않게 */
 }
 function beginSeason() {
-  normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; p.ps = null; } if (typeof twSeasonReset === 'function') twSeasonReset();
+  normalizeUser(); for (const t in G.teams) for (const p of G.teams[t]) { p.roleBoost = 0; p.ss = null; p.ps = null; } for (const p of G.fa || []) { if (p.ss != null) p.ss = null; if (p.ps != null) p.ps = null; }   /* FA 풀도 새 시즌 기록으로(예전엔 개막 때 미계약 선수가 지난 시즌 기록을 들고 있다가 시즌 중 계약하면 그 위에 쌓여 152경기 같은 기록이 생겼다) */ if (typeof twSeasonReset === 'function') twSeasonReset();
   if (typeof faTopUp === 'function') faTopUp();   /* 트레이드로 14명 아래가 된 AI 팀 보강(famkt.js) */
   if (typeof gevRole === 'function') gevRole(); uvNorm(); for (const t in G.teams) if (+t !== G.user) assignRoles(+t);   /* 시즌 시작 역할 재배정: 오프시즌 배정(offseasonRest)은 G.year 증가 전이라 신인 경력(rkExp)이 한 해 밀려 1년차 배율이 새 신인 대신 2년차에 걸렸다(우리 팀은 normalizeUser에서 배정) */
   return judgeRoles();   /* MLE는 리그 연도(오프시즌)에 새로 생긴다(excLed) — 예전에는 개막에 다시 생겨 한 해에 두 번 쓸 수 있었다 */
@@ -1328,13 +1349,14 @@ if (false) module.exports = REALDATA;
    engine.js 다음, game.js 앞에 로드. */
 /* 나이별 잠재 성장 폭(2026-12-13 ×0.8): 노장 쇠퇴를 실제 수준으로 늦추자 상위권이 불어났는데(화면 85+ 6시즌 뒤 70 → 80명), 그 대부분이 시작 때 22세 이하·OVR 80 미만이던 실제 선수가
    5시즌 안에 상위권이 된 경우(리그당 약 10명)였다 — 실제로 비슷한 층에서 그만큼 나오지 않는다(설계 추정). 인원 상한은 없다. */
-const GAP_AGE = { 19: 7, 20: 6, 21: 4.8, 22: 3.6, 23: 2.4, 24: 1.6, 25: .8, 26: .4 };
+const GAP_AGE = { 19: 8.75, 20: 7.5, 21: 6, 22: 4.5, 23: 3, 24: 2, 25: 1, 26: .5 };   /* 2026-12-18: 종전 ×0.8을 되돌림(긴 시즌에 젊은 선수가 표의 절반밖에 안 커 리그가 늙었다. 85+ 증가는 29세+ 하락 보정으로 막는다) */
 function fromReal(d, t) {
   const est = d.est, mp = d.mp || 0;
   const sdObs = d.src === 'stats' ? .8 + 2.2 * Math.exp(-mp / 2000) : 3.0;           // 관측 표본이 적을수록 실제와 추정의 차이가 크다
   const ovr = clamp(est + gauss(0, sdObs), 45, 99);
-  const gap = (GAP_AGE[d.age] || 0) * clamp((88 - ovr) / 13, 0.2, 1), peak = d.age <= 26 ? Math.max(ovr, ovr + gap + gauss(0, gap * .6 + 1)) : ovr;
+  const gap = (GAP_AGE[d.age] || 0) * clamp((85 - ovr) / 12, 0.15, 1),   /* 2026-12-18: 높은 OVR일수록 남은 폭을 더 줄임(종전 (88−OVR)/13 × 0.8) — 중하위 젊은 선수는 더 크고 스타 수는 그대로 */ peak = d.age <= 26 ? Math.max(ovr, ovr + gap + gauss(0, gap * .6 + 1)) : ovr;
   const p = makeFiller(t, ovr);
+  if (d.age >= 34 && ovr >= 80) p.durR = 1;   /* 이미 증명된 장수형(engine.js durable) */
   Object.assign(p, { name: d.n, age: d.age, ovr, peak, tc: peak + (d.age <= 22 ? 2 : 0), sig: d.age <= 22 ? (P.EST_SIG[d.age] || 3.8) : 2, arch: d.a, arch2: d.a2 || null,
     est, estCeil: peak, maxOvr: ovr, ts: d.ts || .54, team: t,
     usgVis: d.usg ? clamp(d.usg + .015, .14, .36) : usgCeil(peak, d.a), latent: d.age <= 24 && rnd() < .15 ? uni(.03, .07) : 0,
@@ -1860,7 +1882,7 @@ function tradeProposal() {
 }
 
 // ── 진행 ──
-function stepOne() { const r = stepCore(); if (r === 'pause') return r; if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof tixDay === 'function') tixDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof pstTick === 'function') pstTick(); if (r && typeof wkTick === 'function') wkTick(); if (r && typeof cmbTick === 'function') cmbTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); if (r && typeof wvTick === 'function') wvTick(); if (r && typeof cbaxTick === 'function') cbaxTick(); return r; }
+function stepOne() { const r = stepCore(); if (r === 'pause') return r; if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof tixDay === 'function') tixDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof pstTick === 'function') pstTick(); if (r && typeof wkTick === 'function') wkTick(); if (r && typeof cmbTick === 'function') cmbTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); if (r && typeof wvTick === 'function') wvTick(); if (r && typeof cbaxTick === 'function') cbaxTick(); if (r && typeof tbTick === 'function') tbTick(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase, cp = typeof coPend === 'function' && coPend(); if (!cp) G.clock = (G.clock || 0) + 1;   /* 직접 지휘로 멈췄던 날을 이어 갈 때는 하루를 다시 세지 않는다 */
   if (ph === 'pre') { G.t++; genEvents(); if (typeof faExtTick === 'function') faExtTick(); if (typeof campTick === 'function') campTick(); else if (G.t === 10 && typeof e10Camp === 'function') e10Camp(); if (G.t >= 22) startReg(); return true; }
@@ -2886,6 +2908,7 @@ function aiTradeEval(t, inP, outP, inK, outK, o = {}) {
   if (o.req) need *= TRQ_NEED;   // 트레이드를 요청한 선수: 판매 팀이 오래 끌지 못한다(협상력 하락)
   if (o.panic) need *= .6;   // 데드라인 직전 셀러 요구치 하락 (룰_트레이드FA: 데드라인 패닉)
   if (o.fair) need = Math.max(0, need * .35);   // 사용자에게 먼저 내는 제안: 시장가 기준 '약간 손해 없는' 수준 (사용자 내부 사정은 모름)
+  if (o.shop) need -= 3;   /* 트레이드 블록에 올린 선수(tblock.js): 공개적으로 내놓은 쪽은 협상력이 떨어져 첫 제안이 시장가보다 조금 낮게 온다 */
   return { gain, need, ok: gain >= need && !(fa && fa.block), block: !!(fa && fa.block), core, bad: inP.filter((p, i) => vP[i] < -3), chem: ch && ch.note, chemAdj: ch ? ch.adj : 0, needAdj: nd, goalAdj: gl };
 }
 
@@ -2898,7 +2921,7 @@ function buildBid(b, s, X, o = {}) {
   /* 트레이드 요청 선수(o.req): 원소속 구단은 받는 인원 때문에 15명을 넘으면 최저 연봉급 선수를 방출하고 받는다(실제 대형 트레이드에서 흔한 정리) */
   const legal = () => { let lg = legal0(); if (lg.ok || !o.req || !/로스터 15명 초과/.test(lg.msg)) return lg; const R = G.teams[s], over = R.length - 1 + outs.filter(p => !isRight(p)).length - 15; if (over < 1 || over > 2) return lg;
     const W = trqWaivers(s, over, [X].concat(outs)); if (!W) return lg; const I = W.map(p => R.indexOf(p)).sort((a, c) => c - a), H = I.map(i => R.splice(i, 1)[0]); lg = legal0(); for (let j = H.length - 1; j >= 0; j--) R.splice(I[j], 0, H[j]); if (lg.ok) lg.cut = W.map(p => p.id); return lg; };
-  const sEval = () => aiTradeEval(s, outs, [X], ks, [], o.toUser ? { mode: 'middle', fair: true } : { panic: o.panic, req: o.req });   // 사용자 팀은 AI가 내부 기조를 모르므로 중립 시장가로 본다
+  const sEval = () => aiTradeEval(s, outs, [X], ks, [], o.toUser ? { mode: 'middle', fair: true, shop: o.shop } : { panic: o.panic, req: o.req, shop: o.shop });   // 사용자 팀은 AI가 내부 기조를 모르므로 중립 시장가로 본다
   // 1) 급여 매칭·로스터를 맞출 선수 (구매 팀이 덜 아끼는 순, 가능하면 연봉이 맞는 한 명)
   const needSal = (X.sal - .1 * price(G.year)) / 1.25, one = pool.find(([p]) => p.sal >= needSal && p.sal <= X.sal * 1.25 + 1); if (one) outs.push(one[0]);
   let lg = legal(), i = 0; while (!lg.ok && outs.length < 3 && i < pool.length) { if (!/급여 매칭|로스터|양쪽 모두/.test(lg.msg)) return null;
@@ -3719,7 +3742,12 @@ let AINEG_ON = true;
 const NEG_MAX = 6, NEG_KEEP = 80;
 /* 단장 성격(숨은 값, trade_talk.js gmOf): 인내심은 라운드 사이 간격과 철수 문턱·참는 라운드 수에, 정직성은 협상이 새어 나갈 가능성(소문)에 쓴다. 난수 미사용 */
 const negPat = t => gmOf(t).patience;
-function negGap(n, k) { const p = negPat(n.s), base = 1 + Math.floor(hrand('negnx', n.id, k) * 2); return Math.max(1, base + (p > .7 ? 1 : 0) - (p < .25 && base > 1 ? 1 : 0)); }
+/* 라운드 사이 간격(2026-12-19 "협상은 현실처럼 길게"): 실제 날짜로 시즌 중 3~8일(인내심 높은 판매 단장 +3일, 낮으면 −2일), 오프시즌 1~2주, 마감 5일 전부터는 다음 날.
+   종전엔 진행 1~2번(시즌 중 약 2~4일)이라 대부분 며칠 만에 끝났다 */
+function negGap(n, k) { const p = negPat(n.s), h = hrand('negnx', n.id, k);
+  if (G.phase === 'reg' && G.S && typeof DEADLINE_DAY !== 'undefined' && DEADLINE_DAY - G.S.day <= 5) return 1;
+  const D = Math.max(1, (G.phase === 'off' ? 7 : 3) + Math.floor(h * (G.phase === 'off' ? 8 : 6)) + (p > .7 ? 3 : 0) - (p < .25 ? 2 : 0));
+  return typeof calSteps === 'function' ? calSteps(D) : Math.max(1, Math.round(D / 2)); }
 const negLeakP = n => .3 + .5 * (1 - Math.min(gmOf(n.s).honest, gmOf(n.b).honest));
 const negList = () => G.aiNeg || (G.aiNeg = []);
 const negBusy = t => negList().some(n => n.st === 'open' && (n.s === t || n.b === t));
@@ -4085,6 +4113,20 @@ function waitDays(...k) {
   const hi = G.phase === 'off' || G.phase === 'po' ? 2 : 3; return 1 + Math.floor(hrand('wait', ...k) * hi);
 }
 const waitLeft = w => Math.max(0, w.due - (G.clock || 0));
+/* 달력 기준 답 대기(2026-12-19 사용자 요청 "계약이든 트레이드든 협상이든 딸깍 말고 며칠·몇 주·몇 달 현실처럼 길게"):
+   진행 한 번이 정규시즌 약 2일·오프시즌 2주·프리시즌 1일이라, 같은 '1~3번'이라도 실제 날짜가 크게 달랐다. 이제 실제 날짜로 정하고 진행 횟수로 바꾼다.
+   트레이드: 시즌 중 3~12일(마감 10일 전부터 2~4일, 3일 전부터 다음 날), 오프시즌 1~3주. 연장: 오프시즌 2~4주, 프리시즌 2~7일.
+   답할 때가 되면 상대가 한두 번 '보류'할 수 있다(구단주 승인·메디컬·다른 구단 제안 비교 / 선수가 개막 전까지 시장을 보고 싶어 함). 설계 추정, 주 난수 미사용. */
+const stepCal = () => G.phase === 'off' ? 14 : G.phase === 'reg' ? 173 / 81 : G.phase === 'po' ? 2 : 1;
+const calSteps = D => Math.max(1, Math.round(D / stepCal()));
+function waitCalD(c) { const ph = G.phase, h = k => hrand('wcal', c.id, c.round, c.rev || 0, c.turns.length, k);
+  if (c.topic === 'trade') { if (ph === 'reg' && G.S && !G.flags.deadlinePassed) { const left = DEADLINE_DAY - G.S.day; if (left <= 3) return 1; if (left <= 10) return 2 + Math.floor(h('d') * 3); }
+    return ph === 'off' ? 7 + Math.floor(h('o') * 15) : ph === 'pre' ? 3 + Math.floor(h('p') * 6) : 3 + Math.floor(h('r') * 10); }
+  return ph === 'off' ? 14 + Math.floor(h('o') * 15) : 2 + Math.floor(h('p') * 6); }
+function waitWhen(D) { const [y, m, d] = dateParts(), [, m2, d2] = dtAdd(y, m, d, D); return `${m2}월 ${d2}일께`; }
+const WAIT_HOLD = { trade: ['구단주 승인을 받는 중이라 며칠 더 걸린다고 합니다.', '메디컬 기록을 다시 보고 있어 답이 늦어진다고 합니다.', '코칭스태프 의견이 갈려 내부 회의를 한 번 더 한다고 합니다.'],
+  rival: ['다른 구단과도 같은 선수를 두고 이야기하고 있어, 그쪽 조건을 본 뒤 답하겠다고 합니다.'],
+  ext: ['선수가 시즌 개막 전까지 시장 상황을 조금 더 보고 싶어 한다고 합니다.', '선수가 가족과 상의할 시간이 더 필요하다고 합니다.'] };
 
 // ── 대화(트레이드·연장): UI의 발언을 받아, 조건 제시는 대기열로 · 그 밖의 발언은 즉시 ──
 function dealAct(cid, act) {
@@ -4099,11 +4141,11 @@ function dealAct(cid, act) {
   const pre = c.topic === 'trade' ? waitPreTrade(c, a) : waitPreExt(c, a); if (pre === true) { if (!a._mut) return talkAct(cid, act); if (a.txt != null) say1(c, 'gm', a.txt); return talkAct(cid, { k: 'offer', said: a.txt != null }); } if (pre) return pre;
   if (a.txt != null) say1(c, 'gm', a.txt); else if (c.topic === 'trade') say1(c, 'gm', a.k === 'final' ? '이게 저희의 최종 제안입니다.' : `${sideStr(c.deal, 'give')}을(를) 보내고 ${sideStr(c.deal, 'get')}을(를) 받는 조건을 제안합니다.`);
   else say1(c, 'gm', `${fmt(a.sal)} × ${a.yrs}년을 제시합니다.`);
-  delete a.txt; delete a._mut; a.said = true; c.lastClock = G.clock || 0; const n = waitDays(c.id, c.round, c.rev || 0, c.turns.length);
-  c.wait = { act: a, deal: c.topic === 'trade' ? DC(c.deal) : null, due: (G.clock || 0) + n, n, d: dateStr() }; if (c.exp != null) c.exp = Math.max(c.exp, c.wait.due + 6);
+  delete a.txt; delete a._mut; a.said = true; c.lastClock = G.clock || 0; const D = waitCalD(c), n = calSteps(D);
+  c.wait = { act: a, deal: c.topic === 'trade' ? DC(c.deal) : null, due: (G.clock || 0) + n, n, D, when: waitWhen(D), d: dateStr() }; if (c.exp != null) c.exp = Math.max(c.exp, c.wait.due + Math.max(6, calSteps(10)));
   say1(c, 'them', hpick(c.topic === 'trade' ? ['내부적으로 검토해 보고 연락드리겠습니다.', '코칭스태프·구단주와 이야기해 보고 답을 드리죠.', '알겠습니다. 며칠만 시간을 주십시오.'] : ['선수와 상의해 보고 연락드리겠습니다.', '선수 쪽 의견을 들어 보고 답하겠습니다.', '가족과도 이야기해 봐야 해서요. 며칠 안에 답하겠습니다.'], c.id, c.turns.length));
-  say1(c, 'sys', `제안이 전달됐습니다. 답은 ${n}일 안에 소식함으로 옵니다. 그동안 질문은 계속할 수 있고, 다른 구단 동향·소문을 살핀 뒤 답을 보고 확정 여부를 정하면 됩니다.`);
-  return { ok: true, wait: true, msg: `제안 전달 — ${n}일 안에 답` };
+  say1(c, 'sys', `제안이 전달됐습니다. 답은 약 ${D}일 뒤(${c.wait.when}) 소식함으로 옵니다. 그동안 질문은 계속할 수 있고, 다른 구단 동향·소문을 살핀 뒤 답을 보고 확정 여부를 정하면 됩니다.`);
+  return { ok: true, wait: true, msg: `제안 전달 — 약 ${D}일 뒤(${c.wait.when}) 답` };
 }
 /* 사전 점검: 규정 위반·같은 제안처럼 '즉답'이 맞는 경우는 기존 턴으로(true) · 조건 수정 발언은 지금 반영하고 제안만 대기 */
 function waitPreTrade(c, a) {
@@ -4124,13 +4166,22 @@ function waitWithdraw(c) { if (!c.wait) return { ok: false, msg: '기다리는 �
   return { ok: true, msg: '제안 철회' }; }
 // 기다리는 동안 가능한 행동: 질문은 그대로, 조건 제시·수정은 막고 '철회'
 function waitActs(c, A) { if (!c.wait) return A; const no = WAIT_K[c.topic] || [];
-  return [{ k: 'wdraw', l: `보낸 제안 철회 (답 대기 · ${waitLeft(c.wait)}일 남음)` }].concat(A.filter(x => !no.includes(x.k) && !['edit', 'take', 'confirm', 'cancel'].includes(x.k) && !x.input)); }
-const waitBanner = c => c.wait ? `<div class="card talkst mb-8 small">📨 ${c.wait.d} 제안 전달 — <b>${waitLeft(c.wait)}일 안에 답</b>이 옵니다(소식함). 기다리는 동안 질문·소문 확인은 가능하고, 조건을 바꾸려면 먼저 철회하세요.</div>` : '';
+  return [{ k: 'wdraw', l: `보낸 제안 철회 (답 대기${c.wait.when ? ` · ${c.wait.when} 답 예정` : ` · ${waitLeft(c.wait)}일 남음`})` }].concat(A.filter(x => !no.includes(x.k) && !['edit', 'take', 'confirm', 'cancel'].includes(x.k) && !x.input)); }
+const waitBanner = c => c.wait ? `<div class="card talkst mb-8 small">📨 ${c.wait.d} 제안 전달 — <b>${c.wait.when ? `${c.wait.when} 답` : `${waitLeft(c.wait)}일 안에 답`}</b>이 옵니다(소식함). 기다리는 동안 질문·소문 확인은 가능하고, 조건을 바꾸려면 먼저 철회하세요.</div>` : '';
 
 // ── 매일: 답이 올 때가 된 제안 처리 ──
 function waitTick() {
   if (!G) return; const ck = G.clock || 0;
-  for (const c of G.convs || []) { if (!c.wait) continue; if (c.st === 'closed') { c.wait = null; continue; } if (ck < c.wait.due) continue;
+  for (const c of G.convs || []) { if (!c.wait && c.st !== 'closed' && WAIT_K[c.topic] && c.last && c.exp != null && c.remind !== c.exp && c.exp - ck <= calSteps(4) && c.exp > ck) { c.remind = c.exp;   /* 상대 조건에 답이 없으면 기한 전에 한 번 재촉 */
+      const p0 = c.pid ? findPlayer(c.pid) : null, who0 = G.people[c.who]; addMsg({ from: c.topic === 'trade' ? `${teamName(c.team)} 단장` : `${who0 ? who0.name : '대리인'} (에이전트)`, type: 'deal_reply', title: `[재촉] ${c.topic === 'trade' ? `${ABBR[c.team]} 트레이드` : `${p0 ? p0.name : ''} 연장`}: 답을 기다립니다`, body: c.topic === 'trade' ? '지난번 드린 조건에 아직 답이 없으시네요. 곧 답이 없으면 다른 방향을 알아보겠습니다.' : '선수가 답을 기다리고 있습니다. 이대로 시간이 지나면 시장에 나가 보겠다는 생각이 강해질 겁니다.', opts: [{ k: 'talk', l: '협상 이어가기' }, { k: 'later', l: '나중에 보기' }], def: 'later', data: { cid: c.id, pid: c.topic === 'ext' && p0 ? p0.id : null } }); }
+    if (!c.wait) continue; if (c.st === 'closed') { c.wait = null; continue; } if (ck < c.wait.due) continue;
+    if ((c.wait.hold || 0) < 2) { const rv = c.topic === 'trade' && c.hid && c.hid.rival, pr = c.topic === 'trade' ? .2 + (rv ? .15 : 0) - .08 * (c.wait.hold || 0) : G.phase === 'off' ? .35 : .12;   /* 보류: 답 대신 며칠 더 */
+      if (hrand('whold', c.id, c.wait.due, c.wait.hold || 0) < pr) { const w0 = c.wait, L = rv && !(w0.hold) ? WAIT_HOLD.rival : WAIT_HOLD[c.topic === 'trade' ? 'trade' : 'ext'], txt = L[Math.floor(hrand('wholdt', c.id, w0.due) * L.length)];
+        const D2 = c.topic === 'trade' ? (G.phase === 'reg' && G.S && DEADLINE_DAY - G.S.day <= 5 ? 1 : 2 + Math.floor(hrand('wholdd', c.id, w0.due) * 5)) : G.phase === 'off' ? 14 : 2 + Math.floor(hrand('wholdd', c.id, w0.due) * 4);
+        w0.hold = (w0.hold || 0) + 1; w0.due = ck + calSteps(D2); w0.when = waitWhen(D2); if (c.exp != null) c.exp = Math.max(c.exp, w0.due + Math.max(6, calSteps(10)));
+        const p1 = c.pid ? findPlayer(c.pid) : null, who1 = G.people[c.who]; say1(c, 'them', c.topic === 'trade' ? '조금만 더 시간을 주십시오. 검토할 게 남았습니다.' : '선수가 조금 더 생각해 보겠답니다.');
+        addMsg({ from: c.topic === 'trade' ? `${teamName(c.team)} 단장` : `${who1 ? who1.name : '대리인'} (에이전트)`, type: 'deal_reply', title: `[보류] ${c.topic === 'trade' ? `${ABBR[c.team]} 트레이드 제안` : `${p1 ? p1.name : ''} 연장 조건`}: 답이 늦어짐`, body: `${txt} 답은 ${w0.when}에 다시 오기로 했습니다. 기다리는 동안 제안을 철회할 수도 있습니다.`, data: { cid: c.id, pid: c.topic === 'ext' && p1 ? p1.id : null } });
+        continue; } }
     const w = c.wait; c.wait = null; if (w.deal) c.deal = DC(w.deal); const n0 = c.turns.length; talkAct(c.id, w.act);
     const said = c.turns.slice(n0).filter(t => t.who !== 'gm').map(t => t.txt).join('\n'), who = G.people[c.who], p = c.pid ? findPlayer(c.pid) : null;
     const head = c.st === 'tentative' ? '합의 가능 — 확정 대기' : c.st === 'closed' ? '협상 종료' : c.last || /이면|면 가능|면 받아|돼야|이라면/.test(said) ? '역제안' : '거절';
@@ -4153,12 +4204,12 @@ function faOffer(pid, kind = 'fa', T = null) {   /* T: 사용자가 정한 조�
   if (p.rsNo != null && (G.clock || 0) < p.rsNo) return { ok: false, msg: `${p.name} 측이 며칠 더 생각하겠다고 했습니다. 조금 뒤에 다시 제안하세요.` };
   if (T) { const lg = negLegal(p, kind, T); if (!lg.ok) return lg; }
   const dry = kind === 'fa' ? signFA(pid, true, T) : resign(pid, true, T); if (!dry.ok) return dry;
-  const n = waitDays(kind, pid, G.clock || 0), ag = agentOf(p), rv = kind === 'fa' && p.est >= 72 ? faRival(p) : null;
+  const D = G.phase === 'off' ? 3 + Math.floor(hrand('facal', kind, pid, G.clock || 0) * 5) + (p.est >= 80 ? 4 : 0) : 1 + Math.floor(hrand('facal', kind, pid, G.clock || 0) * 4), n = G.phase === 'off' ? waitDays(kind, pid, G.clock || 0) : calSteps(D), ag = agentOf(p),   /* 큰 FA는 며칠~2주 고민(오프시즌 진행 한 번 = 2주라 횟수는 종전대로) */ rv = kind === 'fa' && p.est >= 72 ? faRival(p) : null;
   G.dwId = (G.dwId || 0) + 1; const o = { id: G.dwId, kind, pid, name: p.name, sal: T ? T.sal : p.sal, yrs: T ? T.yrs : p.years, T: T ? Object.assign({}, T) : null, how: dry.how || null, due: (G.clock || 0) + n, n, d: dateStr(), st: 'open', hid: { rv } };
   G.dealWait.push(o); if (G.dealWait.length > 80) G.dealWait.splice(0, G.dealWait.findIndex(x => x.st !== 'open' && x.st !== 'agreed') + 1 || 0);
   if (kind === 'fa' && typeof rmFaOffer === 'function') rmFaOffer(o, p, ag);
-  say(`[${kind === 'fa' ? 'FA' : '재계약'}] ${p.name}에게 ${negDesc(o)} 제안 — ${n}일 안에 답`, 'trade');
-  return { ok: true, msg: `${p.name} 측에 ${negDesc(o)}을 제안했습니다. ${ag.name}: "선수와 상의해서 ${n}일 안에 답하겠습니다."` };
+  o.when = waitWhen(G.phase === 'off' ? n * 14 : D); say(`[${kind === 'fa' ? 'FA' : '재계약'}] ${p.name}에게 ${negDesc(o)} 제안 — ${o.when} 답`, 'trade');
+  return { ok: true, msg: `${p.name} 측에 ${negDesc(o)}을 제안했습니다. ${ag.name}: "선수와 상의해서 ${o.when}까지 답하겠습니다."` };
 }
 function waitResolve(o) {
   const fa = o.kind === 'fa', p = (fa ? G.fa : G.pending).find(q => q.id === o.pid), ag = p ? agentOf(p) : null, from = `${ag ? ag.name : '대리인'} (에이전트)`;
@@ -4208,8 +4259,21 @@ const negBird = (p, kind) => kind === 'resign' && typeof birdType === 'function'
 const negNtcOk = (p, kind) => negBird(p, kind) && yosOf(p) >= 8 && birdN(p).n >= 4;
 function negRange(p, kind) { const ty = kind === 'resign' && typeof birdType === 'function' ? birdType(p) : 'non'; return { ymin: ty === 'early' ? 2 : 1, ymax: ty === 'full' ? 5 : 4, max: maxFor(p), min: minHit(p, G.year, 2) }; }
 function negAsk(p, kind) {   /* 선수 요구 = 시장가(p.sal·p.years, marketOffer) · 재계약은 기분이 낮으면 더 요구(resign과 같은 비율) · 맥스 한도 */
-  const bump = kind === 'resign' ? 1 + Math.max(0, 60 - (p.mood || 60)) * .004 : 1; const R = negRange(p, kind); return { sal: Math.min(p.sal * bump, maxFor(p)), yrs: Math.min(R.ymax, Math.max(R.ymin, p.years || 1)) };   /* 요구 기간도 규정 안(FA 최대 4년 — 시장 제안이 5년이어도) */
+  const bump = kind === 'resign' ? 1 + Math.max(0, 60 - (p.mood || 60)) * .004 : 1; const R = negRange(p, kind); let yrs = Math.min(R.ymax, Math.max(R.ymin, p.years || 1)), opt = '';   /* 요구 기간도 규정 안(FA 최대 4년 — 시장 제안이 5년이어도) */
+  /* 성향별 요구 구조(2026-12-19 사용자 요청 "각 선수들 성향대로 계약 원하게"): 가장 중시하는 것(famkt.js faPref — 숨은 성격에서)에 따라
+     안정 중시·돈 중시 베테랑 = 길게(보장 최대), 돈 중시 젊은 선수 = 짧게 + 선수 옵션(자신에게 건다, 실제 '브리지 계약'), 역할·돈 중시 주전급 = 선수 옵션.
+     금액 쪽은 negNeed가 성향과 우리 팀(우승 가능성·역할·정든 팀·시장)의 궁합으로 ±8~12% 조정한다. 숫자는 보여주지 않고 요구 조건과 대리인 말로만 드러난다 */
+  const top = negTop(p);
+  if (top === 'secure' || (top === 'money' && p.age >= 30)) yrs = Math.min(R.ymax, Math.max(yrs, p.age >= 34 ? 2 : p.age >= 31 ? 3 : R.ymax));
+  else if (top === 'money' && p.age <= 27 && p.est >= 74 && R.ymin <= 2 && R.ymax >= 2) { yrs = 2; opt = 'PO'; }
+  else if ((top === 'role' || top === 'money') && p.est >= 78 && yrs >= 2) opt = 'PO';
+  return { sal: Math.min(p.sal * bump, maxFor(p)), yrs, opt, top };
 }
+const NEG_AVG = { money: .31, win: .2, role: .19, loyal: .1, market: .07, secure: .14 };   /* 리그 평균 가중치(views.js FA_AVG와 같은 값) — '가장 중시하는 것'은 평균보다 가장 두드러진 항목 */
+function negTop(p) { if (typeof faPref !== 'function') return null; const W = faPref(p); return FA_PK.slice().sort((a, b) => W[b] / NEG_AVG[b] - W[a] / NEG_AVG[a])[0]; }
+const NEG_TOP_SAY = { money: '선수는 무엇보다 금액을 봅니다. 시장 가치를 제대로 인정받고 싶어 합니다.', win: '선수는 우승할 수 있는 팀인지를 가장 먼저 봅니다.', role: '선수는 주전으로 뛰는 역할을 가장 중요하게 생각합니다.',
+  loyal: '선수는 정든 팀과 사람들을 많이 생각합니다.', market: '선수는 큰 시장, 주목받는 무대를 원합니다.', secure: '선수는 오래 보장된 계약으로 마음 편히 뛰고 싶어 합니다.' };
+function negTopSay(p) { const top = negTop(p), ag = agentOf(p); if (!top) return ''; const told = (ag.honest || .5) > .5 || hrand('negtop', p.id) < .5; return `${ag.name}: "${told ? NEG_TOP_SAY[top] : '선수는 당연히 좋은 조건을 원하죠.'}"`; }
 const negTerms = (sal, yrs, opt, ntc, kk) => ({ sal: Math.round(+sal * 1000) / 1000, yrs: Math.round(+yrs), opt: opt === 'PO' || opt === 'TO' ? opt : '', ntc: !!ntc && ntc !== '0' && ntc !== 'no', kk: Math.max(0, Math.min(15, +kk || 0)) });   /* kk: 트레이드 키커 %(cdetail.js) */
 function negLegal(p, kind, T) {
   const R = negRange(p, kind), e = 1e-6;
@@ -4223,13 +4287,13 @@ function negLegal(p, kind, T) {
 /* 선수가 받아들이는 첫해 연봉(숨김 값 — 화면에는 요구 조건만): 요구 기간보다 짧으면 더, 길면 덜(30세 이상은 보장 기간을 더 중시),
    선수 옵션은 선수에게 유리(−5%), 팀 옵션은 불리(+8%), 트레이드 거부권 −3%. 같은 조건이면 요구액 그대로 받아들인다 */
 function negNeed(p, kind, T) {
-  const a = negAsk(p, kind), old = p.age >= 30, d = T.yrs - a.yrs;
-  let f = d < 0 ? 1 + (old ? .07 : .03) * -d : 1 - Math.min(.08, (old ? .03 : .01) * d);
-  if (T.opt === 'PO') f *= .95; else if (T.opt === 'TO') f *= 1.08; if (T.ntc) f *= .97; if (T.kk > 0) f *= 1 - T.kk * .0008;   /* 키커 15% ≈ 연봉 1.2% 양보(설계 추정) */
+  const a = negAsk(p, kind), old = p.age >= 30, d = T.yrs - a.yrs, sec = a.top === 'secure';
+  let f = d < 0 ? 1 + (old ? .07 : .03) * (sec ? 1.6 : 1) * -d : 1 - Math.min(.08, (old ? .03 : .01) * (sec ? 1.5 : 1) * d);   /* 안정 중시: 짧은 기간을 더 싫어하고 긴 기간엔 더 양보 */
+  if (T.opt === 'PO') f *= a.opt === 'PO' ? .92 : .95; else if (T.opt === 'TO') f *= 1.08; else if (a.opt === 'PO') f *= 1.03;   /* 선수 옵션을 원한 선수는 빠지면 더 요구 */ if (T.ntc) f *= .97; if (T.kk > 0) f *= 1 - T.kk * .0008;   /* 키커 15% ≈ 연봉 1.2% 양보(설계 추정) */
   f *= 1 - hrand('negx', p.id, G.year) * .03;   // 대리인이 조금 양보할 여지(0~3%)
   f *= 1 + NEG_CT_UP * negCt(p, kind);   /* 역제안을 받을수록 요구가 오른다(아래 negCt) */
   if (typeof faPref === 'function' && G.user != null && G.teams[G.user]) {   /* 계약 성향(famkt.js): 우리 팀의 전력·역할·정·시장이 성향에 맞으면 덜, 안 맞으면 더 요구(±8%) */
-    const W = faPref(p), x = faUtil(p, { t: G.user, sal: a.sal, yrs: T.yrs }, W).x, o = (W.win * x.win + W.role * x.role + W.loyal * (kind === 'resign' ? 1 : x.loyal) + W.market * x.market) / Math.max(.25, 1 - W.money); f *= 1 - .08 * clamp(o, -1, 1); }
+    const W = faPref(p), x = faUtil(p, { t: G.user, sal: a.sal, yrs: T.yrs }, W).x, o = (W.win * x.win + W.role * x.role + W.loyal * (kind === 'resign' ? 1 : x.loyal) + W.market * x.market) / Math.max(.25, 1 - W.money); f *= 1 - (a.top === 'win' || a.top === 'role' ? .12 : .08) * clamp(o, -1, 1); }   /* 우승·역할 중시는 궁합에 더 크게(우승권엔 할인, 리빌딩 팀엔 웃돈) */
   return clamp(a.sal * f, minHit(p, G.year, T.yrs), maxFor(p));
 }
 /* 역제안 횟수(2026-12-15 계약 점검): 예전에는 역제안을 몇 번 받아도 손해가 없어, 조금씩 올려 부르면 숨은 최저선에 딱 맞출 수 있었다.
@@ -4241,8 +4305,8 @@ function negCtAdd(p, kind) { if (!p.negC || p.negC.y !== G.year || p.negC.k !== 
 function negEval(p, kind, T) {   /* accept: 서명 / counter: 같은 기간·옵션에 받아들일 연봉으로 역제안 / decline: 요구의 85% 미만 */
   const need = negNeed(p, kind, T); if (T.sal >= need - 1e-6) return { res: 'accept', need };
   if (T.sal >= need * .85 && negCt(p, kind) < NEG_CT_MAX) {   /* 역제안(§67-D STEP 3): 요구보다 짧으면 1년 더(36세 이하), 78+ 선수는 선수 옵션·82+는 거부권(자격 있을 때)을 붙이고, 연봉은 받아들일 선 × 1.05~1.15 */
-    const a = negAsk(p, kind), R = negRange(p, kind), ct = Object.assign({}, T); if (T.yrs < a.yrs && p.age <= 36) ct.yrs = Math.min(R.ymax, T.yrs + 1);
-    if (!ct.opt && ct.yrs >= 2 && p.est >= 78 && hrand('negpo', p.id, G.year) < .5) ct.opt = 'PO'; if (!ct.ntc && p.est >= 82 && negNtcOk(p, kind)) ct.ntc = true;
+    const a = negAsk(p, kind), R = negRange(p, kind), ct = Object.assign({}, T); if (T.yrs < a.yrs && p.age <= 36) ct.yrs = a.top === 'secure' ? a.yrs : Math.min(R.ymax, T.yrs + 1);
+    if (!ct.opt && ct.yrs >= 2 && (a.opt === 'PO' || (p.est >= 78 && hrand('negpo', p.id, G.year) < .5))) ct.opt = 'PO'; if (!ct.ntc && p.est >= 82 && negNtcOk(p, kind)) ct.ntc = true;
     ct.sal = Math.min(maxFor(p), Math.ceil(negNeed(p, kind, ct) * (1.05 + .10 * hrand('negct', p.id, G.year, T.yrs)) * 10) / 10); return { res: 'counter', need, ct }; }
   return { res: 'decline', need };
 }
@@ -7681,7 +7745,7 @@ if (false) module.exports = { honText };
    ─ 매 드래프트 종료 때 dhRefresh()가 이전 클래스의 "마지막으로 마친 시즌" 관측값(출전·득점·올스타/올-NBA 등 공개 이력)을 행에 저장해
      은퇴·방출 뒤에도 남긴다. 숨은 OVR·잠재·AI 값은 저장·표시하지 않는다.
    ─ 재평가(N년 뒤): 마친 시즌 수(c.k)와 관측 출전·이력으로 스타급/주전급/로테이션/벤치/후보/이탈로 나누고
-     순번 기대와 비교해 '기대 이상·스틸·기대 미달·버스트'를 표시한다. 구간(분·이력)과 기대 등급은 설계 추정이다.
+     순번 기대와 비교해 '기대 이상·스틸·대형 스틸·기대 미달·버스트'를 표시한다(순번별 기준은 dhVerdict 주석). 구간(분·이력)은 설계 추정이다.
    ─ 화면: 리그 → 드래프트 탭(dhPage). 소식함 드래프트 메시지에서 바로 이동.
    ─ 스카우트 적중 기록: 드래프트 종료 직전(보고서 삭제 전) dhSnap()이 우리 보드 순위(bd = 우리 추정 현재·상한 평균 순위)와
      스카우트별 마지막 보고서(sr = [스카우트 id, 현재 추정, 상한 추정])를 지명자 행에 저장한다(스카우트 이름·전문분야는 G.dhsc).
@@ -7740,10 +7804,17 @@ function dhTier(c, r) {
   if (s.as || s.a || s.mvp) return 'star'; if (s.mpg >= 26) return 'st'; if (s.mpg >= 14) return 'rot'; if (s.mpg > 0) return 'bench'; return 'rsv';
 }
 const dhExpect = n => n <= 5 ? 4 : n <= 14 ? 3 : n <= 30 ? 2 : 1;
+/* 순번별 기대치 판정(2026-12-19 사용자 정의): "최상위 픽은 기대치가 최소 올스타·올-NBA급이니 그 정도 안 되면 버스트",
+   "로터리·중후반 픽은 주전급으로만 안착해도 성공", "2라운더·언드래프티는 살아만 있어도 스틸, 올스타 이상이면 대형 스틸".
+   1~3순위: 3년 뒤 로테이션 이하 또는 4년 뒤 올스타급 미만 = 버스트. 4~14순위: 4년 뒤 주전급 미만 = 버스트(2~3년 뒤 벤치 이하는 기대 미달), 스타급 = 기대 이상.
+   15~30순위: 3년 뒤 벤치 이하·이탈 = 버스트, 주전급↑ = 스틸. 2라운드: 3년 뒤 NBA 로스터에 남아 있으면 스틸, 스타급(올스타·올-NBA 이력) = 대형 스틸.
+   비교(게임 3시드×15시즌 실측 vs 실제): 1~3순위 올스타 미만 57%(실제 절반 안팎), 2라운드 6~8년 뒤 잔류 32%(실제 약 20%, 2009~14 지명자). */
 function dhVerdict(c, r, tier) {
-  if (!tier) return ''; const rk = DH_TIER[tier][0], d = rk - dhExpect(r.n);
-  if (r.n > 14 && rk >= 4) return 'steal'; if (r.n <= 14 && c.k >= 3 && rk <= 2) return 'bust';
-  return d >= 2 ? 'up' : d <= -2 && c.k >= 2 ? 'down' : '';
+  if (!tier) return ''; const rk = DH_TIER[tier][0], k = c.k || 0, n = r.n, nba = r.s && (r.s.k === 'nba' || r.s.k === 'tw');
+  if (n > 30) return rk >= 5 ? 'bigsteal' : k >= 3 && nba ? 'steal' : rk >= 4 ? 'up' : '';
+  if (n > 14) return rk >= 4 ? 'steal' : k >= 3 && rk <= 2 ? 'bust' : k >= 2 && rk === 0 ? 'down' : '';
+  if (n > 3) return rk >= 5 ? 'up' : k >= 4 && rk < 4 ? 'bust' : k >= 3 && rk <= 2 ? 'bust' : k >= 2 && rk <= 2 ? 'down' : '';
+  return rk >= 5 ? '' : (k >= 3 && rk <= 3) || (k >= 4 && rk < 5) ? 'bust' : k >= 2 && rk <= 3 ? 'down' : '';
 }
 /* 적중 기록: 결과 = 주전급 이상(관측 등급 4↑). 스카우트 집계는 2시즌 이상 지난 클래스만 */
 const dhGood = (c, r) => { const t = dhTier(c, r); return t ? DH_TIER[t][0] >= 4 : null; };
@@ -7762,14 +7833,14 @@ function dhScoutStats() {   /* 스카우트별 누적: 자기 평가(현재·상
 /* 1·3·5·10년 뒤 소식함 재평가(스카우트팀): 공개 기록 기준 스틸·버스트·우리 지명자 결과 */
 const DH_REVIEW_YEARS = [1, 3, 5, 10];
 function dhReview(c) {
-  if (G.user == null) return; const sm = dhClassSum(c), v = { steal: [], bust: [], up: [], down: [] };
+  if (G.user == null) return; const sm = dhClassSum(c), v = { bigsteal: [], steal: [], bust: [], up: [], down: [] };
   for (const r of c.rows) { const k = dhVerdict(c, r, dhTier(c, r)); if (k) v[k].push(r); }
   const bs = dhBoardStats(c), nm = r => `${r.name}(${r.n}순위, ${r.t === me() ? '우리 지명' : ABBR[r.t]})`, top = (L, asc) => L.slice().sort((a, b) => asc ? a.n - b.n : b.n - a.n).slice(0, 3).map(nm).join(', ');
   const mine = c.rows.filter(r => r.t === me() && !r.pass).map(r => { const t = dhTier(c, r); return `${r.name}(${r.n}순위) — ${t ? DH_TIER[t][1] : '기록 전'}${dhVerdict(c, r, t) ? ' · ' + DH_V_KO[dhVerdict(c, r, t)] : ''}`; });
   const tsum = Object.keys(DH_TIER).sort((a, b) => DH_TIER[b][0] - DH_TIER[a][0]).filter(k => sm.T[k]).map(k => `${DH_TIER[k][1]} ${sm.T[k]}명`).join(' · ');
-  addMsg({ from: '스카우트팀', title: `${c.lb} 드래프트 ${c.k}년 뒤 재평가`, body: `${c.lb} 드래프트 지명자 ${sm.n}명을 ${c.k}시즌 공개 기록(출전 시간·올스타·올-NBA 이력)으로 다시 봤습니다.\n${tsum}.\n${v.steal.length ? '스틸: ' + top(v.steal) + '\n' : ''}${v.bust.length ? '버스트: ' + top(v.bust, true) + '\n' : ''}${v.up.length && !v.steal.length ? '기대 이상: ' + top(v.up) + '\n' : ''}${v.down.length && !v.bust.length ? '기대 미달: ' + top(v.down, true) + '\n' : ''}${bs ? '우리 보드: 상위 10명 중 주전급↑ ' + bs.top.g + '명' + (bs.hi.n ? ', 시장보다 높게 본 ' + bs.hi.n + '명 중 ' + bs.hi.g + '명' : '') + '\n' : ''}${mine.length ? '우리 지명자: ' + mine.join(' / ') : '우리 구단은 이 클래스에서 지명한 선수가 없습니다.'}\n등급 구간은 설계 추정이며 이후 성장·부상으로 달라질 수 있습니다.` });
+  addMsg({ from: '스카우트팀', title: `${c.lb} 드래프트 ${c.k}년 뒤 재평가`, body: `${c.lb} 드래프트 지명자 ${sm.n}명을 ${c.k}시즌 공개 기록(출전 시간·올스타·올-NBA 이력)으로 다시 봤습니다.\n${tsum}.\n${v.bigsteal.length ? '대형 스틸: ' + top(v.bigsteal) + '\n' : ''}${v.steal.length ? '스틸: ' + top(v.steal) + '\n' : ''}${v.bust.length ? '버스트: ' + top(v.bust, true) + '\n' : ''}${v.up.length && !v.steal.length && !v.bigsteal.length ? '기대 이상: ' + top(v.up) + '\n' : ''}${v.down.length && !v.bust.length ? '기대 미달: ' + top(v.down, true) + '\n' : ''}${bs ? '우리 보드: 상위 10명 중 주전급↑ ' + bs.top.g + '명' + (bs.hi.n ? ', 시장보다 높게 본 ' + bs.hi.n + '명 중 ' + bs.hi.g + '명' : '') + '\n' : ''}${mine.length ? '우리 지명자: ' + mine.join(' / ') : '우리 구단은 이 클래스에서 지명한 선수가 없습니다.'}\n등급 구간은 설계 추정이며 이후 성장·부상으로 달라질 수 있습니다.` });
 }
-const DH_V_KO = { steal: '스틸', bust: '버스트', up: '기대 이상', down: '기대 미달' };
+const DH_V_KO = { bigsteal: '대형 스틸', steal: '스틸', bust: '버스트', up: '기대 이상', down: '기대 미달' };
 function dhClassSum(c) {
   const T = {}; let n = 0; for (const r of c.rows) { const k = dhTier(c, r); if (!k) continue; T[k] = (T[k] || 0) + 1; n++; }
   const F = {}; for (const r of c.rows) if (r.n > 30) F[r.f] = (F[r.f] || 0) + 1;
@@ -9829,6 +9900,110 @@ function rminTick() {
 }
 
 function cbaxTick() { dpeTick(); rminTick(); }
+
+'use strict';
+/* 트레이드 블록 (2026-12-19, 사용자 요청: "나 포함 각 팀 트레이드 블록 등록하면 기사로 트레이드 알아본다 이런 식으로 찌라시 나오게 하고,
+   각 팀 자기 팀 밸류랑 자산 비교해 보고 필요하면 협상식으로 제의하게").
+   ─ 우리 팀: 선수를 블록에 올리면 1~3일 뒤 기자 보도("○○, X 트레이드 알아보는 중"). 관심 구단은 실제 패키지(market.js buildBid — AI 시장과 같은 평가)로
+     소식함 [트레이드 제안]을 보낸다. 제안은 대화로 협상하거나 그대로 받거나 거절한다(종전 trade_prop 흐름 그대로).
+     실제: 공개적으로 시장에 내놓은 쓸 만한 선수에겐 며칠 안에 여러 구단이 연락하고, 1~3주 안에 구체적 제안이 온다(설계 추정 빈도).
+   ─ AI 구단: 일주일에 한 번 자기 블록을 정한다 — 판매 후보(sellCands: 팀 방향·나이), 트레이드 요청 선수, 덜어 내고 싶은 큰 계약 1명. 최대 3명.
+     새로 올린 선수는 절반 남짓만 보도·소문으로 알려진다(기자 정확도에 따라 '기자 취재'/'업계 소문'). 화면은 알려진 것만 보여준다.
+   ─ AI 판매 제안: 블록에 올린 선수를 우리가 살 만하면(우리 자산으로 실제 패키지가 맞으면) 그 구단이 먼저 제안한다.
+   ─ 블록 상태는 판단을 바꾸지 않는다: AI 거래는 원래 평가(aiTradeEval)로만 체결된다. 주 난수열(RNG.s) 미사용(hrand). market.js·rumor.js 다음에 로드. */
+
+const TB_MAX_USER = 5, TB_MAX_AI = 3, TB_CAP = 4;
+function tbList() { if (!G.tblk) G.tblk = []; return G.tblk; }
+const tbNow = () => (typeof dOrd === 'function' ? dOrd() : 0);
+const tbOpen = () => ['off', 'pre', 'reg'].includes(G.phase) && !(G.phase === 'reg' && G.flags && G.flags.deadlinePassed);
+function tbOf(t) { return tbList().filter(x => x.t === t); }
+function tbHas(pid) { return tbList().some(x => x.pid === +pid); }
+function tbClean() { if (!G.tblk) return; G.tblk = G.tblk.filter(x => { const p = findPlayer(x.pid); return p && p.team === x.t && !(typeof isRight === 'function' && isRight(p)); }); }
+const tbDesc = p => `${p.name} (${p.age}세, 추정 OVR ${ovrShow(p)}, ${fmt(p.sal)}×${p.years}년)`;
+const tbRep = (...k) => { const rep = rmPickRep(...k); return { rep, src: ['S', 'A', 'B'].includes(rep.tier) ? 'press' : 'street' }; };
+
+/* 우리 블록 등록·해제 */
+function tbToggle(pid) {
+  const p = findPlayer(+pid), u = me(); if (!p || p.team !== u) return { ok: false, msg: '우리 팀 선수만 블록에 올릴 수 있습니다.' };
+  const L = tbList(), i = L.findIndex(x => x.pid === p.id);
+  if (i >= 0) { L.splice(i, 1); say(`트레이드 블록 해제: ${p.name}`, 'info'); return { ok: true, msg: `${p.name}을(를) 트레이드 블록에서 내렸습니다. 이미 받은 제안은 그대로 유효합니다.` }; }
+  if (tbOf(u).length >= TB_MAX_USER) return { ok: false, msg: `블록에는 한 번에 ${TB_MAX_USER}명까지 올릴 수 있습니다.` };
+  if (p.tw || p.td) return { ok: false, msg: `${p.name}은(는) ${p.tw ? '투웨이' : '10일'} 계약이라 블록에 올릴 수 없습니다.` };
+  if (typeof tradeBlockWhy === 'function' && tradeBlockWhy(p)) return { ok: false, msg: tradeBlockWhy(p) };
+  const now = tbNow(); L.push({ t: u, pid: p.id, d: now, y: G.year, src: 'user', news: 0, nq: 0, last: now, cold: 0 });
+  if (typeof remember === 'function') remember('PL' + p.id, 'on_block', '구단이 트레이드 블록에 올림');
+  p.mood = clamp((p.mood == null ? 60 : p.mood) - (typeof chTraits === 'function' && chTraits(p).loyalty > .6 ? 6 : 3), 0, 100);   /* 블록에 올랐다는 걸 선수도 안다 */
+  say(`트레이드 블록 등록: ${p.name}`, 'info');
+  return { ok: true, msg: `${p.name}을(를) 트레이드 블록에 올렸습니다. 며칠 안에 보도가 나오고, 관심 있는 구단이 제안을 보냅니다.` };
+}
+
+/* 우리 블록 선수에게 온 실제 제안(소식함) */
+function tbPropose(bid, X, lead) {
+  const t = bid.b, gets = bid.outs, ks = bid.ks;
+  addMsg({ from: `${teamName(t)} 단장`, type: 'trade_prop', title: `트레이드 제안: ${X.name} 영입 문의`, body: `${lead}\n우리가 보낼 선수: ${tbDesc(X)}\n우리가 받을 것: ${gets.map(tbDesc).concat(ks.map(k => pickName(k))).join(', ') || '없음'}\n\n제안은 ${G.phase === 'reg' ? '5경기' : '당분간'} 유효합니다. 대화로 조건을 다시 맞출 수도 있습니다.`,
+    opts: [{ k: 'talk', l: '협상하기 (대화)' }, { k: 'yes', l: '그대로 수락' }, { k: 'no', l: '거절' }], def: 'no', due: G.phase === 'reg' ? G.S.day + 5 : null, data: { give: [X.id], t, get: gets.map(p => p.id), gp: [], tp: ks.map(k => k.id), tb: 1 } });
+}
+const tbPending = pid => G.inbox.some(m => m.type === 'trade_prop' && m.st !== 'done' && m.data && ((m.data.give || []).includes(pid) || (m.data.get || []).includes(pid)));
+
+function tbUserTick(now) {
+  const u = me();
+  for (const x of tbOf(u)) { const p = findPlayer(x.pid); if (!p) continue;
+    if (!x.news && now - x.d >= 1 + Math.floor(hrand('tbn', p.id, x.d) * 3)) { x.news = 1; const { rep, src } = tbRep('tbu', p.id, x.d);
+      const txt = `${rep.name}: ${teamName(u)}, ${p.name} 트레이드 가능성을 알아보는 중 — 여러 구단에 문의를 받고 있다는 소식.`;
+      if (typeof rmAdd === 'function') rmAdd({ kind: 'block', src, rep: rep.id, pid: p.id, s: u, b: null, str: '약', until: rmDay() + 21, txt, hid: { right: true, srcN: 2 } }); say(txt, 'news'); }
+    if (!tbOpen() || !x.news || x.nq >= TB_CAP || now - x.last < 3 || tbPending(p.id)) continue;
+    const pr = (p.est >= 80 ? .22 : p.est >= 74 ? .13 : .07) / (1 + .6 * x.nq);
+    if (hrand('tbq', p.id, now) >= pr) continue;
+    const buyers = [...Array(30).keys()].filter(b => b !== u && !(p.age >= 28 && (typeof plRebuilding === 'function' ? plRebuilding(b) : teamMode(b) === 'rebuild')));
+    const best = buyers.map(b => buildBid(b, u, p, { toUser: true, shop: true })).filter(Boolean).sort((a, b) => b.bGain - a.bGain)[0];
+    x.last = now;
+    if (!best) { if (!x.cold && now - x.d >= 14) { x.cold = 1; const { rep, src } = tbRep('tbc', p.id, now); const txt = `${rep.name}: ${p.name}을(를) 두고 문의는 있었지만 구체적인 제안까지 간 구단은 아직 없다는 전언.`; if (typeof rmAdd === 'function') rmAdd({ kind: 'block', src, rep: rep.id, pid: p.id, s: u, b: null, str: '약', until: rmDay() + 14, txt, hid: { right: true, srcN: 1 } }); say(txt, 'news'); } continue; }
+    x.nq++; tbPropose(best, p, `트레이드 블록에 오른 ${p.name}에 대해 ${teamName(best.b)}이(가) 제안합니다.`);
+  }
+}
+
+/* AI 구단 블록: 일주일에 한 번(구단마다 요일이 다르다) */
+function tbAiPick(t) {
+  const k = price(G.year), out = [];
+  for (const p of (typeof sellCands === 'function' ? sellCands(t) : [])) out.push(p);
+  for (const q of (G.treqs || [])) if (q.st === 'open' && q.t === t) { const p = findPlayer(q.pid); if (p && p.team === t && !out.includes(p)) out.unshift(p); }
+  const dump = G.teams[t].filter(p => !out.includes(p) && !p.tw && !p.td && p.sal >= 8 * k && p.years >= 2 && !isCore(t, p) && aiVal(t, p) <= -3).sort((a, b) => aiVal(t, a) - aiVal(t, b))[0]; if (dump) out.push(dump);
+  return out.filter(p => !(typeof tradeBlockFA === 'function' && tradeBlockFA(p)) && !p.tw && !p.td).slice(0, TB_MAX_AI);
+}
+function tbAiTick(now) {
+  if (!tbOpen()) return;
+  for (let t = 0; t < 30; t++) { if (t === G.user || (now + t) % 7) continue;
+    const want = tbAiPick(t), L = tbList();
+    for (const x of tbOf(t)) if (!want.some(p => p.id === x.pid)) L.splice(L.indexOf(x), 1);
+    for (const p of want) { if (tbHas(p.id)) continue; const x = { t, pid: p.id, d: now, y: G.year, src: 'ai', news: 0, nq: 0, last: now, cold: 0 }; L.push(x);
+      if (hrand('tban', p.id, G.year, t) < .55 && p.est >= 70) { x.news = 1; const { rep, src } = tbRep('tba', p.id, now);
+        const txt = `${rep.name}: ${teamName(t)}, ${p.name}을(를) 트레이드 블록에 올리고 문의를 받는 중${src === 'street' ? '이라는 말이 돈다' : ''}.`;
+        if (typeof rmAdd === 'function') rmAdd({ kind: 'block', src, rep: rep.id, pid: p.id, s: t, b: null, str: '약', until: rmDay() + 21, txt, hid: { right: true, srcN: src === 'press' ? 2 : 1 } });
+        if (p.est >= 76) say(txt, 'news'); } }
+  }
+}
+/* AI 판매 제안: 블록 선수를 우리 자산으로 실제 패키지가 맞으면 먼저 연락(블록 선수당 한 시즌 한 번) */
+function tbAiPitch(now) {
+  if (!tbOpen() || G.user == null) return; const u = me();
+  for (const x of tbList()) { if (x.src !== 'ai' || x.pitch === G.year || (now + x.t) % 7 !== 3) continue; const X = findPlayer(x.pid); if (!X || X.team !== x.t || X.est < 72 || tbPending(X.id)) continue;
+    if (hrand('tbp', X.id, G.year, now) >= .2) continue;
+    const bid = buildBid(u, x.t, X, { shop: true });   /* 블록에 올린 쪽(AI)이 팔려는 입장이라 요구를 조금 낮춘다 */ x.pitch = G.year; if (!bid || !bid.outs.length && !bid.ks.length) continue;
+    addMsg({ from: `${teamName(x.t)} 단장`, type: 'trade_prop', title: `트레이드 제안: ${X.name} 영입 제의`, body: `${teamName(x.t)}이(가) 트레이드 블록에 올린 ${X.name}을(를) 넘길 수 있다고 연락해 왔습니다.\n우리가 받을 선수: ${tbDesc(X)}\n우리가 보낼 것: ${bid.outs.map(tbDesc).concat(bid.ks.map(k => pickName(k))).join(', ') || '없음'}\n\n제안은 ${G.phase === 'reg' ? '5경기' : '당분간'} 유효합니다. 대화로 조건을 다시 맞출 수도 있습니다.`,
+      opts: [{ k: 'talk', l: '협상하기 (대화)' }, { k: 'yes', l: '그대로 수락' }, { k: 'no', l: '거절' }], def: 'no', due: G.phase === 'reg' ? G.S.day + 5 : null, data: { give: bid.outs.map(p => p.id), t: x.t, get: [X.id], gp: bid.ks.map(k => k.id), tp: [], tb: 1 } });
+    return;   /* 하루 한 건 */
+  }
+}
+function tbTick() { if (!G || G.phase === 'po' || G.phase === 'draft') return; const now = tbNow(); tbClean(); if (G.user != null) tbUserTick(now); tbAiTick(now); tbAiPitch(now); }
+
+/* 화면: 트레이드 화면 카드 — 우리 블록(상태)·리그에 알려진 블록(보도/소문 구분) */
+function tbCard() {
+  tbClean(); const u = me(), mine = tbOf(u), known = tbList().filter(x => x.src === 'ai' && x.news);
+  const R = typeof ensureRumor === 'function' ? ensureRumor() : [], srcOf = x => { const r = R.filter(z => z.kind === 'block' && z.pid === x.pid).pop(); return r ? (r.src === 'press' ? '기자 보도' : '업계 소문') : '소문'; };
+  const row = x => { const p = findPlayer(x.pid); return p ? `<div class="small clk" data-a="player" data-v="${p.id}">${p.name} · ${ABBR[x.t]} · ${posKo(p)} ${p.age}세 · 추정 OVR ${ovrShow(p)} · ${fmt(p.sal)}×${p.years}년 <span class="dim">(${srcOf(x)})</span></div>` : ''; };
+  return `<div class="card mb-12"><b class="small">트레이드 블록</b>
+    <div class="small mt-4"><b>우리 팀</b> ${mine.length ? mine.map(x => { const p = findPlayer(x.pid); return p ? `<span class="pill clk" data-a="player" data-v="${p.id}">${p.name} · ${x.news ? `문의 ${x.nq}건` : '보도 전'}</span>` : ''; }).join(' ') : '<span class="dim">올린 선수 없음 — 선수 카드에서 올릴 수 있습니다.</span>'}</div>
+    <div class="mt-6">${known.length ? known.slice(-12).reverse().map(row).join('') : '<div class="small muted">알려진 다른 구단 블록 선수가 없습니다.</div>'}</div></div>`;
+}
 
 /* NBA 컵(시즌 중 토너먼트, 2023-24 시작 · 실제 규정 2025-26 기준, NBA 공식 발표 2026-12-13 확인).
    - 컨퍼런스마다 5팀씩 3개 조(모두 6개 조). 조 편성은 지난 시즌 성적으로 나눈 5개 포트에서 한 팀씩(추첨).

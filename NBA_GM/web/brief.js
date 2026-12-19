@@ -46,8 +46,8 @@ function brSoon() {   /* ② 곧 닥칠 일 (남은 날·경기 순) */
     if (exp.length) L.push({ k: 82 - S.day, tone: '', t: `계약 만료 예정 ${exp.length}명`, s: `${exp.slice(0, 3).map(p => esc(p.name)).join(', ')}${exp.length > 3 ? ' 외' : ''} — 시즌 뒤 재계약·FA`, a: { act: 'go', v: 'roster', label: '선수단' } }); }
   if (ph === 'pre') L.push({ k: 22 - G.t, tone: '', t: '정규시즌 개막', s: `${Math.max(0, 22 - G.t)}일 뒤`, a: null });
   for (const c of (G.convs || []).filter(c => c.wait && c.st !== 'closed').slice(0, 3)) { const p = c.pid != null ? findPlayer(c.pid) : null; const d = typeof waitLeft === 'function' ? waitLeft(c.wait) : 1;
-    L.push({ k: -1, tone: '', t: `📨 ${c.topic === 'trade' ? esc(teamName(c.team)) + ' 트레이드 제안' : (p ? esc(p.name) : '선수') + ' 연장 제안'} — 답 대기`, s: `${d}일 안에 소식함으로 답이 옵니다`, a: { act: 'tview', v: c.id, label: '대화' } }); }
-  for (const o of (G.dealWait || []).filter(o => o.st === 'open').slice(0, 2)) L.push({ k: -1, tone: '', t: `📨 ${esc(o.name)} ${o.kind === 'fa' ? 'FA 영입' : '재계약'} 제안 — 답 대기`, s: `${typeof waitLeft === 'function' ? waitLeft(o) : 1}일 안에`, a: { act: 'go', v: 'market', sub: o.kind === 'fa' ? 'fa' : 'resign', label: '보기' } });
+    L.push({ k: -1, tone: '', t: `📨 ${c.topic === 'trade' ? esc(teamName(c.team)) + ' 트레이드 제안' : (p ? esc(p.name) : '선수') + ' 연장 제안'} — 답 대기`, s: c.wait.when ? `${c.wait.when} 소식함으로 답이 옵니다` : `${d}일 안에 소식함으로 답이 옵니다`, a: { act: 'tview', v: c.id, label: '대화' } }); }
+  for (const o of (G.dealWait || []).filter(o => o.st === 'open').slice(0, 2)) L.push({ k: -1, tone: '', t: `📨 ${esc(o.name)} ${o.kind === 'fa' ? 'FA 영입' : '재계약'} 제안 — 답 대기`, s: o.when ? `${o.when} 답` : `${typeof waitLeft === 'function' ? waitLeft(o) : 1}일 안에`, a: { act: 'go', v: 'market', sub: o.kind === 'fa' ? 'fa' : 'resign', label: '보기' } });
   return L.sort((a, b) => a.k - b.k).slice(0, 7);
 }
 function brState() {   /* ③ 구단 상황 — 말로만 */

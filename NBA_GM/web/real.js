@@ -5,13 +5,14 @@
    engine.js 다음, game.js 앞에 로드. */
 /* 나이별 잠재 성장 폭(2026-12-13 ×0.8): 노장 쇠퇴를 실제 수준으로 늦추자 상위권이 불어났는데(화면 85+ 6시즌 뒤 70 → 80명), 그 대부분이 시작 때 22세 이하·OVR 80 미만이던 실제 선수가
    5시즌 안에 상위권이 된 경우(리그당 약 10명)였다 — 실제로 비슷한 층에서 그만큼 나오지 않는다(설계 추정). 인원 상한은 없다. */
-const GAP_AGE = { 19: 7, 20: 6, 21: 4.8, 22: 3.6, 23: 2.4, 24: 1.6, 25: .8, 26: .4 };
+const GAP_AGE = { 19: 8.75, 20: 7.5, 21: 6, 22: 4.5, 23: 3, 24: 2, 25: 1, 26: .5 };   /* 2026-12-18: 종전 ×0.8을 되돌림(긴 시즌에 젊은 선수가 표의 절반밖에 안 커 리그가 늙었다. 85+ 증가는 29세+ 하락 보정으로 막는다) */
 function fromReal(d, t) {
   const est = d.est, mp = d.mp || 0;
   const sdObs = d.src === 'stats' ? .8 + 2.2 * Math.exp(-mp / 2000) : 3.0;           // 관측 표본이 적을수록 실제와 추정의 차이가 크다
   const ovr = clamp(est + gauss(0, sdObs), 45, 99);
-  const gap = (GAP_AGE[d.age] || 0) * clamp((88 - ovr) / 13, 0.2, 1), peak = d.age <= 26 ? Math.max(ovr, ovr + gap + gauss(0, gap * .6 + 1)) : ovr;
+  const gap = (GAP_AGE[d.age] || 0) * clamp((85 - ovr) / 12, 0.15, 1),   /* 2026-12-18: 높은 OVR일수록 남은 폭을 더 줄임(종전 (88−OVR)/13 × 0.8) — 중하위 젊은 선수는 더 크고 스타 수는 그대로 */ peak = d.age <= 26 ? Math.max(ovr, ovr + gap + gauss(0, gap * .6 + 1)) : ovr;
   const p = makeFiller(t, ovr);
+  if (d.age >= 34 && ovr >= 80) p.durR = 1;   /* 이미 증명된 장수형(engine.js durable) */
   Object.assign(p, { name: d.n, age: d.age, ovr, peak, tc: peak + (d.age <= 22 ? 2 : 0), sig: d.age <= 22 ? (P.EST_SIG[d.age] || 3.8) : 2, arch: d.a, arch2: d.a2 || null,
     est, estCeil: peak, maxOvr: ovr, ts: d.ts || .54, team: t,
     usgVis: d.usg ? clamp(d.usg + .015, .14, .36) : usgCeil(peak, d.a), latent: d.age <= 24 && rnd() < .15 ? uni(.03, .07) : 0,
