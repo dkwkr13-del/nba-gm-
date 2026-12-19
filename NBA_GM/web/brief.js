@@ -7,8 +7,6 @@
    - 항목은 모두 클릭하면 관련 화면으로 간다(소식함 해당 메시지·선수단·협상 대화·재정·FA 시장·드래프트룸·게임 플랜).
    - 숫자는 공개 정보(순위·경기 수·마감까지 남은 경기·페이롤)만. 피로·케미·핫시트·구단주 신뢰·AI 평가는 말로만 — 값은 계산에 쓰되 화면에 내지 않는다.
    - '관심 선수'는 이 카드가 아니라 홈의 별도 카드(`watch.js`)로 있고, 관심 선수의 이적·부상·복귀·보도는 소식함 '리그 소식'(발신 '관심 선수')으로 와서 ③의 리그 소식에도 나온다. */
-const BR_TONE = { bad: '지금', gold: '곧', ok: '' };
-const brLeft = d => d <= 0 ? '오늘' : d === 1 ? '내일' : `${d}경기 뒤`;
 function brItem(o) {   /* {tone, t, s, a: {act, v, sub, label}} */
   const act = o.a ? btn(o.a.label || '열기', o.a.act, { s: 1, v: o.a.v, sub: o.a.sub }) : '';
   return `<div class="bi ${o.tone || ''}"><div class="bt"><b>${o.t}</b>${o.s ? `<span class="small muted">${o.s}</span>` : ''}</div>${act}</div>`;

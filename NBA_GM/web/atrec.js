@@ -65,7 +65,6 @@ function atAll() {
   const L = [...M.values()]; for (const r of L) if (r.sc == null || r.act) r.sc = atScore(r);
   AT_C = { ck, g: G, L }; return L;
 }
-const atVal = (r, i, po) => (po ? r.po : r.N) ? (po ? r.po : r.N)[i] : 0;
 /* 통산 순위: cat(AT_CAT 키 또는 ws·pts_g·trb_g·ast_g·fg·ft3·ft), opt.act 현역만 · opt.po 플레이오프(게임 시즌만) */
 function atBoard(cat, opt = {}, L0) {   /* L0: 기록 목록을 직접 줄 때(순위표 다시 짓기) */
   let L = L0 || atAll(); if (opt.act) L = L.filter(r => r.act && !r.fa); if (opt.po) L = L.filter(r => r.po && r.po[0]);
@@ -87,7 +86,6 @@ function atSeasonBoard(cat) {
   const L = A.concat(B).sort((a, b) => b.v - a.v).slice(0, 25); L.forEach((z, i) => { z.rk = i + 1; }); return L;
 }
 const AT_SCAT = ['pts', 'trb', 'ast', 'stl', 'blk', 'x3p', 'pts_g', 'trb_g', 'ast_g', 'stl_g', 'blk_g', 'x3p_g'];
-const AT_SSK = { pts: 'pts', trb: 'reb', ast: 'ast', stl: 'stl', blk: 'blk', x3p: 'tpm' };
 /* 시즌 끝(labelsAndHist 뒤): 한 시즌 기록 갱신 · GOAT 순위 변화 소식 */
 function atSeasonEnd() {
   if (!G) return; G.ats = G.ats || {}; const Y = atYr(G.year), news = [];

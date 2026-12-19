@@ -45,7 +45,6 @@ function osWill(p, t, o = {}) {
   if (o.push) w -= 3 * o.push;
   return { w, why };
 }
-const osWillWord = w => w >= 15 ? '적극적으로 오고 싶어 합니다' : w >= 0 ? '합류할 뜻이 있습니다' : w >= -12 ? '망설이고 있습니다' : '해외에 남는 쪽으로 기울어 있습니다';
 const osWillSelf = w => w >= 15 ? '꼭 NBA에서 뛰고 싶습니다.' : w >= 0 ? '합류할 생각이 있습니다.' : w >= -12 ? '아직 마음을 정하지 못했습니다.' : '솔직히 올해는 남고 싶습니다.';
 const osOpen_ = () => ['draft', 'off', 'pre'].includes(G.phase);
 

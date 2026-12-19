@@ -24,7 +24,6 @@ async function loadFromString(s) {   // 검증을 모두 통과해야 G를 바�
   return { ok: true, legacy: u.legacy, head: u.head, msg: u.legacy ? '구형식 세이브를 불러왔습니다(무결성 정보 없음 — 다음 저장부터 검사합니다).' : '불러왔습니다(무결성 확인).' };
 }
 async function loadSlot(k) { const s = lsGet(k); if (!s) { SAVE_RES = { ok: false, msg: '빈 슬롯입니다.' }; return false; } const r = await loadFromString(s); SAVE_RES = r; if (r.ok) SAVE_LAST = { k, rev: G.rev }; return r.ok; }
-function slotInfo(k) { return lsGet(k) ? true : false; }
 async function slotMeta(k) {
   const s = lsGet(k); if (!s) return null; const h = saveHead(s); if (h) return { meta: h.meta, t: h.t, rev: h.rev, gid: h.gid, ok: true };
   try { const o = JSON.parse(await ungz(s)); return { meta: o.meta, t: o.t, legacy: true }; } catch (e) { return { meta: '(읽을 수 없는 세이브)', t: 0, bad: true }; }

@@ -375,4 +375,4 @@ const SLOTS = 5;
 async function gz(str) { if (typeof CompressionStream === 'undefined') return 'R' + str; const cs = new Blob([str]).stream().pipeThrough(new CompressionStream('gzip')); const buf = new Uint8Array(await new Response(cs).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode.apply(null, buf.subarray(i, i + 8192)); return 'Z' + btoa(s); }
 async function ungz(s) { if (s[0] === 'R') return s.slice(1); const bin = atob(s.slice(1)), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); }
 /* slim() 제거: 저장이 선수 연도별 기록(p.hist)·FA 명단을 잘라 상태를 바꾸지 않게 한다(H.2 기록 보존). FA 상한은 오프시즌 엔진(400명)이 관리. */
-/* saveSlot·loadSlot·lsGet·slotInfo·slotMeta는 save.js(무결성 봉투)로 옮김 */
+/* saveSlot·loadSlot·lsGet·slotMeta는 save.js(무결성 봉투)로 옮김 */

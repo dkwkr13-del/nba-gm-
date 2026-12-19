@@ -128,7 +128,6 @@ function rtSync(p) {   /* OVR이 다른 곳(성장·부상·훈련)에서 바뀌
    실제 선수 기준 리그 십수 명(SGA·루카·커리·브런슨·미첼 등). 능력치가 바뀌면 따라 바뀐다 */
 function isClo(p) { if (!p || !rtSync(p).at) return false; const a = p.at; return a[RT_IX.clutch] >= 79 && (p.usgVis || 0) >= .275 && Math.max(a[RT_IX.three], a[RT_IX.mid]) >= 78 && a[RT_IX.handle] >= 70; }
 const rtA = (p, k) => (rtSync(p).at ? p.at[RT_IX[k]] : 60);
-const rtT = (p, k, def) => { rtSync(p); return p.tn ? p.tn[RT_TX[k]] : def; };
 /* 경기 박스용 선수 비율(실제 기록 단위): 리바운드%·어시스트%·스틸%·블록%·턴오버%·파울/100포제션·3점 시도 비중·자유투 비율·3점%·자유투% */
 function rtBox(p) {
   rtSync(p); const t = p.tn, ft = p.at ? p.at[RT_IX.ft] : 68;
@@ -145,8 +144,6 @@ const RT_USE = { three: '3점 시도 비중·성공률', mid: '중거리 성공�
   hook: '근거리 성공률·시도 비중', postc: '근거리 성공률', pass: '어시스트·볼 핸들러 판정', handle: '볼 핸들러 판정·턴오버율·중거리 시도 비중', offball: '컷·캐치앤슛 기회',
   perim: '외곽 수비(상대 성공률)', lat: '외곽 수비(상대 성공률)', diq: '외곽·골밑 수비·파울', stl: '외곽 수비·스틸', intd: '골밑 수비(상대 성공률)', blk: '골밑 수비·블록',
   str: '골밑 수비·자유투 얻는 비율', vert: '골밑 수비', oreb: '공격 리바운드', dreb: '수비 리바운드', siq: '더 좋은 슛을 찾는 추가 패스', acc: '자유투 얻는 비율', biq: '파울', clutch: '접전 막판 슛' };
-/* 선수 카드: 세부 능력치(공개 추정)·기록 성향. 숨은 실제 OVR이 새지 않게 능력치를 공개 추정 OVR(est) 기준으로 고르게 옮겨 보여 준다. */
-const RT_GRPS = [['운동능력', ['spd', 'acc', 'vert', 'str', 'sta']], ['마무리', ['close', 'layup', 'dunk', 'sdunk']], ['슈팅', ['three', 'mid', 'ft']], ['플레이메이킹', ['pass', 'handle', 'spdball', 'offball', 'hook', 'postc']], ['수비', ['perim', 'lat', 'diq', 'intd', 'blk', 'stl']], ['리바운드·허슬', ['oreb', 'dreb', 'hus']], ['농구 IQ', ['biq', 'siq', 'clutch']]];
 /* 관측 능력치(원 단위): 숨은 OVR과 공개 추정의 차이를 가중치 비례로 옮긴 값 — OVR 식과 맞물리는 내부 눈금 */
 function rtObsRaw(p, c) { rtSync(p); if (!p.at) return null; const W = RT_W[rtGrp(p)].w, sw = W.reduce((a, b) => a + b, 0) || 1, sh = ((c != null ? c : p.est != null ? p.est : p.ovr) - p.ovr) / sw; return p.at.map(v => v + sh); }   /* c: 중심값(기본 공개 추정, 화면은 game.js obsV) */
 function rtObs(p) { const A = rtObsRaw(p); return A && A.map(v => clamp(Math.round(v), 20, 99)); }

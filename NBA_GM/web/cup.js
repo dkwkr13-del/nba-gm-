@@ -104,6 +104,3 @@ function cupFinal(S) {
   if (w === G.user) { G.metrics.fan = Math.min(100, G.metrics.fan + 3); if (G.metrics.media != null) G.metrics.media = Math.min(100, G.metrics.media + 2); }
   else if (l === G.user) G.metrics.fan = Math.min(100, G.metrics.fan + 1);
 }
-/* 우리 팀 경기 표시용: 그날 경기가 컵 경기인지 */
-function cupTag(S, d, h, a) { if (!cupOn(S)) return ''; const C = S.cup, k = h + '_' + a;
-  if (C.gd[d] && C.gd[d].includes(k)) return '컵 조별'; if (d === CUP_QF && (C.qf || []).some(p => p[0] === h && p[1] === a)) return '컵 8강'; if (d === CUP_SF && (C.sf || []).some(p => p[0] === h && p[1] === a)) return '컵 4강'; return ''; }

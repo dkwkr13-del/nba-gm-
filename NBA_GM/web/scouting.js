@@ -9,7 +9,6 @@
    engine.js refineScout가 scoutApply를 부른다. twoway.js 다음, logos.js 앞에 로드. */
 const SPEC_KO = { G: '가드', W: '윙', B: '빅맨' };
 const BIAS_KO = { upside: '잠재력 낙관파', polish: '완성도 중시', homer: '담당 지역에 후한 편', none: '균형형' };
-const BIAS_TXT = { upside: '어린 선수의 상한을 높게 보는 경향이 있습니다', polish: '완성된 선수를 선호하고 원석의 상한에는 보수적입니다', homer: '자기 지역 선수를 전반적으로 후하게 보는 경향이 있습니다', none: '뚜렷한 쏠림이 없습니다' };
 const TRIP_DAYS = 7, TRIP_MAX = 3;
 const posGrp = p => { const o = posP(p); return o === 'PG' || o === 'SG' ? 'G' : o === 'SF' ? 'W' : 'B'; };
 const nrmH = (...k) => (hrand(...k, 1) + hrand(...k, 2) + hrand(...k, 3) + hrand(...k, 4) - 2) * 1.732;   // 해시 기반 표준정규 근사 (주 난수열 불변)
@@ -125,7 +124,6 @@ function scoutPurge() {
 // - 팀 상황(승수)별 BPA/니즈 가중치, 포지션·아키타입 니즈 매칭. 1~3순위는 빅보드 존중, 클래스당 최대 1회 서프라이즈.
 // - 드래프트 당일 변동은 드래프트 시작 시점의 별도 시드(G.draft.salt) — 같은 시점 저장/불러오기면 같은 결과.
 // - AI는 사용자 스카우트 평가(p.est/estCeil)를 보지 않는다. 화면에는 지명 이유(BPA/니즈)와 빅보드 대비 괴리만 표시.
-const SCB_KO = { H: '스카우팅 투자 큼', M: '스카우팅 투자 보통', L: '스카우팅 투자 작음' };
 const teamScoutTier = t => { const h = hrand('scb', t); return h < .3 ? 'H' : h < .75 ? 'M' : 'L'; };
 const SIT = [[25, .75, .2], [38, .6, .3], [45, .4, .45], [55, .25, .6], [99, .15, .7]];   // [승수 이하, BPA 가중치, 현재 기량 비중]
 function teamSit(t) { const w = (G.wins && G.wins[t] != null) ? G.wins[t] : 41; return SIT.find(x => w <= x[0]); }

@@ -44,7 +44,6 @@ function ownerPayLine() { const o = G.ob, A = OWN_ARCH[o.arch]; let g = A.base +
 function ownerInvLine() { const A = OWN_ARCH[G.ob.arch]; return Math.round(clamp(A.inv * (1 + (G.metrics.owner - 55) * .01) * (typeof finInvMul === 'function' ? finInvMul() : 1), 1, A.invCap) * price(G.year) * 2) / 2; }
 function ownerScoutLine() { const A = OWN_ARCH[G.ob.arch]; return Math.round(clamp(A.sc + (G.metrics.owner - 55) * .02, 3, A.scCap) * 10) / 10; }
 const ownerPayCap = () => Math.min(P.AP2 * price(G.year) * .995, (P.CAP + (P.AP2 - P.CAP) * OWN_ARCH[G.ob.arch].cap) * price(G.year));
-const ownerPay = () => { const o = ensureOwner(); return o ? o.pay : null; };
 const ownerScout = () => { const o = ensureOwner(); return o ? o.scout : 0; };
 const ownerTripSp = () => (G && G.ob ? G.ob.tripSp : 0);
 function ownerSeason() {   // 새 시즌(프리시즌) 예산 설정

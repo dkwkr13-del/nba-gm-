@@ -40,7 +40,6 @@ const dealSig = d => d ? [d.give, d.get, d.gp || [], d.tp || []].map(a => a.map(
 const sideStr = (d, s) => [...(s === 'give' ? d.give : d.get).map(id => { const p = findPlayer(id); return p ? p.name : '?'; }), ...((s === 'give' ? d.gp : d.tp) || []).map(id => pickName(id, true) + (s === 'give' ? protTxt(prOf(d)[id]) : '')), ...(csOf(d)[s === 'give' ? 0 : 1] > 0 ? ['현금 ' + fmtC(csOf(d)[s === 'give' ? 0 : 1])] : []), ...(typeof swName === 'function' ? (d.sw || []).filter(x => x.dir === s).map(x => swName(x, me(), d.swT)) : [])].join(', ') || '없음';
 const legalD = (d, T) => { const pr = prOf(d); for (const id in pr) { const e = protErr(me(), pickById(id), pr[id], d.gp); if (e) return { ok: false, msg: e }; } if ((d.sw || []).length && typeof swErr === 'function') { const e = swErr(me(), T, d.sw); if (e) return { ok: false, msg: e }; } return tradeLegal(me(), d.give, T, d.get, d.gp || [], d.tp || [], csOf(d)); };
 function fixC(c) { for (const k of ['deal', 'offer', 'last', 'tent']) if (c[k]) { c[k].gp = c[k].gp || []; c[k].tp = c[k].tp || []; c[k].cs = csOf(c[k]); } }
-const namesOf = ids => ids.map(id => { const p = findPlayer(id); return p ? p.name : '?'; }).join(', ') || '없음';
 
 // 규정만 검사 (상대 의사와 무관): 마감·소속·로스터 12~15·급여 매칭·2차 에이프런
 // 드래프트 당일: 방금 지명한 선수는 아직 계약 전 '지명 권리'라 급여 매칭에서 0으로 본다(드래프트_드래프트데이 2-2 '드래프트 당일 예외').
@@ -53,7 +52,6 @@ const tradeInSal = p => typeof minExcOk === 'function' && minExcOk(p) ? 0 : trad
 /* 해외 스태시 드래프트 권리(stash.js): 로스터 밖(p.team=null, p.stashOf=보유 팀) 자산. 급여 0·로스터 인원 미포함으로 거래된다(드래프트_드래프트데이 2-3 '권리 트레이드 가능'). */
 /* FA 계약 뒤 트레이드 제한(룰_트레이드FA §78-F): 오프시즌에 FA로 계약한 선수는 12월 15일(계약 3개월 뒤가 더 늦으면 그날)까지 트레이드할 수 없다.
    게임은 오프시즌·프리시즌 계약(p.fasY = 이번 시즌)을 12월 15일까지 막는다. 시즌 중 계약(p.pro)은 따로(10일 계약 불가 등) */
-const dec15Day = () => { const y0 = 2026 + G.year; for (let d = 0; d < 82; d++) { const [y, m, dd] = dayDate(y0, d); if (y > y0 || (m === 12 && dd >= 15)) return d; } return 82; };
 function tradeBlockFA(p) { return !!tradeBlockWhy(p); }
 /* 계약 뒤 트레이드 제한(2026-12-15, Hoops Rumors 2025-26 '특별 트레이드 가능일'·'1월 15일까지 못 하는 선수'):
    · FA 계약(재계약 포함): 3개월 뒤 또는 12월 15일 중 늦은 날. 게임의 오프시즌 계약은 모두 12월 15일 전에 3개월이 지나므로 12월 15일.

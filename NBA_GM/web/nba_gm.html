@@ -494,7 +494,6 @@ const engCacheSnap = () => ENG_CACHES.map(c => c.snap());
 function engCacheLoad(S) { ENG_CACHES.forEach((c, i) => c.load(S[i])); }
 const nextId = () => ++G.nid;
 const FV = o => { o = clamp(o, 70, 99); return interp(P.FV.map(([a, v]) => [a, Math.log(v)]), o) && Math.exp(interp(P.FV.map(([a, v]) => [a, Math.log(v)]), o)); };
-const ageCoef = a => a <= 24 ? 1.10 : a <= 27 ? 1.05 : a <= 30 ? 1.0 : a <= 33 ? .92 : a <= 36 ? .82 : .7;
 /* 샐러리캡 변동(2026-12-18): 예전엔 해마다 똑같이 7%. 실제 캡은 해마다 다르다 — 2017-18 +5.3% · 18-19 +2.8% · 19-20 +7.1% · 20-21 0%(코로나) · 21-22 +3.0% ·
    22-23 +10.0% · 23-24 +10.0% · 24-25 +3.4%... 실제 순서: 99.093→101.869→109.140→109.140→112.414→123.655→136.021→140.588→154.647→164.961($M). 2023 CBA는 한 해 인상을 10%로 묶고(스무딩),
    새 중계권 계약(2025-26~) 아래 리그 전망은 해마다 7% 안팎. → 인상률 = 7% + N(0, 2%), 2~10%로 자른다(리그 시드 해시, 주 난수 미사용, 평균 7%라 장기 물가 그대로. 2~10% 자르기로 깎이는 몫 +0.06%p 보정). 이 규칙 전에 만든 저장(G.capV 없음)은 예전처럼 해마다 7%.
@@ -1108,7 +1107,6 @@ function newLeague(seed, user) {
    이전 .0045·[.6,.9,.98]은 주전이 시즌 평균 약 78경기를 뛰어 실제보다 결장이 훨씬 적었다 — B-Ref 2023-24~2025-26(2026-12-11 열람) 경기당 30분+ 선수 평균 57~66경기,
    25~30분 59~64경기. 발생률·분포는 설계 추정(트레이드 공백·로테이션 이탈·탱킹 휴식은 따로 모델링하지 않아 시뮬 30분+ 평균은 약 67경기). 시즌 아웃 비율은 1%로 낮춰 시즌당 약 6~8건. */
 const INJ_DAY = () => P.INJ_DAY != null ? P.INJ_DAY : .016, INJ_LEN = () => P.INJ_LEN || [.45, .8, .99];
-const INJ_TXT = ['발목 염좌', '무릎 타박상', '햄스트링 긴장', '허리 통증', '손가락 골절', '어깨 부상', '종아리 근육 파열', '안면 타박'];
 /* 부상 모델 — 룰_선수시스템 §54 (2026-12-11 실제 NBA 기준 보정)
    INJ_P: 로스터 선수 1인·1경기당 부상 확률, ILL_P: 질병(독감 등). 보정 곱(시설·스태프·전술·피로·원정·백투백)은 여기에 곱한다.
    등급 비중 43/44/8/3.5/1.5, 5등급(시즌 아웃) 유형 ACL 35% / 아킬레스 20% / 기타 45%. 부위 비중은 Morikawa 2022 + 추정. */
@@ -1542,9 +1540,9 @@ function wpPre(S, h, a, e) { return e + WP_K * (strength(S, h) - strength(S, a))
 const PX_HOME = 2.3;   /* 홈 이점(점): 기존 엔진 값 유지 — 실제 NBA 홈 득실 차 약 +2~2.5 */
 /* 플레이오프 득점 수준: Basketball-Reference 2026 NBA Playoffs 팀 경기당 리그 평균 107.9점(Pace 95.7) ÷ 2025-26 정규시즌 115.6점(2026-12-10 열람) = 0.933.
    변동 축소 0.88은 '하드한 경기·접전이 많다'를 반영한 설계 추정값(접전은 tactics.js tacClutch가 가른다). */
-const PO_PTS_K = 107.9 / 115.6, PO_NOISE_K = .88;
+const PO_NOISE_K = .88;
 /* 연장: 동점이면 5분 연장(240분 + 25분). 연장 끝에도 동점일 확률 13%(설계 추정 — 실제 NBA 연장 경기 중 2차 연장 비율 근사, 출처 미확인), 룰_경기엔진 '최대 3OT' */
-const OT_AGAIN = .13, OT_MAX = 3;
+const OT_MAX = 3;
 /* 플레이오프 시리즈 컨디션(설계값): 시리즈마다 팀별 정규분포 N(0,1) × PO_FORM_SD 점을 그 시리즈 모든 경기 기대 점수 차에 더한다. 해시라 주 난수를 쓰지 않고, 같은 시리즈는 언제 치러도 같다.
    크기는 '정규시즌 최고 승률 팀 우승 비율' 실제 약 33%(룰_경기엔진 [ENG-PX] 출처)에 맞춘 값 */
 const PO_FORM_SD = 2.5;
@@ -1777,7 +1775,6 @@ function awardsLine(aw) {   /* 어워드 화면용 시즌 기록 한 줄(공개 
    MVP·DPOY·MIP·All-NBA에 적용(신인왕 제외). 자격자가 너무 적으면(옛 저장·짧은 시즌) 40경기 기준으로 되돌린다. */
 const awCnt = s => (s.g20 || 0) + Math.min(2, s.g15 || 0);
 function awElig(p) { const s = p.ss; if (!s) return false; const G65 = typeof lbG65 === 'function' ? lbG65() : 65; if (s.g20 == null && s.g15 == null) return s.g >= G65; const c = awCnt(s); if (c >= G65) return true; const e = s.se; return !!(e && e.c >= 62 && e.c >= .85 * e.d); }
-function awPool(n) { const all = allPlayers().filter(p => p.ss && p.ss.g >= 40), el = all.filter(awElig); return el.length >= n ? el : all; }
 function awards() {   /* 시즌 수상: 기자 100명 투표(awards.js awvVote — 정규시즌 끝에 투표, 플레이오프 중 발표). 예전 형식(상 이름 → 선수 id)으로 돌려준다 */
   if (typeof awvResult === 'function') return awvResult();
   return {};
@@ -2074,7 +2071,6 @@ function rtSync(p) {   /* OVR이 다른 곳(성장·부상·훈련)에서 바뀌
    실제 선수 기준 리그 십수 명(SGA·루카·커리·브런슨·미첼 등). 능력치가 바뀌면 따라 바뀐다 */
 function isClo(p) { if (!p || !rtSync(p).at) return false; const a = p.at; return a[RT_IX.clutch] >= 79 && (p.usgVis || 0) >= .275 && Math.max(a[RT_IX.three], a[RT_IX.mid]) >= 78 && a[RT_IX.handle] >= 70; }
 const rtA = (p, k) => (rtSync(p).at ? p.at[RT_IX[k]] : 60);
-const rtT = (p, k, def) => { rtSync(p); return p.tn ? p.tn[RT_TX[k]] : def; };
 /* 경기 박스용 선수 비율(실제 기록 단위): 리바운드%·어시스트%·스틸%·블록%·턴오버%·파울/100포제션·3점 시도 비중·자유투 비율·3점%·자유투% */
 function rtBox(p) {
   rtSync(p); const t = p.tn, ft = p.at ? p.at[RT_IX.ft] : 68;
@@ -2091,8 +2087,6 @@ const RT_USE = { three: '3점 시도 비중·성공률', mid: '중거리 성공�
   hook: '근거리 성공률·시도 비중', postc: '근거리 성공률', pass: '어시스트·볼 핸들러 판정', handle: '볼 핸들러 판정·턴오버율·중거리 시도 비중', offball: '컷·캐치앤슛 기회',
   perim: '외곽 수비(상대 성공률)', lat: '외곽 수비(상대 성공률)', diq: '외곽·골밑 수비·파울', stl: '외곽 수비·스틸', intd: '골밑 수비(상대 성공률)', blk: '골밑 수비·블록',
   str: '골밑 수비·자유투 얻는 비율', vert: '골밑 수비', oreb: '공격 리바운드', dreb: '수비 리바운드', siq: '더 좋은 슛을 찾는 추가 패스', acc: '자유투 얻는 비율', biq: '파울', clutch: '접전 막판 슛' };
-/* 선수 카드: 세부 능력치(공개 추정)·기록 성향. 숨은 실제 OVR이 새지 않게 능력치를 공개 추정 OVR(est) 기준으로 고르게 옮겨 보여 준다. */
-const RT_GRPS = [['운동능력', ['spd', 'acc', 'vert', 'str', 'sta']], ['마무리', ['close', 'layup', 'dunk', 'sdunk']], ['슈팅', ['three', 'mid', 'ft']], ['플레이메이킹', ['pass', 'handle', 'spdball', 'offball', 'hook', 'postc']], ['수비', ['perim', 'lat', 'diq', 'intd', 'blk', 'stl']], ['리바운드·허슬', ['oreb', 'dreb', 'hus']], ['농구 IQ', ['biq', 'siq', 'clutch']]];
 /* 관측 능력치(원 단위): 숨은 OVR과 공개 추정의 차이를 가중치 비례로 옮긴 값 — OVR 식과 맞물리는 내부 눈금 */
 function rtObsRaw(p, c) { rtSync(p); if (!p.at) return null; const W = RT_W[rtGrp(p)].w, sw = W.reduce((a, b) => a + b, 0) || 1, sh = ((c != null ? c : p.est != null ? p.est : p.ovr) - p.ovr) / sw; return p.at.map(v => v + sh); }   /* c: 중심값(기본 공개 추정, 화면은 game.js obsV) */
 function rtObs(p) { const A = rtObsRaw(p); return A && A.map(v => clamp(Math.round(v), 20, 99)); }
@@ -2723,7 +2717,7 @@ const SLOTS = 5;
 async function gz(str) { if (typeof CompressionStream === 'undefined') return 'R' + str; const cs = new Blob([str]).stream().pipeThrough(new CompressionStream('gzip')); const buf = new Uint8Array(await new Response(cs).arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode.apply(null, buf.subarray(i, i + 8192)); return 'Z' + btoa(s); }
 async function ungz(s) { if (s[0] === 'R') return s.slice(1); const bin = atob(s.slice(1)), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); }
 /* slim() 제거: 저장이 선수 연도별 기록(p.hist)·FA 명단을 잘라 상태를 바꾸지 않게 한다(H.2 기록 보존). FA 상한은 오프시즌 엔진(400명)이 관리. */
-/* saveSlot·loadSlot·lsGet·slotInfo·slotMeta는 save.js(무결성 봉투)로 옮김 */
+/* saveSlot·loadSlot·lsGet·slotMeta는 save.js(무결성 봉투)로 옮김 */
 
 // ═══ H.2 세이브 무결성: 봉투 형식·SHA-256·검증·마이그레이션·내보내기/가져오기·다른 탭 보호 ═══
 // 형식(슬롯 문자열): 'E' + 머리말 JSON + '\n' + 본문(gz: 'Z'+base64 또는 'R'+원문)
@@ -3354,7 +3348,6 @@ const dealSig = d => d ? [d.give, d.get, d.gp || [], d.tp || []].map(a => a.map(
 const sideStr = (d, s) => [...(s === 'give' ? d.give : d.get).map(id => { const p = findPlayer(id); return p ? p.name : '?'; }), ...((s === 'give' ? d.gp : d.tp) || []).map(id => pickName(id, true) + (s === 'give' ? protTxt(prOf(d)[id]) : '')), ...(csOf(d)[s === 'give' ? 0 : 1] > 0 ? ['현금 ' + fmtC(csOf(d)[s === 'give' ? 0 : 1])] : []), ...(typeof swName === 'function' ? (d.sw || []).filter(x => x.dir === s).map(x => swName(x, me(), d.swT)) : [])].join(', ') || '없음';
 const legalD = (d, T) => { const pr = prOf(d); for (const id in pr) { const e = protErr(me(), pickById(id), pr[id], d.gp); if (e) return { ok: false, msg: e }; } if ((d.sw || []).length && typeof swErr === 'function') { const e = swErr(me(), T, d.sw); if (e) return { ok: false, msg: e }; } return tradeLegal(me(), d.give, T, d.get, d.gp || [], d.tp || [], csOf(d)); };
 function fixC(c) { for (const k of ['deal', 'offer', 'last', 'tent']) if (c[k]) { c[k].gp = c[k].gp || []; c[k].tp = c[k].tp || []; c[k].cs = csOf(c[k]); } }
-const namesOf = ids => ids.map(id => { const p = findPlayer(id); return p ? p.name : '?'; }).join(', ') || '없음';
 
 // 규정만 검사 (상대 의사와 무관): 마감·소속·로스터 12~15·급여 매칭·2차 에이프런
 // 드래프트 당일: 방금 지명한 선수는 아직 계약 전 '지명 권리'라 급여 매칭에서 0으로 본다(드래프트_드래프트데이 2-2 '드래프트 당일 예외').
@@ -3367,7 +3360,6 @@ const tradeInSal = p => typeof minExcOk === 'function' && minExcOk(p) ? 0 : trad
 /* 해외 스태시 드래프트 권리(stash.js): 로스터 밖(p.team=null, p.stashOf=보유 팀) 자산. 급여 0·로스터 인원 미포함으로 거래된다(드래프트_드래프트데이 2-3 '권리 트레이드 가능'). */
 /* FA 계약 뒤 트레이드 제한(룰_트레이드FA §78-F): 오프시즌에 FA로 계약한 선수는 12월 15일(계약 3개월 뒤가 더 늦으면 그날)까지 트레이드할 수 없다.
    게임은 오프시즌·프리시즌 계약(p.fasY = 이번 시즌)을 12월 15일까지 막는다. 시즌 중 계약(p.pro)은 따로(10일 계약 불가 등) */
-const dec15Day = () => { const y0 = 2026 + G.year; for (let d = 0; d < 82; d++) { const [y, m, dd] = dayDate(y0, d); if (y > y0 || (m === 12 && dd >= 15)) return d; } return 82; };
 function tradeBlockFA(p) { return !!tradeBlockWhy(p); }
 /* 계약 뒤 트레이드 제한(2026-12-15, Hoops Rumors 2025-26 '특별 트레이드 가능일'·'1월 15일까지 못 하는 선수'):
    · FA 계약(재계약 포함): 3개월 뒤 또는 12월 15일 중 늦은 날. 게임의 오프시즌 계약은 모두 12월 15일 전에 3개월이 지나므로 12월 15일.
@@ -5193,7 +5185,6 @@ function sntRun(dir, pid, T, aT, give = [], get = [], gp = [], tp = [], dry = fa
      프리시즌 날짜에 나눠 발표한다.
    ─ 주 난수열(RNG.s) 대신 hrand를 쓴다(같은 시드면 같은 결과). 성향 값·점수는 화면에 숫자로 내지 않는다(카드에는 등급 범위만, faPrefCard). */
 
-const FA_DAYS = 5;
 const FA_ON = () => !!G && !!G.fam && G.fam.open;
 
 /* 선수 성향: 계약 결정 가중치(합 1). chTraits의 금전·우승·자존심·의리·관심 욕구·안정 축과 나이에서 나온다.
@@ -5798,7 +5789,6 @@ function glaReset() { for (let t = 0; t < 30; t++) for (const p of G.teams[t]) i
    engine.js refineScout가 scoutApply를 부른다. twoway.js 다음, logos.js 앞에 로드. */
 const SPEC_KO = { G: '가드', W: '윙', B: '빅맨' };
 const BIAS_KO = { upside: '잠재력 낙관파', polish: '완성도 중시', homer: '담당 지역에 후한 편', none: '균형형' };
-const BIAS_TXT = { upside: '어린 선수의 상한을 높게 보는 경향이 있습니다', polish: '완성된 선수를 선호하고 원석의 상한에는 보수적입니다', homer: '자기 지역 선수를 전반적으로 후하게 보는 경향이 있습니다', none: '뚜렷한 쏠림이 없습니다' };
 const TRIP_DAYS = 7, TRIP_MAX = 3;
 const posGrp = p => { const o = posP(p); return o === 'PG' || o === 'SG' ? 'G' : o === 'SF' ? 'W' : 'B'; };
 const nrmH = (...k) => (hrand(...k, 1) + hrand(...k, 2) + hrand(...k, 3) + hrand(...k, 4) - 2) * 1.732;   // 해시 기반 표준정규 근사 (주 난수열 불변)
@@ -5914,7 +5904,6 @@ function scoutPurge() {
 // - 팀 상황(승수)별 BPA/니즈 가중치, 포지션·아키타입 니즈 매칭. 1~3순위는 빅보드 존중, 클래스당 최대 1회 서프라이즈.
 // - 드래프트 당일 변동은 드래프트 시작 시점의 별도 시드(G.draft.salt) — 같은 시점 저장/불러오기면 같은 결과.
 // - AI는 사용자 스카우트 평가(p.est/estCeil)를 보지 않는다. 화면에는 지명 이유(BPA/니즈)와 빅보드 대비 괴리만 표시.
-const SCB_KO = { H: '스카우팅 투자 큼', M: '스카우팅 투자 보통', L: '스카우팅 투자 작음' };
 const teamScoutTier = t => { const h = hrand('scb', t); return h < .3 ? 'H' : h < .75 ? 'M' : 'L'; };
 const SIT = [[25, .75, .2], [38, .6, .3], [45, .4, .45], [55, .25, .6], [99, .15, .7]];   // [승수 이하, BPA 가중치, 현재 기량 비중]
 function teamSit(t) { const w = (G.wins && G.wins[t] != null) ? G.wins[t] : 41; return SIT.find(x => w <= x[0]); }
@@ -6292,7 +6281,6 @@ const OL_L = {   // 키: [이름, 경기 수, 정규 시작·끝(10월 1일부�
   BJ: ['일본 B리그', 60, 2, 210, 8, [3, 3, 3], 82, { 'Utsunomiya Brex': 6, 'Ryukyu Golden Kings': 5, 'Alvark Tokyo': 5, 'Chiba Jets': 5, 'Nagoya Diamond Dolphins': 3, 'Shimane Susanoo Magic': 3, 'Hiroshima Dragonflies': 3, 'Sunrockers Shibuya': 2, 'Seahorses Mikawa': 2, 'Kawasaki Brave Thunders': 0, 'Yokohama B-Corsairs': 0, 'Gunma Crane Thunders': 1, 'Osaka Evessa': -1, 'Levanga Hokkaido': -2, 'Sendai 89ers': -1, 'Kyoto Hannaryz': -2, 'Akita Northern Happinets': -2, 'SAN-EN NeoPhoenix': 0, 'Ibaraki Robots': -3, 'Shiga Lakes': -3, 'Koshigaya Alphas': -2, 'Altiri Chiba': -3, 'Fighting Eagles Nagoya': -1, 'Toyama Grouses': -3, 'Nagasaki Velca': 0, 'Saga Ballooners': -1 }, -1],
   CBA: ['중국 CBA', 42, 14, 170, 8, [5, 5, 7], 100, { 'Liaoning Flying Leopards': 6, 'Guangdong Southern Tigers': 5, 'Zhejiang Lions': 4, 'Beijing Ducks': 4, 'Zhejiang Golden Bulls': 3, 'Xinjiang Flying Tigers': 3, 'Shanghai Sharks': 3, 'Shenzhen Leopards': 2, 'Shanxi Loongs': 2, 'Shandong Hi-Speed': 1, 'Beijing Royal Fighters': 0, 'Qingdao Eagles': 0, 'Jilin Northeast Tigers': -2, 'Guangzhou Loong Lions': -2, 'Tianjin Pioneers': -3, 'Fujian Sturgeons': -3, 'Jiangsu Dragons': -4, 'Sichuan Blue Whales': -4, 'Nanjing Monkey Kings': -2, 'Ningbo Rockets': -4 }, -2]
 };
-const OL_DOM = { EL: null, ACB: 'ACB', LNB: 'LNB', BBL: 'BBL', LBA: 'LBA', ABA: 'ABA', NBL: 'NBL', BJ: 'BJ', CBA: 'CBA' };
 const OL_ALIAS = { 'SE Melbourne': 'SE Melbourne Phoenix' };
 const OL_BYLG = { '스페인 ACB': 'ACB', '프랑스 LNB': 'LNB', '독일 BBL': 'BBL', '아드리아틱 ABA': 'ABA', '이탈리아 LBA': 'LBA', '유로리그': 'EL', '호주 NBL(넥스트 스타)': 'NBL', '일본 B리그': 'BJ', '중국 CBA': 'CBA' };
 const OL_PO = { 4: [[0, 3], [1, 2]], 8: [[0, 7], [3, 4], [1, 6], [2, 5]] };
@@ -7115,7 +7103,6 @@ function ownerPayLine() { const o = G.ob, A = OWN_ARCH[o.arch]; let g = A.base +
 function ownerInvLine() { const A = OWN_ARCH[G.ob.arch]; return Math.round(clamp(A.inv * (1 + (G.metrics.owner - 55) * .01) * (typeof finInvMul === 'function' ? finInvMul() : 1), 1, A.invCap) * price(G.year) * 2) / 2; }
 function ownerScoutLine() { const A = OWN_ARCH[G.ob.arch]; return Math.round(clamp(A.sc + (G.metrics.owner - 55) * .02, 3, A.scCap) * 10) / 10; }
 const ownerPayCap = () => Math.min(P.AP2 * price(G.year) * .995, (P.CAP + (P.AP2 - P.CAP) * OWN_ARCH[G.ob.arch].cap) * price(G.year));
-const ownerPay = () => { const o = ensureOwner(); return o ? o.pay : null; };
 const ownerScout = () => { const o = ensureOwner(); return o ? o.scout : 0; };
 const ownerTripSp = () => (G && G.ob ? G.ob.tripSp : 0);
 function ownerSeason() {   // 새 시즌(프리시즌) 예산 설정
@@ -7674,7 +7661,6 @@ function slSetup() {
   addMsg({ from: '스카우트팀', title: '서머리그 초청 · 미지명 신인 시장', body: `드래프트에서 지명받지 못한 신인 ${n}명이 자유계약 대상입니다.\n① 영입·계약 > 서머리그에서 최대 ${SL_INV}명을 우리 서머리그 팀에 초청하거나, 바로 투웨이·Exhibit 10(캠프 계약)·최저 2년 계약을 맺을 수 있습니다.\n② 서머리그는 오프시즌 2일차에 열립니다(라스베이거스 방식: 팀당 4경기 뒤 상위 4팀 준결승·결승, 나머지는 순위전 1경기). 우리 루키·2년차·투웨이 선수도 출전하고, 상위 지명 신인은 실제처럼 몇 경기 뛴 뒤 쉬기도 합니다.\n③ 끝나면 우리 초청 선수와는 오프시즌 ${SL_WIN_DAY}일차까지 독점 협상할 수 있습니다. 그 뒤엔 리그 전체 경쟁입니다.` });
 }
 // AI 오프시즌 FA·투웨이 채우기가 서머리그 전에 미지명 신인을 데려가지 않도록 (engine/twoway에서 확인)
-const slHeld = p => !!(p && p.slHold && G.sl && G.sl.st === 'inv');
 
 // ── 출전 명단 ──
 function slRoster(t) {
@@ -8604,7 +8590,6 @@ function osWill(p, t, o = {}) {
   if (o.push) w -= 3 * o.push;
   return { w, why };
 }
-const osWillWord = w => w >= 15 ? '적극적으로 오고 싶어 합니다' : w >= 0 ? '합류할 뜻이 있습니다' : w >= -12 ? '망설이고 있습니다' : '해외에 남는 쪽으로 기울어 있습니다';
 const osWillSelf = w => w >= 15 ? '꼭 NBA에서 뛰고 싶습니다.' : w >= 0 ? '합류할 생각이 있습니다.' : w >= -12 ? '아직 마음을 정하지 못했습니다.' : '솔직히 올해는 남고 싶습니다.';
 const osOpen_ = () => ['draft', 'off', 'pre'].includes(G.phase);
 
@@ -8867,7 +8852,6 @@ function dhTier(c, r) {
   if (r.pass || !c.k) return null; const s = r.s; if (!s || s.k === 'out') return 'out';
   if (s.as || s.a || s.mvp) return 'star'; if (s.mpg >= 26) return 'st'; if (s.mpg >= 14) return 'rot'; if (s.mpg > 0) return 'bench'; return 'rsv';
 }
-const dhExpect = n => n <= 5 ? 4 : n <= 14 ? 3 : n <= 30 ? 2 : 1;
 /* 순번별 기대치 판정(2026-12-19 사용자 정의): "최상위 픽은 기대치가 최소 올스타·올-NBA급이니 그 정도 안 되면 버스트",
    "로터리·중후반 픽은 주전급으로만 안착해도 성공", "2라운더·언드래프티는 살아만 있어도 스틸, 올스타 이상이면 대형 스틸".
    1~3순위: 3년 뒤 로테이션 이하 또는 4년 뒤 올스타급 미만 = 버스트. 4~14순위: 4년 뒤 주전급 미만 = 버스트(2~3년 뒤 벤치 이하는 기대 미달), 스타급 = 기대 이상.
@@ -9896,7 +9880,7 @@ function hcOffer(id, sal, yrs, auto) {   /* sal: 현재 달러 M$ */
    - 주 난수 미사용(hrand) — 경기 한 판의 주 난수 호출 수 불변. tactics.js 다음에 로드. */
 
 const GC_LG = { pf: 19.9, fga: 89.1, tpa: 37.0, fta: 23.5, fg: .471, tp: .360, ft: .783, stl: 8.4, blk: 4.8, tov: 14.5, src: 'Basketball-Reference NBA League Averages – Per Game, 2025-26 정규시즌 (2026-12-10 열람)' };
-/* 플레이오프 목표: Basketball-Reference 2026 NBA Playoffs 팀 경기당 리그 평균(2026-12-10 열람) — 득점 수준은 engine.js PO_PTS_K */
+/* 플레이오프 목표: Basketball-Reference 2026 NBA Playoffs 팀 경기당 리그 평균(2026-12-10 열람) */
 const GC_PO = { pf: 22.0, pts: 107.9, fga: 85.1, tpa: 34.4, fta: 24.8, fg: .452, tp: .348, ft: .768, stl: 8.0, blk: 5.1, tov: 14.4, ast: 23.3, reb: 42.5, src: 'Basketball-Reference 2026 NBA Playoffs Summary 팀 경기당 리그 평균 (2026-12-10 열람)' };
 function gcMins(m, T, cap) {   /* 정수 분, 합 = T(240 + 25×연장), 1인 상한 cap */
   const fl = m.map(x => Math.min(cap, Math.floor(x))); let rem = T - fl.reduce((a, b) => a + b, 0);
@@ -10656,7 +10640,7 @@ function smaxElig(p, t = p && p.team) {
   const rec = desAward(p); if (!rec) return null;
   return { rec, sal: capNow() * (typeof lbMaxP === 'function' ? lbMaxP(10) : SMAX_PCT), yos, est: birdN(p).est };
 }
-/* 슈퍼맥스·지정 루키 연장 공통 수상 기준 — 룰_CBA재정 §79-B [자격 기준 — 정본]. 수상은 65경기 필터를 통과한 것만 기록된다(awPool).
+/* 슈퍼맥스·지정 루키 연장 공통 수상 기준 — 룰_CBA재정 §79-B [자격 기준 — 정본]. 수상은 65경기 필터를 통과한 것만 기록된다(awElig).
    ① All-NBA(1~3팀) 직전 시즌 또는 직전 3시즌 중 2회 ② DPOY 직전 시즌 또는 3시즌 중 2회 ③ MVP 직전 3시즌 중 1회. 충족한 기록 배열, 아니면 null */
 function desAward(p) {
   const Y = G.year, r = ((p && p.hon && p.hon.y) || []).filter(e => e.y >= Y - 3 && e.y < Y && SMAX_K[e.k]); if (!r.length) return null;
@@ -11400,7 +11384,6 @@ function atAll() {
   const L = [...M.values()]; for (const r of L) if (r.sc == null || r.act) r.sc = atScore(r);
   AT_C = { ck, g: G, L }; return L;
 }
-const atVal = (r, i, po) => (po ? r.po : r.N) ? (po ? r.po : r.N)[i] : 0;
 /* 통산 순위: cat(AT_CAT 키 또는 ws·pts_g·trb_g·ast_g·fg·ft3·ft), opt.act 현역만 · opt.po 플레이오프(게임 시즌만) */
 function atBoard(cat, opt = {}, L0) {   /* L0: 기록 목록을 직접 줄 때(순위표 다시 짓기) */
   let L = L0 || atAll(); if (opt.act) L = L.filter(r => r.act && !r.fa); if (opt.po) L = L.filter(r => r.po && r.po[0]);
@@ -11422,7 +11405,6 @@ function atSeasonBoard(cat) {
   const L = A.concat(B).sort((a, b) => b.v - a.v).slice(0, 25); L.forEach((z, i) => { z.rk = i + 1; }); return L;
 }
 const AT_SCAT = ['pts', 'trb', 'ast', 'stl', 'blk', 'x3p', 'pts_g', 'trb_g', 'ast_g', 'stl_g', 'blk_g', 'x3p_g'];
-const AT_SSK = { pts: 'pts', trb: 'reb', ast: 'ast', stl: 'stl', blk: 'blk', x3p: 'tpm' };
 /* 시즌 끝(labelsAndHist 뒤): 한 시즌 기록 갱신 · GOAT 순위 변화 소식 */
 function atSeasonEnd() {
   if (!G) return; G.ats = G.ats || {}; const Y = atYr(G.year), news = [];
@@ -11958,9 +11940,6 @@ function cupFinal(S) {
   if (w === G.user) { G.metrics.fan = Math.min(100, G.metrics.fan + 3); if (G.metrics.media != null) G.metrics.media = Math.min(100, G.metrics.media + 2); }
   else if (l === G.user) G.metrics.fan = Math.min(100, G.metrics.fan + 1);
 }
-/* 우리 팀 경기 표시용: 그날 경기가 컵 경기인지 */
-function cupTag(S, d, h, a) { if (!cupOn(S)) return ''; const C = S.cup, k = h + '_' + a;
-  if (C.gd[d] && C.gd[d].includes(k)) return '컵 조별'; if (d === CUP_QF && (C.qf || []).some(p => p[0] === h && p[1] === a)) return '컵 8강'; if (d === CUP_SF && (C.sf || []).some(p => p[0] === h && p[1] === a)) return '컵 4강'; return ''; }
 
 /* 부상 치료 선택: 수술 vs 보존 재활(실제 NBA 의료진·선수가 고르는 대표 사례 5가지).
    근거(설계 추정, 스포츠의학 일반 기준): 반월판 절제술 4~6주 vs 봉합술 4~6개월(장기적으로 무릎 보존) ·
@@ -12160,7 +12139,6 @@ async function loadFromString(s) {   // 검증을 모두 통과해야 G를 바�
   return { ok: true, legacy: u.legacy, head: u.head, msg: u.legacy ? '구형식 세이브를 불러왔습니다(무결성 정보 없음 — 다음 저장부터 검사합니다).' : '불러왔습니다(무결성 확인).' };
 }
 async function loadSlot(k) { const s = lsGet(k); if (!s) { SAVE_RES = { ok: false, msg: '빈 슬롯입니다.' }; return false; } const r = await loadFromString(s); SAVE_RES = r; if (r.ok) SAVE_LAST = { k, rev: G.rev }; return r.ok; }
-function slotInfo(k) { return lsGet(k) ? true : false; }
 async function slotMeta(k) {
   const s = lsGet(k); if (!s) return null; const h = saveHead(s); if (h) return { meta: h.meta, t: h.t, rev: h.rev, gid: h.gid, ok: true };
   try { const o = JSON.parse(await ungz(s)); return { meta: o.meta, t: o.t, legacy: true }; } catch (e) { return { meta: '(읽을 수 없는 세이브)', t: 0, bad: true }; }
@@ -13288,8 +13266,6 @@ function digestHtml() {
    - 항목은 모두 클릭하면 관련 화면으로 간다(소식함 해당 메시지·선수단·협상 대화·재정·FA 시장·드래프트룸·게임 플랜).
    - 숫자는 공개 정보(순위·경기 수·마감까지 남은 경기·페이롤)만. 피로·케미·핫시트·구단주 신뢰·AI 평가는 말로만 — 값은 계산에 쓰되 화면에 내지 않는다.
    - '관심 선수'는 이 카드가 아니라 홈의 별도 카드(`watch.js`)로 있고, 관심 선수의 이적·부상·복귀·보도는 소식함 '리그 소식'(발신 '관심 선수')으로 와서 ③의 리그 소식에도 나온다. */
-const BR_TONE = { bad: '지금', gold: '곧', ok: '' };
-const brLeft = d => d <= 0 ? '오늘' : d === 1 ? '내일' : `${d}경기 뒤`;
 function brItem(o) {   /* {tone, t, s, a: {act, v, sub, label}} */
   const act = o.a ? btn(o.a.label || '열기', o.a.act, { s: 1, v: o.a.v, sub: o.a.sub }) : '';
   return `<div class="bi ${o.tone || ''}"><div class="bt"><b>${o.t}</b>${o.s ? `<span class="small muted">${o.s}</span>` : ''}</div>${act}</div>`;
@@ -13715,7 +13691,7 @@ const $ = s => document.querySelector(s);
 const hue = t => (t * 47 + 8) % 360;
 const logo = (t, c = '') => { const a = ABBR[t]; return `<span class="logo ${c}" style="background:hsl(${hue(t)},55%,36%)"><img src="${LOGOS[a]}" alt="${a}"><b>${a}</b></span>`; };
 const chip = l => l ? `<span class="chip c-${l}">${l}</span>` : '';
-const sigNow = p => o2kSig(p.est, p.sdN != null ? p.sdN : p.sig * .6 * (p.m || 1)), sigCeil = p => o2kSig(p.estCeil, p.sdC != null ? p.sdC : p.sig * (p.m || 1));   /* 화면 눈금(2K식, game.js o2k) 기준 ± */
+const sigCeil = p => o2kSig(p.estCeil, p.sdC != null ? p.sdC : p.sig * (p.m || 1));   /* 화면 눈금(2K식, game.js o2k) 기준 ± */
 
 function toast(t) { UI.toast = t; render(); setTimeout(() => { if (UI.toast === t) { UI.toast = null; render(); } }, 2800); }
 function go(p, sub) { if (UI.modal && UI.modal.t === 'team') UI.modal = null; histPush(p); if (p === 'inbox') UI.digest = null; UI.page = p; if (sub) UI.tab[p] = sub; else if (p === 'roster') UI.tab.roster = 'list';   /* 다른 화면에서 오면 명단부터(체력·휴식·부상자 안내가 명단 탭에 있음) */ UI.menu = false; render(); const m = $('.main'); if (m) m.scrollTop = 0; }

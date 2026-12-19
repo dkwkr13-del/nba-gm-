@@ -13,7 +13,7 @@
    - 주 난수 미사용(hrand) — 경기 한 판의 주 난수 호출 수 불변. tactics.js 다음에 로드. */
 
 const GC_LG = { pf: 19.9, fga: 89.1, tpa: 37.0, fta: 23.5, fg: .471, tp: .360, ft: .783, stl: 8.4, blk: 4.8, tov: 14.5, src: 'Basketball-Reference NBA League Averages – Per Game, 2025-26 정규시즌 (2026-12-10 열람)' };
-/* 플레이오프 목표: Basketball-Reference 2026 NBA Playoffs 팀 경기당 리그 평균(2026-12-10 열람) — 득점 수준은 engine.js PO_PTS_K */
+/* 플레이오프 목표: Basketball-Reference 2026 NBA Playoffs 팀 경기당 리그 평균(2026-12-10 열람) */
 const GC_PO = { pf: 22.0, pts: 107.9, fga: 85.1, tpa: 34.4, fta: 24.8, fg: .452, tp: .348, ft: .768, stl: 8.0, blk: 5.1, tov: 14.4, ast: 23.3, reb: 42.5, src: 'Basketball-Reference 2026 NBA Playoffs Summary 팀 경기당 리그 평균 (2026-12-10 열람)' };
 function gcMins(m, T, cap) {   /* 정수 분, 합 = T(240 + 25×연장), 1인 상한 cap */
   const fl = m.map(x => Math.min(cap, Math.floor(x))); let rem = T - fl.reduce((a, b) => a + b, 0);

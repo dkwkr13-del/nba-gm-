@@ -64,7 +64,6 @@ function dhTier(c, r) {
   if (r.pass || !c.k) return null; const s = r.s; if (!s || s.k === 'out') return 'out';
   if (s.as || s.a || s.mvp) return 'star'; if (s.mpg >= 26) return 'st'; if (s.mpg >= 14) return 'rot'; if (s.mpg > 0) return 'bench'; return 'rsv';
 }
-const dhExpect = n => n <= 5 ? 4 : n <= 14 ? 3 : n <= 30 ? 2 : 1;
 /* 순번별 기대치 판정(2026-12-19 사용자 정의): "최상위 픽은 기대치가 최소 올스타·올-NBA급이니 그 정도 안 되면 버스트",
    "로터리·중후반 픽은 주전급으로만 안착해도 성공", "2라운더·언드래프티는 살아만 있어도 스틸, 올스타 이상이면 대형 스틸".
    1~3순위: 3년 뒤 로테이션 이하 또는 4년 뒤 올스타급 미만 = 버스트. 4~14순위: 4년 뒤 주전급 미만 = 버스트(2~3년 뒤 벤치 이하는 기대 미달), 스타급 = 기대 이상.

@@ -138,7 +138,6 @@ const engCacheSnap = () => ENG_CACHES.map(c => c.snap());
 function engCacheLoad(S) { ENG_CACHES.forEach((c, i) => c.load(S[i])); }
 const nextId = () => ++G.nid;
 const FV = o => { o = clamp(o, 70, 99); return interp(P.FV.map(([a, v]) => [a, Math.log(v)]), o) && Math.exp(interp(P.FV.map(([a, v]) => [a, Math.log(v)]), o)); };
-const ageCoef = a => a <= 24 ? 1.10 : a <= 27 ? 1.05 : a <= 30 ? 1.0 : a <= 33 ? .92 : a <= 36 ? .82 : .7;
 /* 샐러리캡 변동(2026-12-18): 예전엔 해마다 똑같이 7%. 실제 캡은 해마다 다르다 — 2017-18 +5.3% · 18-19 +2.8% · 19-20 +7.1% · 20-21 0%(코로나) · 21-22 +3.0% ·
    22-23 +10.0% · 23-24 +10.0% · 24-25 +3.4%... 실제 순서: 99.093→101.869→109.140→109.140→112.414→123.655→136.021→140.588→154.647→164.961($M). 2023 CBA는 한 해 인상을 10%로 묶고(스무딩),
    새 중계권 계약(2025-26~) 아래 리그 전망은 해마다 7% 안팎. → 인상률 = 7% + N(0, 2%), 2~10%로 자른다(리그 시드 해시, 주 난수 미사용, 평균 7%라 장기 물가 그대로. 2~10% 자르기로 깎이는 몫 +0.06%p 보정). 이 규칙 전에 만든 저장(G.capV 없음)은 예전처럼 해마다 7%.
@@ -752,7 +751,6 @@ function newLeague(seed, user) {
    이전 .0045·[.6,.9,.98]은 주전이 시즌 평균 약 78경기를 뛰어 실제보다 결장이 훨씬 적었다 — B-Ref 2023-24~2025-26(2026-12-11 열람) 경기당 30분+ 선수 평균 57~66경기,
    25~30분 59~64경기. 발생률·분포는 설계 추정(트레이드 공백·로테이션 이탈·탱킹 휴식은 따로 모델링하지 않아 시뮬 30분+ 평균은 약 67경기). 시즌 아웃 비율은 1%로 낮춰 시즌당 약 6~8건. */
 const INJ_DAY = () => P.INJ_DAY != null ? P.INJ_DAY : .016, INJ_LEN = () => P.INJ_LEN || [.45, .8, .99];
-const INJ_TXT = ['발목 염좌', '무릎 타박상', '햄스트링 긴장', '허리 통증', '손가락 골절', '어깨 부상', '종아리 근육 파열', '안면 타박'];
 /* 부상 모델 — 룰_선수시스템 §54 (2026-12-11 실제 NBA 기준 보정)
    INJ_P: 로스터 선수 1인·1경기당 부상 확률, ILL_P: 질병(독감 등). 보정 곱(시설·스태프·전술·피로·원정·백투백)은 여기에 곱한다.
    등급 비중 43/44/8/3.5/1.5, 5등급(시즌 아웃) 유형 ACL 35% / 아킬레스 20% / 기타 45%. 부위 비중은 Morikawa 2022 + 추정. */
@@ -1186,9 +1184,9 @@ function wpPre(S, h, a, e) { return e + WP_K * (strength(S, h) - strength(S, a))
 const PX_HOME = 2.3;   /* 홈 이점(점): 기존 엔진 값 유지 — 실제 NBA 홈 득실 차 약 +2~2.5 */
 /* 플레이오프 득점 수준: Basketball-Reference 2026 NBA Playoffs 팀 경기당 리그 평균 107.9점(Pace 95.7) ÷ 2025-26 정규시즌 115.6점(2026-12-10 열람) = 0.933.
    변동 축소 0.88은 '하드한 경기·접전이 많다'를 반영한 설계 추정값(접전은 tactics.js tacClutch가 가른다). */
-const PO_PTS_K = 107.9 / 115.6, PO_NOISE_K = .88;
+const PO_NOISE_K = .88;
 /* 연장: 동점이면 5분 연장(240분 + 25분). 연장 끝에도 동점일 확률 13%(설계 추정 — 실제 NBA 연장 경기 중 2차 연장 비율 근사, 출처 미확인), 룰_경기엔진 '최대 3OT' */
-const OT_AGAIN = .13, OT_MAX = 3;
+const OT_MAX = 3;
 /* 플레이오프 시리즈 컨디션(설계값): 시리즈마다 팀별 정규분포 N(0,1) × PO_FORM_SD 점을 그 시리즈 모든 경기 기대 점수 차에 더한다. 해시라 주 난수를 쓰지 않고, 같은 시리즈는 언제 치러도 같다.
    크기는 '정규시즌 최고 승률 팀 우승 비율' 실제 약 33%(룰_경기엔진 [ENG-PX] 출처)에 맞춘 값 */
 const PO_FORM_SD = 2.5;
@@ -1421,7 +1419,6 @@ function awardsLine(aw) {   /* 어워드 화면용 시즌 기록 한 줄(공개 
    MVP·DPOY·MIP·All-NBA에 적용(신인왕 제외). 자격자가 너무 적으면(옛 저장·짧은 시즌) 40경기 기준으로 되돌린다. */
 const awCnt = s => (s.g20 || 0) + Math.min(2, s.g15 || 0);
 function awElig(p) { const s = p.ss; if (!s) return false; const G65 = typeof lbG65 === 'function' ? lbG65() : 65; if (s.g20 == null && s.g15 == null) return s.g >= G65; const c = awCnt(s); if (c >= G65) return true; const e = s.se; return !!(e && e.c >= 62 && e.c >= .85 * e.d); }
-function awPool(n) { const all = allPlayers().filter(p => p.ss && p.ss.g >= 40), el = all.filter(awElig); return el.length >= n ? el : all; }
 function awards() {   /* 시즌 수상: 기자 100명 투표(awards.js awvVote — 정규시즌 끝에 투표, 플레이오프 중 발표). 예전 형식(상 이름 → 선수 id)으로 돌려준다 */
   if (typeof awvResult === 'function') return awvResult();
   return {};

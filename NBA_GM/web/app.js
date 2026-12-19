@@ -5,7 +5,7 @@ const $ = s => document.querySelector(s);
 const hue = t => (t * 47 + 8) % 360;
 const logo = (t, c = '') => { const a = ABBR[t]; return `<span class="logo ${c}" style="background:hsl(${hue(t)},55%,36%)"><img src="${LOGOS[a]}" alt="${a}"><b>${a}</b></span>`; };
 const chip = l => l ? `<span class="chip c-${l}">${l}</span>` : '';
-const sigNow = p => o2kSig(p.est, p.sdN != null ? p.sdN : p.sig * .6 * (p.m || 1)), sigCeil = p => o2kSig(p.estCeil, p.sdC != null ? p.sdC : p.sig * (p.m || 1));   /* 화면 눈금(2K식, game.js o2k) 기준 ± */
+const sigCeil = p => o2kSig(p.estCeil, p.sdC != null ? p.sdC : p.sig * (p.m || 1));   /* 화면 눈금(2K식, game.js o2k) 기준 ± */
 
 function toast(t) { UI.toast = t; render(); setTimeout(() => { if (UI.toast === t) { UI.toast = null; render(); } }, 2800); }
 function go(p, sub) { if (UI.modal && UI.modal.t === 'team') UI.modal = null; histPush(p); if (p === 'inbox') UI.digest = null; UI.page = p; if (sub) UI.tab[p] = sub; else if (p === 'roster') UI.tab.roster = 'list';   /* 다른 화면에서 오면 명단부터(체력·휴식·부상자 안내가 명단 탭에 있음) */ UI.menu = false; render(); const m = $('.main'); if (m) m.scrollTop = 0; }
