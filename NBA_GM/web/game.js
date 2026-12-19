@@ -170,7 +170,7 @@ function endReg() {
   const S = G.S; for (const t in G.teams) for (const p of G.teams[t]) { if (p.ss && p.ss.g >= 10) { p.ppg = p.ss.pts / p.ss.g; p.mpg = p.ss.min / p.ss.g; } }
   if (typeof frzSeason === 'function' && G.picks) frzSeason();   // 동결 픽: 정규시즌 종료 시점 2차 에이프런 판정(picks.js)
   if (typeof trqSeasonEnd === 'function') trqSeasonEnd();
-  G.po = playoffsAll(); G.phase = 'po'; G.t = 0; G.poShown = 0; if (typeof wkAIPlan === 'function') wkAIPlan();   // AI 구단 개인 워크아웃 일정(workout.js)
+  if (typeof awvVote === 'function') awvVote(); G.po = playoffsAll(); G.phase = 'po'; G.t = 0; G.poShown = 0; if (typeof wkAIPlan === 'function') wkAIPlan();   // AI 구단 개인 워크아웃 일정(workout.js)
   if (G.user == null) return;
   const st = standings(conf(me())), rk = st.indexOf(me()) + 1; say(`정규시즌 종료 — 우리 팀 ${S.rec[me()][0]}승 ${S.rec[me()][1]}패 (컨퍼런스 ${rk}위)`, 'hot'); if (rk >= 7 && rk <= 10) say(rk <= 8 ? `플레이인 토너먼트 ${rk}위 — 7-8위전에서 이기면 7번 시드, 지면 한 번 더 기회` : `플레이인 토너먼트 ${rk}위 — 9-10위전에서 지면 탈락, 이기면 8번 시드 결정전`, 'hot');
 }
@@ -191,12 +191,12 @@ function poReveal() {
   const po = G.po;
   if (po.mode === 'day') {   // 경기별 진행: 하루에 진행 중인 시리즈마다 1경기
     const r = po.ran, done = poPlayDay(); if (done === 'pause') return 'pause'; G.t = po.day; if (typeof lotTick === 'function') lotTick(); for (const s of done) say(`[${po.rounds[s.round]}] ${ABBR[s.w]} def. ${ABBR[s.l]} ${s.x}-${s.y}`, s.w === me() || s.l === me() ? 'hot' : 'news');
-    if (po.ran > r) { G.poShown = po.ran; if (r === 3 && po.fmvp) say(`🏅 파이널 MVP: ${po.fmvp.n} (${ABBR[po.fmvp.t]}) — 파이널 평균 ${(po.fmvp.pts / po.fmvp.g).toFixed(1)}점 ${(po.fmvp.reb / po.fmvp.g).toFixed(1)}리바 ${(po.fmvp.ast / po.fmvp.g).toFixed(1)}어시`, 'hot'); if (po.ran >= 4) finishSeason(); }
+    if (typeof awvTick === 'function') awvTick(); if (po.ran > r) { G.poShown = po.ran; if (r === 3 && po.fmvp) say(`🏅 파이널 MVP: ${po.fmvp.n} (${ABBR[po.fmvp.t]}) — 파이널 평균 ${(po.fmvp.pts / po.fmvp.g).toFixed(1)}점 ${(po.fmvp.reb / po.fmvp.g).toFixed(1)}리바 ${(po.fmvp.ast / po.fmvp.g).toFixed(1)}어시`, 'hot'); if (po.ran >= 4) finishSeason(); }
     return; }
   const r = G.poShown; if (typeof poRound === 'function') poRound(r); const names = po.rounds[r];
   for (const s of po.series.filter(x => x.round === r)) say(`[${names}] ${ABBR[s.w]} def. ${ABBR[s.l]} ${s.x}-${s.y}`, s.w === me() || s.l === me() ? 'hot' : 'news');
   if (r === 3 && po.fmvp) say(`🏅 파이널 MVP: ${po.fmvp.n} (${ABBR[po.fmvp.t]}) — 파이널 평균 ${(po.fmvp.pts / po.fmvp.g).toFixed(1)}점 ${(po.fmvp.reb / po.fmvp.g).toFixed(1)}리바 ${(po.fmvp.ast / po.fmvp.g).toFixed(1)}어시`, 'hot');
-  G.poShown++; G.t = G.poShown; if (typeof lotTick === 'function') lotTick(); if (G.poShown >= 4) finishSeason();
+  G.poShown++; G.t = G.poShown; if (typeof awvTick === 'function') awvTick(G.poShown >= 4); if (typeof lotTick === 'function') lotTick(); if (G.poShown >= 4) finishSeason();
 }
 function finishSeason() {
   if (G.user == null) { finishSeasonIdle(); return; }

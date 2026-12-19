@@ -231,7 +231,7 @@ function hcAfterTrade(t, inS, outS, payAfter, outL = []) {   /* 거래 뒤 캡 �
   if (inS > outS + e) hcSet(t, 1); if (L.length >= 2 && inS > mx + e) hcSet(t, 2); }
 const seasonLabel = (y = G.year) => (2026 + y) + '-' + String((27 + y) % 100).padStart(2, '0');
 const allPlayers = () => Object.values(G.teams).flat();
-const payroll = t => G.teams[t].reduce((a, p) => a + p.sal, 0) + (typeof deadOf === 'function' ? deadOf(t) : 0);   // 데드캡 포함
+const payroll = t => G.teams[t].reduce((a, p) => a + p.sal, 0) + (typeof deadOf === 'function' ? deadOf(t) : 0) + (typeof incCap === 'function' ? incCap(t) : 0);   // 데드캡·달성 가능성 높은 수상 보너스(awards.js) 포함
 const fmt = x => '$' + x.toFixed(1) + 'M';
 
 function usgCeil(ovr, arch) { return clamp(.175 + (ovr - 70) * .006 + usgBonus(arch) + gauss(0, .02), .14, .36); }
@@ -677,7 +677,7 @@ function offseasonRest(inst) {
         if (p.ext && p.years <= 0) { if (typeof extActivate === 'function') extActivate(p, Y); else { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; p.sched = null; p.rookie = false; } }   /* 연장 조건(인상·옵션·키커): cdetail.js */
         else if (sch && p.years > 0 && p.sched.length > 1) { p.sched.shift(); p.sal = p.sched[0]; }   // 실제 계약: 확정 연봉표 그대로 (명목 $)
         else { p.sched = null; if (p.years > 0 && !p.rookie) p.sal *= raiseOf(p); } }
-      if (rnd() < retireProb(p, R)) { R.splice(R.indexOf(p), 1); G.retired.push(`${p.name} (${p.age}세, ${typeof ABBR !== 'undefined' ? ABBR[+t] : t})`); if (G.retired.length > 40) G.retired.shift();
+      if (rnd() < retireProb(p, R)) { R.splice(R.indexOf(p), 1); { const hp = typeof hofPts === 'function' ? hofPts(p) : 0; G.retired.push(`${p.name} (${p.age}세, ${typeof ABBR !== 'undefined' ? ABBR[+t] : t}${hp >= 30 ? ` · 명예의 전당 점수 ${hp}` : ''})`); if (hp >= 50) say(`${p.name} 은퇴 — 명예의 전당 점수 ${hp}(${hofWord(hp)})`, 'hot'); } if (G.retired.length > 40) G.retired.shift();
         if (+t === G.user && typeof addMsg === 'function') addMsg({ from: '구단 프런트', title: `은퇴 발표: ${p.name}`, body: `${p.name}(${p.age}세)이(가) 현역 은퇴를 발표했습니다. 로스터 자리가 하나 비었습니다.` });
         if (+t === G.user || (p.lastPpg || 0) >= 10 || (p.real && p.age >= 35)) say(`[은퇴] ${p.name}(${p.age}세)이(가) 은퇴를 발표했습니다${+t === G.user ? ' — 우리 구단 선수' : ''}`, +t === G.user ? 'hot' : 'news'); }
     } }
@@ -782,7 +782,7 @@ function newSeason() {
   const sched = []; for (let r = 0; r < 82; r++) { const ts = [...Array(30).keys()]; for (let i = 29; i > 0; i--) { const j = Math.floor(rnd() * (i + 1));[ts[i], ts[j]] = [ts[j], ts[i]]; } const day = []; for (let i = 0; i < 30; i += 2) day.push([ts[i], ts[i + 1]]); sched.push(day); }
   const S = { sched, day: 0, inj: {}, rec: {}, streak: {}, allstar: null, deadlineDone: false, checked20: false, roles: null, mu: 0, sd: 1 }; const lk = typeof lbLockDays === 'function' ? lbLockDays() : 0; if (lk) S.lock = lk;   /* 직장 폐쇄 시즌 단축: 앞 경기일 취소(labor.js) */
   for (let t = 0; t < 30; t++) { S.rec[t] = [0, 0]; S.streak[t] = 0; }
-  const st = []; for (let t = 0; t < 30; t++) st.push(strength(S, t)); S.mu = st.reduce((a, b) => a + b, 0) / 30; S.sd = Math.sqrt(st.reduce((a, b) => a + (b - S.mu) ** 2, 0) / 30) || 1; return S;
+  const st = []; for (let t = 0; t < 30; t++) st.push(strength(S, t)); S.st0 = st.map(v => Math.round(v * 100) / 100); S.mu = st.reduce((a, b) => a + b, 0) / 30; S.sd = Math.sqrt(st.reduce((a, b) => a + (b - S.mu) ** 2, 0) / 30) || 1; return S;
 }
 const activeOf = (S, t) => { const H = (H0 => typeof glaAct === 'function' ? glaAct(S, H0) : H0)(G.teams[t].filter(p => !S.inj[p.id])), A0 = H.filter(p => !(S.dnp && !S.poOn && S.dnp[p.id])), A = A0.length < 9 ? H : A0;   /* 부상자가 많아 9명이 안 되면 그날 휴식은 취소 */   /* 정규시즌 그날 휴식(load.js) 제외 */ return typeof twActive === 'function' ? A.concat(twActive(S, t, A.length)) : A; };   // 투웨이: 정규시즌 콜업분 포함
 function strength(S, t) { const M = S.poOn && typeof poGMPG === 'function' ? poGMPG(t) : P.GMPG, act = promoteTargets(activeOf(S, t).sort((a, b) => b.ovr - a.ovr), t, M); const pen = typeof stfPen === 'function' ? stfPen : () => 0; return (A10 => { const Mm = S.poOn && typeof poMins === 'function' ? poMins(S, t, A10) : M, fp = S.poOn && typeof fatPen === 'function' ? fatPen : S._rl && typeof rlPen === 'function' ? rlPen : () => 0; return A10.reduce((a, p, i) => a + (p.ovr - 70 - pen(S, p) - fp(S, p)) * (Mm[i] || 0), 0); })(act.slice(0, 10)) / 240 + (typeof stfTeamAdj === 'function' ? stfTeamAdj(t) : 0); }
@@ -835,6 +835,7 @@ function boxRec(S, t, act, lines) {   /* 박스 한 줄씩 시즌(p.ss)·플레�
   act.forEach((p, i) => { const ln = lines[i]; let ss; if (po) { const R = p.ps = p.ps || []; ss = R[S.poRound || 0] = R[S.poRound || 0] || { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 }; } else { ss = p.ss; if (!ss) ss = p.ss = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, hi: 0 }; }
     ss.g++; if (!po) { if (st5.has(i)) ss.gs = (ss.gs || 0) + 1; if (ln.min >= 20) ss.g20 = (ss.g20 || 0) + 1; else if (ln.min >= 15) ss.g15 = (ss.g15 || 0) + 1; } ss.min += ln.min; ss.pts += ln.pts; ss.reb += ln.reb; ss.ast += ln.ast; ss.hi = Math.max(ss.hi, ln.pts); if (!po) { const f = ss.f10 = ss.f10 || []; f.push([ln.pts, ln.reb, ln.ast]); if (f.length > 10) f.shift(); }   /* 폼: 최근 10경기 박스(§75-A) */ if (!po && p.tw && typeof twPlayed === 'function') twPlayed(p, S);
     if (ln.fga != null) { ss.gx = (ss.gx || 0) + 1; for (const f of ['fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'stl', 'blk', 'tov', 'pf']) ss[f] = (ss[f] || 0) + ln[f]; if (ln.orb != null) ss.oreb = (ss.oreb || 0) + ln.orb; if (ln.fo) ss.fo = (ss.fo || 0) + 1; }
+    if (!po && ln.pm != null) { ss.pm = (ss.pm || 0) + ln.pm; if (ln.c) { ss.cg = (ss.cg || 0) + 1; ss.cp = (ss.cp || 0) + ln.c[0]; ss.cfa = (ss.cfa || 0) + ln.c[1]; ss.cfm = (ss.cfm || 0) + ln.c[2]; ss.cpm = (ss.cpm || 0) + ln.c[3]; } if (ln.d) { ss.dfa = (ss.dfa || 0) + ln.d[0]; ss.dfm = (ss.dfm || 0) + ln.d[1]; ss.dfx = Math.round(((ss.dfx || 0) + ln.d[2]) * 100) / 100; } }   /* 수상용 공개 기록: +/-·클러치(경기·득점·야투·+/-)·수비 상대 야투 */
     if (po) return;   // 플레이오프는 라운드 공개 전에 소식을 내지 않는다
     if (ln.pts >= 40) say(`${p.name}(${ABBR[t]}) ${ln.pts}점 폭발!`, 'hot'); else if (ln.pts >= 10 && ln.reb >= 10 && ln.ast >= 10) say(`${p.name}(${ABBR[t]}) 트리플더블 ${ln.pts}-${ln.reb}-${ln.ast}`, 'hot'); });
   return lines;
@@ -958,13 +959,13 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
         for (const j of I) { const pj = X[j].uw / tot, c = .8 * PX.ct * pj, k = (rd[j] - .8 * PX.ct) * pj; sh[j] += pj - rd[j] * pj; const oc = tc - X[j].ctw, ok = tk - X[j].kw;
           for (const i of I) if (i !== j) sh[i] += (oc > 0 ? c * X[i].ctw / oc : 0) + (ok > 0 ? k * X[i].kw / ok : 0); } }
       X.forEach((x, i) => { if (sh[i] > 0) x.uw *= Math.pow(tgt[i] / (sh[i] / m.mins[i]), .9); }); }
-    return { t, ...m, X, tb, SL, st: X.map(() => ({ min: 0, pts: 0, reb: 0, orb: 0, ast: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, stl: 0, blk: 0, tov: 0, pf: 0 })) }; });
+    return { t, ...m, X, tb, SL, st: X.map(() => ({ min: 0, pts: 0, reb: 0, orb: 0, ast: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, stl: 0, blk: 0, tov: 0, pf: 0, pm: 0, dfa: 0, dfm: 0, dfx: 0, cp: 0, cfa: 0, cfm: 0, cpm: 0, con: 0 })) }; });
   const ref = pxRef(), E = [ctx.e / 2, -ctx.e / 2], pace = (po ? PX.poPace : PX.pace) + ctx.pace, eff = po ? Math.log(PX.poEff) / .53 : 0, LEN = 2880 / (2 * pace) - .8;   /* 공격 리바운드 뒤 이어지는 플레이 시간(평균 약 6초) 만큼 첫 플레이를 줄인다 */
   const sc = [0, 0], Q = [[], []], OTL = [[], []]; let t = 0, ot = 0, lead2 = null, gb = null, end = 720, ps = [0, 0], off = R() < .5 ? 0 : 1; const tip = off;
   const CO = ctx.co || null, MOD = [null, null], CK = { run: 0, hack: 0, hold: 0, milk: 0, heave: 0 }; let pf = 1;
   const AI = ctx.ai && typeof aiCo === 'function' ? ctx.ai : null, PF = [1, 1], DC = [null, null], AD = [];   /* 경기 중 전술 조정(ingame.js aiCo): 쿼터 끝마다 양 팀 감독이 상황·상대 설정을 보고 바꾼다. 난수 대신 해시 — 바꾸지 않는 경기는 결과 그대로 */
   const TF = [0, 0], T2 = [0, 0], XP = [0, 0], LU = [new Map(), new Map()], K = globalThis.PXK || null; let tn = 0;   /* 팀 파울(이번 쿼터·마지막 2분), 다음 공격의 속공 기회, 측정용 계수(PXK — 테스트에서만) */
-  const WP = ctx.m0 != null ? [] : null; let wpM = 60;
+  const WP = ctx.m0 != null ? [] : null; let wpM = 60, clG = false;   /* clG: 클러치 상황(4쿼터·연장 마지막 5분, 5점 차 이내)이 한 번이라도 있었던 경기 — 수상 기록용(난수 미사용) */
   const EV = ctx.pbp ? [] : null, ev = (c, k, i, x, y) => { if (EV) EV.push(c * 2 + k, i == null || i < 0 ? 63 : i, x || 0, y || 0); };   /* 중계 기록(live.js): 우리 경기만. 난수를 쓰지 않으므로 결과는 그대로 */   /* 승리 확률(홈 기준) 기록: 1분마다 + 연장 끝 */   /* 직접 지휘(ingame.js): 쿼터 사이 결정. 결정이 없으면 아래 보정은 모두 0·1이라 결과가 그대로다(난수 호출 수도 같다) */
   const on = (k, sl) => k.SL ? (sl < 48 ? k.SL[sl] : k.OT) : null;
   const sum = (k, I, f) => I.reduce((s, i) => s + k.X[i][f], 0), pickW = (k, I, f) => { const tot = I.reduce((s, i) => s + k.X[i][f], 0); let u = R() * tot; for (const i of I) { u -= k.X[i][f]; if (u <= 0) return i; } return I[I.length - 1]; };
@@ -983,7 +984,7 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
     const sl = t < 2880 ? Math.min(47, Math.floor(t / 60)) : 48;
     if (!po && sl >= 42 && sl < 48 && gb == null) { const dd = Math.abs(sc[0] - sc[1]); if (GBG.some(([s0, m]) => sl >= s0 && dd >= m)) { gb = { s: sl, d: dd }; for (const k of TM) pxGarbage(k, sl, dd >= GBG_BIG); } }
     const O = TM[off], D = TM[1 - off], IO = on(O, sl), ID = on(D, sl);
-    const lub = !IO.some(i => O.X[i].bh), late = t >= 2580, diff = sc[off] - sc[1 - off], cS = late && Math.abs(diff) <= 5 ? clu(O, IO) - clu(D, ID) : 0, mo = MOD[off], md = MOD[1 - off], cO = mo || md ? coPoss(mo, md, O, D, IO, ID, sl) : null;
+    const lub = !IO.some(i => O.X[i].bh), late = t >= 2580, diff = sc[off] - sc[1 - off], clT = late && Math.abs(diff) <= 5, cS = clT ? clu(O, IO) - clu(D, ID) : 0, mo = MOD[off], md = MOD[1 - off], cO = mo || md ? coPoss(mo, md, O, D, IO, ID, sl) : null;
     const tr = t >= 2790 && t < 2880 && diff < 0 && diff >= -3 ? PX.kT : 0,   /* 마지막 1분 30초 1~3점 뒤진 공격: 동점·역전을 노리는 집중(실제 연장 비율 근사용 설계값) */
       sh = PX.kOff + eff + tr - PX.kL * clamp(diff, -25, 25) / 10 + E[off] * PX.kE + PX.kH * (sum(O, IO, 'imp') - sum(D, ID, 'imp')) + PX.kO * (sum(O, IO, 'ov') - sum(D, ID, 'ov')) + cS + (cO ? cO.sh : 0) - (lub ? PX.luS : 0), dP = (I => I.reduce((s, i) => s + D.X[i].dP, 0) / I.length)(ID) - ref.dP, dI = (I => I.reduce((s, i) => s + D.X[i].dI, 0) / I.length)(ID) - ref.dI;
     let dur = Math.max(4, LEN * PX.hcL * pf + (R() - .5) * 12), live = true, play = 0;
@@ -1000,7 +1001,7 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
       else if (rem <= 24 && diff >= -3) { dur = Math.max(.5, rem - 1 - R() * 2.5); CK.hold++; }   // ② 마지막 슛
       else if (diff <= -3 && rem <= 60) { dur = Math.min(rem, 4 + R() * 5); t3m = diff <= -3 && rem <= 30 ? 2.2 : 1.5; }   // ⑤ 빠른 공격
     }
-    const ip = 1 - off, s0 = sc[off]; let fb = false, nx = PX.trO, bon = false, pu = 0, rp = false;
+    const ip = 1 - off, s0 = sc[off], cB = clT ? IO.map(i => [O.st[i].pts, O.st[i].fga, O.st[i].fgm]) : null; if (clT) clG = true; let fb = false, nx = PX.trO, bon = false, pu = 0, rp = false;
     if (!fin && tn > 0 && R() < tn) { fb = true; dur = PX.trT + R() * 6; }   /* 속공: 스틸·수비 리바운드 직후 공격이 상대 수비가 서기 전에 끝난다(짧고, 골밑이 많고, 효율이 높다) */
     if (K) { K.pos++; if (fb) K.fb++; }
     if (EV) { const tt = Math.min(4095, Math.floor(t)); ev(0, off, 0, tt >> 6, tt & 63); }
@@ -1025,7 +1026,7 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
       else { const rw = fb ? PX.trR : PX.hcR * Math.max(.5, 1 + PX.rS * SP); three = R() < Math.min(.9, x.t3 * (fb ? PX.tr3 : PX.hc3) * (cO ? cO.t3 : 1) * t3m); z = three ? -1 : (u => { const a = x.cw[0] * rw, b = x.cw[1] - x.cw[0], T = a + b + (1 - x.cw[1]) * (hc ? PX.hcM : 1); u *= T; return u < a ? 0 : u < a + b ? 1 : 2; })(R());
         if (hc && !three && z < 2 && R() < clamp(PX.hpB + PX.hpK * (D.X[MT.hp.get(ui)].dI - ref.hd) / 10 - PX.hpS * SP, .05, .45)) {
           if (I2.length && R() < clamp(PX.koB * (.7 + .3 * clamp(x.ast / 18, 0, 2)) * (1 + PX.koS * SP), .05, .7)) { pas = ui; ui = pickW(O, I2, 'kw'); x = O.X[ui]; s = O.st[ui]; pt = 3; three = true; z = -1; } else hl = true; } }
-      const md = D.X[MT.md.get(ui)], hx = D.X[MT.hp.get(ui)], base = three ? x.p3 : x.zp[z],
+      const dj = MT.md.get(ui), md = D.X[dj], hx = D.X[MT.hp.get(ui)], base = three ? x.p3 : x.zp[z],
         dsh = three || z === 2 ? (pt === 3 ? -PX.kP * (1 - PX.mWp) * dP / 10 + PX.koE : -PX.kP * (PX.mWp * (md.dP - ref.dP) + (1 - PX.mWp) * dP) / 10 * (fb ? PX.trDf : 1))
           : -PX.kI * (PX.mWi * (md.dI - ref.dI) + (1 - PX.mWi) * dI) / 10 * (fb ? PX.trDf : 1) + PX.kSp * SP + (pt === 2 ? PX.ctE + PX.ctO * (x.ob - 60) / 10 : hc ? (hl ? -PX.hlE * (1 + (hx.dI - ref.hd) / 20) : PX.nhE) : 0);
       /* 슛 선택(xPTS, 2026-12-14): 하프코트 보통 슛은 기대 득점(성공 확률 × 2·3)이 기준보다 낮으면 슈팅 IQ에 따라 패스하고 다시 고른다(공격당 2번까지, 1번에 약 4초).
@@ -1034,9 +1035,9 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
       const pm = pxSig(pxLog(base) + sh - hv + dsh + (fb && !three ? PX.trE : 0) + (three ? PX.k3 - eff * PX.e3 : 0) + (cO ? (x.cs || 0) + trA + (z >= 0 && z < 2 ? cO.zin : 0) : 0) - (late ? PX.xsP : 0));   /* 플레이오프 효율 하락은 2점에 온전히, 3점엔 e3배(실제 3P% −0.012, FG% −0.019) */
       if (hc && !pt && !late && !fin && t3m === 1 && I2.length && R() < clamp(PX.xsK * (PX.xsT - pm * (three ? 3 : 2)), 0, PX.xsM) * clamp((x.siq - 35) / 40, .05, 1.4) * (1 - .5 * clamp((x.u - .22) / .12, 0, 1))) {
         pu++; rp = true; dur += PX.xsD; if (K) K.pu++; continue; }
-      rp = false; XP[off] += pm * (three ? 3 : 2); if (K && late) K.late++; s.fga++; if (three) s.tpa++;
+      rp = false; XP[off] += pm * (three ? 3 : 2); if (K && late) K.late++; s.fga++; if (three) s.tpa++; const dq = hv ? null : D.st[dj]; if (dq) { dq.dfa++; dq.dfx += base; }   /* 수비 상대 야투(공개 추적 기록: 가장 가까운 수비수의 상대 야투 수·성공·그 선수 평소 성공률 기대값) */
       if (K) { K.za[three ? 0 : z + 1]++; if (pt === 2) K.cut++; if (pt === 3) K.ko++; if (hl) K.hl++; }
-      if (R() < pm) { const pts = three ? 3 : 2; s.fgm++; if (three) s.tpm++; s.pts += pts; sc[off] += pts; if (K) K.zm[three ? 0 : z + 1]++;
+      if (R() < pm) { const pts = three ? 3 : 2; s.fgm++; if (three) s.tpm++; if (dq) dq.dfm++; s.pts += pts; sc[off] += pts; if (K) K.zm[three ? 0 : z + 1]++;
         if (K && pt) K[pt === 2 ? 'cutM' : 'koM']++; if (K && hl) K.hlM++; if (K && late) K.lateM++;
         const J2 = IO.filter(i => i !== ui), as = sum(O, J2, 'ast'), pa = clamp((three ? x.ad3 : x.ad2) * (as / PX.lgAst) * (O.tb ? O.tb.ast : 1) * (po ? PX.poAst : 1) * PX.asK, .03, .97);
         let aj = -1; if (pas >= 0) { if (R() < PX.asP) { aj = pas; O.st[aj].ast++; } } else if (J2.length && R() < pa) { aj = pickW(O, J2, 'asw'); O.st[aj].ast++; } ev(1, off, ui, (three ? 0 : z + 1) + 4 + (hv ? 8 : 0) + (fb ? 16 : pt === 2 ? 32 : pt === 3 ? 48 : 0), aj + 1 + (late ? 32 : 0));
@@ -1049,7 +1050,9 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
       { const j = pickW(D, ID, 'drw'); D.st[j].reb++; ev(3, 1 - off, j, 0); nx = PX.trD; } live = false; }
     if (K && fb) K.fbp += sc[off] - s0; tn = keep ? 0 : nx;
     { const d0 = sc[off] - s0, ds = Math.max(0, Math.min(dur, end - t));   /* 5인 조합 기록(공격·수비 각각): 뛴 시간·득실 */
-      for (const [j, k, I] of [[off, O, IO], [1 - off, D, ID]]) { const key = I.map(i => k.act[i].id).sort((a, b) => a - b).join(','); let u = LU[j].get(key); if (!u) LU[j].set(key, u = { s: 0, pm: 0 }); u.s += ds; u.pm += j === off ? d0 : -d0; } }
+      for (const [j, k, I] of [[off, O, IO], [1 - off, D, ID]]) { const key = I.map(i => k.act[i].id).sort((a, b) => a - b).join(','); let u = LU[j].get(key); if (!u) LU[j].set(key, u = { s: 0, pm: 0 }); u.s += ds; u.pm += j === off ? d0 : -d0;
+        const v = j === off ? d0 : -d0; for (const i of I) { const q = k.st[i]; q.pm += v; if (clT) { q.cpm += v; q.con = 1; } } }   /* 개인 +/-·클러치 +/- */
+      if (cB) IO.forEach((i, n) => { const q = O.st[i]; q.cp += q.pts - cB[n][0]; q.cfa += q.fga - cB[n][1]; q.cfm += q.fgm - cB[n][2]; }); }
     t += dur; if (!keep) off = 1 - off;
     if (WP) while (wpM <= 2880 && t >= wpM) { WP.push(Math.round(wpNow(ctx.m0, sc[0] - sc[1], 2880 - wpM) * 1000) / 1000); wpM += 60; }
     if (lead2 == null && t >= 2760) lead2 = sc[0] === sc[1] ? -1 : sc[0] > sc[1] ? 0 : 1;
@@ -1073,11 +1076,11 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
     }
   }
   const L = TM.map(k => { const HU = S.poOn && S.poHurt || {};
-    return k.act.map((p, i) => { const s = k.st[i]; if (i === k.fi) s.pf = 6; return { id: p.id, n: p.name, min: k.mins[i], pts: s.pts, reb: s.reb, ast: s.ast, fgm: s.fgm, fga: s.fga, tpm: s.tpm, tpa: s.tpa, ftm: s.ftm, fta: s.fta, stl: s.stl, blk: s.blk, tov: s.tov, pf: s.pf, orb: s.orb, fo: i === k.fi ? 1 : undefined, hurt: HU[p.id] != null ? 1 : undefined }; }); });
-  for (const ln of L) for (const z of ln) { if (!z.fo) delete z.fo; if (!z.hurt) delete z.hurt; }
+    return k.act.map((p, i) => { const s = k.st[i]; if (i === k.fi) s.pf = 6; return { id: p.id, n: p.name, min: k.mins[i], pts: s.pts, reb: s.reb, ast: s.ast, fgm: s.fgm, fga: s.fga, tpm: s.tpm, tpa: s.tpa, ftm: s.ftm, fta: s.fta, stl: s.stl, blk: s.blk, tov: s.tov, pf: s.pf, orb: s.orb, pm: s.pm, c: s.con ? [s.cp, s.cfa, s.cfm, s.cpm] : undefined, d: s.dfa ? [s.dfa, s.dfm, Math.round(s.dfx * 100) / 100] : undefined, fo: i === k.fi ? 1 : undefined, hurt: HU[p.id] != null ? 1 : undefined }; }); });
+  for (const ln of L) for (const z of ln) { if (!z.fo) delete z.fo; if (!z.hurt) delete z.hurt; if (!z.c) delete z.c; if (!z.d) delete z.d; }
   const P = TM.map((k, j) => { const keep = k.act.map((p, i) => i < k.nr || k.mins[i] > 0); L[j] = L[j].filter((z, i) => keep[i]); return k.act.filter((p, i) => keep[i]); });   /* 안 뛴 벤치는 박스에서 뺀다 */
   const q = { h: Q[0], a: Q[1], ot }; if (ot) { q.oh = OTL[0]; q.oa = OTL[1]; q.oth = OTL[0].reduce((s, v) => s + v, 0); q.ota = OTL[1].reduce((s, v) => s + v, 0); }
-  const res = { ph: sc[0], pa: sc[1], ot, q, L, P, lead2, gb, clk: CK, xp: XP.map(v => Math.round(v * 10) / 10), ad: AD, lu: LU.map(M => [...M].sort((a, b) => b[1].s - a[1].s).slice(0, 3).map(([k, u]) => [k.split(',').map(Number), Math.round(u.s / 6) / 10, u.pm])) }; if (WP) { while (WP.length < 48) WP.push(WP.length ? WP[WP.length - 1] : .5); WP[WP.length - 1] = sc[0] > sc[1] ? 1 : 0; res.wp = WP; } if (EV) res.ev = lvPack(EV, TM, ot); if (CO && TM[CO.k].plan) res.co = { plan: TM[CO.k].act.map((p, i) => [p.id, TM[CO.k].plan[i]]) }; return res;
+  const res = { ph: sc[0], pa: sc[1], ot, q, L, P, lead2, gb, clg: clG, clk: CK, xp: XP.map(v => Math.round(v * 10) / 10), ad: AD, lu: LU.map(M => [...M].sort((a, b) => b[1].s - a[1].s).slice(0, 3).map(([k, u]) => [k.split(',').map(Number), Math.round(u.s / 6) / 10, u.pm])) }; if (WP) { while (WP.length < 48) WP.push(WP.length ? WP[WP.length - 1] : .5); WP[WP.length - 1] = sc[0] > sc[1] ? 1 : 0; res.wp = WP; } if (EV) res.ev = lvPack(EV, TM, ot); if (CO && TM[CO.k].plan) res.co = { plan: TM[CO.k].act.map((p, i) => [p.id, TM[CO.k].plan[i]]) }; return res;
 }
 /* 경기 중 승리 확률(홈 기준): 기대 점수 차가 남은 시간 비율만큼 남고, 남은 흔들림은 √(남은 비율)에 비례(정규분포 근사 — 실제 NBA 승리 확률 모형의 기본 형태).
    m0 = 경기 전 홈 기대 점수 차 = e(홈·케미·전술·스태프) + WP_K × 전력 차(strength). WP_K·WP_SD는 이 엔진으로 맞춘 값(tests/wp_test.js 보정 검사) */
@@ -1112,7 +1115,7 @@ function pgEnd(S, G0, r, box) {   /* playGame 뒷부분: 엔진 결과 → 전�
   const h = G0.h, a = G0.a, tg = G0.tg, fo = G0.fo;
   const ph = r.ph, pa = r.pa, ot = r.ot, close = Math.abs(ph - pa) <= 3, q3 = r.q ? r.q.h[0] + r.q.h[1] + r.q.h[2] - r.q.a[0] - r.q.a[1] - r.q.a[2] : 0, flip = close && !ot && (ph > pa ? q3 < 0 : q3 > 0);   /* 3쿼터까지 진 쪽이 이긴 접전 */
   if (close) S.gn = (S.gn || 0) + 1; if (tg) tacAfter(S, h, a, ph, pa, close, tg);
-  const x = { ot, close, flip, fo: fo ? fo.ids : null, q: r.q, gb: r.gb || null, th: tg ? { off: tg.H.o.off, def: tg.H.o.def, pace: tg.H.o.pace } : null, ta: tg ? { off: tg.A.o.off, def: tg.A.o.def, pace: tg.A.o.pace } : null, clo: close && tg ? ((ph > pa ? tg.H : tg.A).C.clo || {}).name || null : null, wp: r.wp || null, ev: r.ev || null, xp: r.xp || null, lu: r.lu || null, ad: r.ad && r.ad.length ? r.ad : null };
+  const x = { ot, close, flip, clg: !!r.clg, fo: fo ? fo.ids : null, q: r.q, gb: r.gb || null, th: tg ? { off: tg.H.o.off, def: tg.H.o.def, pace: tg.H.o.pace } : null, ta: tg ? { off: tg.A.o.off, def: tg.A.o.def, pace: tg.A.o.pace } : null, clo: close && tg ? ((ph > pa ? tg.H : tg.A).C.clo || {}).name || null : null, wp: r.wp || null, ev: r.ev || null, xp: r.xp || null, lu: r.lu || null, ad: r.ad && r.ad.length ? r.ad : null };
   const bx = [{ L: r.L[0], P: r.P[0] }, { L: r.L[1], P: r.P[1] }];
   if (!box) return { ph, pa, x, bx }; return { ph, pa, x, bh: boxFor(S, h, ph, ot, bx[0]), ba: boxFor(S, a, pa, ot, bx[1]) };
 }
@@ -1163,7 +1166,7 @@ function playDay() {
   const DL = S.sched[S.day];
   for (let gi = C ? C.gi : 0; gi < DL.length; gi++) { const [h, a] = DL[gi], cont = C && C.gi === gi;
     if (!cont) rivPreGame(S, h, a); if (!cont && typeof coWant === 'function' && coWant(h, a)) { coBegin('reg', S, h, a, { gi }); return 'pause'; }
-    const r = cont ? coFinish(S) : playGame(S, h, a); if (typeof rlPost === 'function') rlPost(S, h, a, r); const w = r.ph > r.pa ? h : a, l = w === h ? a : h; S.rec[w][0]++; S.rec[l][1]++; tbRec(S, w, l, Math.abs(r.ph - r.pa));
+    const r = cont ? coFinish(S) : playGame(S, h, a); if (typeof rlPost === 'function') rlPost(S, h, a, r); const w = r.ph > r.pa ? h : a, l = w === h ? a : h; S.rec[w][0]++; S.rec[l][1]++; tbRec(S, w, l, Math.abs(r.ph - r.pa)); awTeamRec(S, h, a, r);
     S.streak[w] = Math.max(0, S.streak[w]) + 1; S.streak[l] = Math.min(0, S.streak[l]) - 1;
     if (S.streak[w] === 10) say(`${ABBR[w]} 10연승!`, 'hot'); if (S.streak[l] === -10) say(`${ABBR[l]} 10연패...`);
     G.lastDay.push({ h, a, ph: r.ph, pa: r.pa });
@@ -1173,7 +1176,7 @@ function playDay() {
   if (typeof cupAfterDay === 'function') cupAfterDay(S);   // NBA 컵(cup.js): 컵 경기 기록·다음 라운드 대진
   delete S._rl;
   if (typeof twDay === 'function') twDay(S);
-  S.day++; if (typeof gevForm === 'function') gevForm(S); if (typeof coachDay === 'function') coachDay(S); if (typeof rlAfterDay === 'function') rlAfterDay(S);
+  S.day++; if (typeof awvDay === 'function') awvDay(S); if (typeof gevForm === 'function') gevForm(S); if (typeof coachDay === 'function') coachDay(S); if (typeof rlAfterDay === 'function') rlAfterDay(S);
   if (S.day === 20 && !S.checked20) { S.checked20 = true; let f = 0; for (const t in G.teams) for (const p of G.teams[t]) { const ss = p.ss; if (!ss || ss.g < 12 || p.lastPpg == null) continue; const pp = ss.pts / ss.g; if (pp - p.lastPpg >= 6 && (p.lastMpg || 0) >= 8 && f < 6) { f++; say(`20경기 점검: ${p.name}(${ABBR[t]}) 평득 ${p.lastPpg.toFixed(1)} → ${pp.toFixed(1)} — 역할 확대로 폭발 중`, 'role'); } }
     refineScout(G.scout, .85); }
   if (S.day === DEADLINE_DAY && !S.deadlineDone) doDeadline();
@@ -1209,6 +1212,9 @@ function rivPreGame(S, h, a) {   /* 정규시즌: 뜨거운 라이벌 이상이 
   say(`[라이벌전] ${ABBR[a]} @ ${ABBR[h]} — ${lv}${n ? `, 플레이오프 맞대결 ${n}번` : ''}`, us ? 'hot' : 'news'); }
 function rivPoStart(a, b, rd) { const r = rivOf(a, b); if (!r || !r.po.length) return; const wa = r.po.filter(x => x[2] === a).length;
   say(`[플레이오프] ${ABBR[a]}–${ABBR[b]} 통산 ${r.po.length + 1}번째 플레이오프 맞대결 (지난 시리즈 ${ABBR[a]} ${wa}승 ${r.po.length - wa}패)`, a === G.user || b === G.user ? 'hot' : 'news'); }
+/* 수상용 팀 기록(난수 미사용): 득점·실점(팀 수비 지표), 클러치 경기 전적(4쿼터·연장 마지막 5분 5점 차 이내가 있었던 경기) */
+function awTeamRec(S, h, a, r) { if (!S.tp) S.tp = [...Array(30)].map(() => [0, 0, 0]); for (const [t, f, g] of [[h, r.ph, r.pa], [a, r.pa, r.ph]]) { const x = S.tp[t]; x[0] += f; x[1] += g; x[2] = (x[2] || 0) + 1; }   /* [득점, 실점, 경기] — 옛 저장을 시즌 중에 불러오면 그 뒤 경기만 센다 */
+  if (r.x && r.x.clg) { if (!S.clr) S.clr = [...Array(30)].map(() => [0, 0]); const hw = r.ph > r.pa; S.clr[h][hw ? 0 : 1]++; S.clr[a][hw ? 1 : 0]++; } }
 function tbRec(S, w, l, mg) { if (!S.h2h) S.h2h = [...Array(30)].map(() => Array(30).fill(0)); if (!S.pd) S.pd = Array(30).fill(0); S.h2h[w][l]++; S.pd[w] += mg; S.pd[l] -= mg; }
 /* 정규시즌 순위 + 동률 타이브레이커 (NBA Tiebreaker Procedures):
    2팀: 상대 전적 → 디비전 1위(다른 디비전일 때) → 디비전 승률(같은 디비전) → 컨퍼런스 승률 → 자기 컨퍼런스 PO권 상대 승률 → 다른 컨퍼런스 PO권 상대 승률 → 득실차
@@ -1321,14 +1327,9 @@ function awardsLine(aw) {   /* 어워드 화면용 시즌 기록 한 줄(공개 
 const awCnt = s => (s.g20 || 0) + Math.min(2, s.g15 || 0);
 function awElig(p) { const s = p.ss; if (!s) return false; const G65 = typeof lbG65 === 'function' ? lbG65() : 65; if (s.g20 == null && s.g15 == null) return s.g >= G65; const c = awCnt(s); if (c >= G65) return true; const e = s.se; return !!(e && e.c >= 62 && e.c >= .85 * e.d); }
 function awPool(n) { const all = allPlayers().filter(p => p.ss && p.ss.g >= 40), el = all.filter(awElig); return el.length >= n ? el : all; }
-function awards() {
-  const pl = awPool(15), pl40 = allPlayers().filter(p => p.ss && p.ss.g >= 40), ppg = p => p.ss.pts / p.ss.g, S = G.S;
-  const best = (arr, f) => arr.length ? arr.reduce((a, b) => f(a) >= f(b) ? a : b) : null;
-  const DEF = new Set(['AS-05', 'AS-09', 'AS-10', 'AS-13', 'SS-15', 'SS-03', 'RP-04', 'RP-11', 'RP-01', 'RP-03', 'RP-05', 'AS-03', 'SS-06']);
-  const mvp = best(pl, p => ppg(p) + (p.ovr - 70) * .9 + S.rec[p.team][0] * .12), scor = best(pl40.filter(p => p.ss.g >= 58).length ? pl40.filter(p => p.ss.g >= 58) : pl40, ppg);   /* 득점왕: 기록 순위 자격 58경기(82경기의 70%) */
-  const dc = pl.filter(p => DEF.has(p.arch)), dpoy = best(dc.length ? dc : pl, p => p.ovr - ppg(p) * .3 + gauss(0, 1.5));
-  const roy = best(pl40.filter(p => p.draftYear === G.year - 1), p => ppg(p) + .4 * p.ss.reb / p.ss.g + .6 * p.ss.ast / p.ss.g + (S.rec[p.team][0] - 41) * .08 + Math.min(82, p.ss.g) / 82 * 2),   /* 신인왕: 득점만이 아니라 리바·어시·출전 경기·팀 성적을 함께 보는 투표 근사(설계 추정 — 실제 수상자는 득점 1위가 아닌 해가 있다: 2021-22 Barnes·2024-25 Castle, B-Ref) */ mip = best(pl.filter(p => p.lastPpg != null && (p.lastMpg || 0) >= 8), p => ppg(p) - p.lastPpg);
-  return { MVP: mvp && mvp.id, 득점왕: scor && scor.id, 올해의수비수: dpoy && dpoy.id, 신인왕: roy && roy.id, 기량발전상: mip && mip.id };
+function awards() {   /* 시즌 수상: 기자 100명 투표(awards.js awvVote — 정규시즌 끝에 투표, 플레이오프 중 발표). 예전 형식(상 이름 → 선수 id)으로 돌려준다 */
+  if (typeof awvResult === 'function') return awvResult();
+  return {};
 }
 
 // ── 날짜 ──

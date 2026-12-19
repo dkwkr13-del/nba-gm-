@@ -26,18 +26,19 @@ function traitsPane(p) {   /* 성향 탭: 계약 성향(등급 범위) · 성향
   return `${fa}${ps}${soc.length ? panel('라커룸 성향', `<div class="tchips">${soc.map(x => badge(esc(x))).join('')}</div>`, { right: '코치진 관찰' }) : ''}${rtTendCard(p)}`;
 }
 /* 수상 내역(2026-12-19): 게임 속 시즌별 수상(p.hon.y)과 우승. 실제 NBA 과거 수상 기록은 데이터가 없어 넣지 않는다 */
-const AW_KO = { mvp: 'MVP', fmvp: '파이널 MVP', dpoy: '올해의 수비수', roy: '신인왕', mip: '기량발전상', scor: '득점왕', a1: '올-NBA 1팀', a2: '올-NBA 2팀', a3: '올-NBA 3팀', as: '올스타', asgmvp: '올스타전 MVP', cupmvp: 'NBA 컵 MVP', ring: '우승' };
-const AW_ORD = ['ring', 'mvp', 'fmvp', 'dpoy', 'roy', 'mip', 'scor', 'a1', 'a2', 'a3', 'as', 'asgmvp', 'cupmvp'];
+const AW_KO = { mvp: 'MVP', fmvp: '파이널 MVP', dpoy: '올해의 수비수', roy: '신인왕', smoy: '올해의 식스맨', mip: '기량발전상', cpoy: '올해의 클러치 선수', scor: '득점왕', a1: '올-NBA 1팀', a2: '올-NBA 2팀', a3: '올-NBA 3팀', ad1: '올디펜시브 1팀', ad2: '올디펜시브 2팀', ar1: '올루키 1팀', ar2: '올루키 2팀', as: '올스타', pom: '이달의 선수', rom: '이달의 신인', pow: '이주의 선수', asgmvp: '올스타전 MVP', cupmvp: 'NBA 컵 MVP', ring: '우승' };
+const AW_ORD = ['ring', 'mvp', 'fmvp', 'dpoy', 'roy', 'smoy', 'mip', 'cpoy', 'scor', 'a1', 'a2', 'a3', 'ad1', 'ad2', 'ar1', 'ar2', 'as', 'asgmvp', 'cupmvp', 'pom', 'rom', 'pow'];
 function awardsCard(p) {   /* 수상 내역: 게임 속 시즌별 수상(p.hon.y)과 우승. 실제 NBA 과거 수상은 데이터가 없어 넣지 않는다 */
   const by = {}, add = (y, k) => (by[y] = by[y] || []).push(k);
   for (const e of ((p.hon && p.hon.y) || [])) if (AW_KO[e.k]) add(e.y, e.k);
   if (G.champs) for (const h of (p.hist || [])) if (G.champs.some(c => c.y === seasonLabel(h[0]) && c.t === h[3])) add(h[0], 'ring');
   const Y = Object.keys(by).map(Number).sort((a, b) => b - a), cnt = {}; for (const y of Y) for (const k of by[y]) cnt[k] = (cnt[k] || 0) + 1;
   /* 합계는 수상 횟수(p.hon 카운터, honText) 기준 — 옛 세이브는 시즌별 기록(y)이 일부만 있을 수 있다 */
-  const ht = typeof honText === 'function' && p.hon ? honText(p).split(' · ').filter(Boolean) : [], ext = ['asgmvp', 'cupmvp'].filter(k => cnt[k]).map(k => `${AW_KO[k]}${cnt[k] > 1 ? ' ' + cnt[k] + '회' : ''}`);
+  const ht = typeof honText === 'function' && p.hon ? honText(p).split(' · ').filter(Boolean) : [], ext = ['asgmvp', 'cupmvp', 'pom', 'rom', 'pow'].filter(k => cnt[k]).map(k => `${AW_KO[k]}${cnt[k] > 1 ? ' ' + cnt[k] + '회' : ''}`);
   const TL = (cnt.ring ? [`우승 ${cnt.ring}회`] : []).concat(ht, ext), tot = TL.map(x => badge(x, /^(우승|MVP|파이널 MVP|DPOY)/.test(x) ? 'gold' : '')).join(' ');
   const body = Y.length || TL.length ? `<div class="tchips">${tot}</div>${Y.length ? dataTable([['시즌'], ['수상·선정']], Y.map(y => `<tr><td class="dim">${seasonLabel(y)}</td><td>${AW_ORD.filter(k => by[y].includes(k)).map(k => AW_KO[k]).join(' · ')}</td></tr>`), { cls: 'awt mt-8' }) : ''}` : '<div class="small muted">게임 속 수상·선정 기록이 아직 없습니다.</div>';
-  return panel('수상 내역', body + '<div class="small dim mt-6">게임을 시작한 시즌부터 쌓입니다. 실제 NBA의 지난 수상 기록은 아직 게임 데이터에 없습니다.</div>', { right: '게임 속 기록' });
+  const hp = typeof hofPts === 'function' ? hofPts(p) : 0, hw = hp && typeof hofWord === 'function' ? hofWord(hp) : '';
+  return panel('수상 내역', body + (hp ? `<div class="small mt-6">명예의 전당 점수 <b>${hp}</b>${hw ? ` · ${hw}` : ''} <span class="dim">(우승·MVP·올NBA·올스타 같은 게임 속 기록 합산, 75점 이상이면 입성 확실)</span></div>` : '') + '<div class="small dim mt-6">게임을 시작한 시즌부터 쌓입니다. 실제 NBA의 지난 수상 기록은 아직 게임 데이터에 없습니다.</div>', { right: '게임 속 기록' });
 }
 /* ── game.js에서 옮김 ── */
 function ovrRng(p) { const v = obsV(p), s = obsSd(p); return grR(o2k(v - s), o2k(v + s)); }   /* 카드용: 범위 */
