@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Award, GitBranch, Sparkles, TrendingUp } from 'lucide-react';
+import { Award, GitBranch, GraduationCap, Repeat2, Sparkles, TrendingUp } from 'lucide-react';
 import { buildTradeTreeLineages, type TradeTreeNode } from '../engine/tradeTreeEngine';
 import { useGameStore } from '../store/gameStore';
 
@@ -24,6 +24,7 @@ export const TradeTreePanel: React.FC = () => {
     teams,
     playerStats,
     careerStats,
+    offseason,
     userTeamId,
     season,
   } = useGameStore();
@@ -35,10 +36,11 @@ export const TradeTreePanel: React.FC = () => {
         teams,
         playerStats,
         careerStats,
+        offseason,
         userTeamId: userTeamId ?? 'LAL',
         season,
       }),
-    [leagueTrades, teams, playerStats, careerStats, userTeamId, season]
+    [leagueTrades, teams, playerStats, careerStats, offseason, userTeamId, season]
   );
 
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
@@ -46,9 +48,10 @@ export const TradeTreePanel: React.FC = () => {
 
   if (!activeTree) return null;
 
-  const rootNodes = activeTree.nodes.filter((n) => n.column === 0);
+  const col0Nodes = activeTree.nodes.filter((n) => n.column === 0);
   const col1Nodes = activeTree.nodes.filter((n) => n.column === 1);
   const col2Nodes = activeTree.nodes.filter((n) => n.column === 2);
+  const col3Nodes = activeTree.nodes.filter((n) => n.column === 3);
 
   const gradeColor =
     activeTree.retroGrade === 'S' || activeTree.retroGrade === 'A+'
@@ -58,6 +61,71 @@ export const TradeTreePanel: React.FC = () => {
         : activeTree.retroGrade === 'B'
           ? '#fdb927'
           : '#fb7185';
+
+  const renderNodeCard = (n: TradeTreeNode, compact = false) => {
+    const tc = toneColors(n.tone);
+    return (
+      <div
+        key={n.id}
+        style={{
+          padding: compact ? '9px 10px' : '11px 12px',
+          borderRadius: 10,
+          background: tc.bg,
+          border: `1px solid ${tc.border}`,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 8,
+        }}
+      >
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+            {n.badge && (
+              <span
+                className="font-mono"
+                style={{
+                  fontSize: 9.5,
+                  fontWeight: 900,
+                  color: tc.accent,
+                  padding: '1px 5px',
+                  borderRadius: 5,
+                  background: 'rgba(10,14,26,0.68)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {n.badge}
+              </span>
+            )}
+            <strong
+              style={{
+                fontSize: compact ? 12 : 12.5,
+                color: '#f8fafc',
+                lineHeight: 1.3,
+              }}
+            >
+              {n.title}
+            </strong>
+          </div>
+          <div style={{ fontSize: 10.5, color: '#cbd5e1', marginTop: 2, lineHeight: 1.35 }}>
+            {n.subtitle}
+          </div>
+        </div>
+        {n.wsValue > 0 && (
+          <span
+            className="font-mono"
+            style={{
+              fontSize: 11,
+              fontWeight: 900,
+              color: tc.accent,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            +{n.wsValue.toFixed(1)} WS
+          </span>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div id="trade-tree-lineage-panel" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -82,16 +150,19 @@ export const TradeTreePanel: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <GitBranch size={17} color="#38bdf8" />
               <strong style={{ fontSize: 15, color: '#f8fafc' }}>
-                다시즌 트레이드 트리 & 픽 계보 사후 평가 (Trade Tree Lineage)
+                4-Hop 심층 트레이드 트리 & 픽 계보 사후 평가 (Trade Tree Lineage)
               </strong>
+              <span id="badge-trade-tree-depth" className="badge badge-sky font-mono">
+                {activeTree.hopDepth}-Hop 심층 추적
+              </span>
               {activeTree.isBenchmarkExample ? (
-                <span className="badge badge-amber">참고 예시 계보 · 트레이드 단행 시 자동 누적</span>
+                <span className="badge badge-amber">4-Hop 예시 계보 · 트레이드 단행 시 자동 누적</span>
               ) : (
                 <span className="badge badge-green">실제 체결 트레이드 {lineages.length}건 추적 중</span>
               )}
             </div>
             <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 3 }}>
-              기점 트레이드에서 파생된 선수 성적(Win Shares), 연쇄 재트레이드 분기, 드래프트 픽 슬롯 기대 가치를 3단계 계보 트리로 사후 평가합니다.
+              기점 트레이드(Hop 1) → 1차 이동 자산(Hop 2) → 연쇄 재트레이드·드래프트 지명 루키 실명 전환(Hop 3) → 최종 파생·플레이오프 임팩트(Hop 4)를 추적합니다.
             </div>
           </div>
 
@@ -152,11 +223,17 @@ export const TradeTreePanel: React.FC = () => {
               {activeTree.retroGrade}
             </div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <Award size={15} color={gradeColor} />
                 <strong style={{ fontSize: 16, color: '#f8fafc' }}>
                   사후 승자 판정: {activeTree.verdictLabel}
                 </strong>
+                <span className="badge badge-purple" style={{ fontSize: 10 }}>
+                  <Repeat2 size={10} /> 연쇄 재트레이드 {activeTree.reTradeCount}건
+                </span>
+                <span className="badge badge-green" style={{ fontSize: 10 }}>
+                  <GraduationCap size={10} /> 루키 실명 전환 {activeTree.rookieConversionsCount}건
+                </span>
               </div>
               <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 3 }}>
                 {activeTree.verdictNote}
@@ -187,28 +264,31 @@ export const TradeTreePanel: React.FC = () => {
         </div>
       </div>
 
-      {/* 3-COLUMN HORIZONTAL LINEAGE FLOWCHART */}
-      <div className="panel" style={{ padding: '16px 18px' }}>
+      {/* 4-COLUMN DEEP HORIZONTAL LINEAGE FLOWCHART */}
+      <div className="panel" style={{ padding: '16px 16px', overflowX: 'auto' }}>
         <div
+          id="trade-tree-4hop-grid"
           style={{
             display: 'grid',
-            gridTemplateColumns: 'minmax(240px, 0.95fr) 34px minmax(260px, 1.1fr) 34px minmax(260px, 1.15fr)',
-            gap: 8,
+            gridTemplateColumns:
+              'minmax(195px, 0.85fr) 24px minmax(230px, 1fr) 24px minmax(245px, 1.08fr) 24px minmax(245px, 1.08fr)',
+            gap: 6,
             alignItems: 'center',
+            minWidth: 1010,
           }}
         >
-          {/* COLUMN 0: ROOT TRADE */}
+          {/* HOP 1: ORIGIN TRADE */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ fontSize: 11, fontWeight: 800, color: '#fde047', letterSpacing: 0.4 }}>
-              ① 기점 트레이드 (ORIGIN)
+            <div style={{ fontSize: 10.5, fontWeight: 800, color: '#fde047', letterSpacing: 0.4 }}>
+              ① HOP 1 · 기점 트레이드
             </div>
-            {rootNodes.map((n) => {
+            {col0Nodes.map((n) => {
               const tc = toneColors(n.tone);
               return (
                 <div
                   key={n.id}
                   style={{
-                    padding: '14px 14px',
+                    padding: '13px 12px',
                     borderRadius: 12,
                     background: tc.bg,
                     border: `1.5px solid ${tc.border}`,
@@ -217,132 +297,94 @@ export const TradeTreePanel: React.FC = () => {
                     gap: 6,
                   }}
                 >
-                  <span className="badge badge-amber" style={{ alignSelf: 'flex-start', fontSize: 10 }}>
+                  <span className="badge badge-amber" style={{ alignSelf: 'flex-start', fontSize: 9.5 }}>
                     {n.badge}
                   </span>
-                  <div style={{ fontSize: 14, fontWeight: 900, color: '#f8fafc', lineHeight: 1.4 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 900, color: '#f8fafc', lineHeight: 1.4 }}>
                     {n.title}
                   </div>
-                  <div style={{ fontSize: 11.5, color: '#cbd5e1' }}>{n.subtitle}</div>
+                  <div style={{ fontSize: 11, color: '#cbd5e1' }}>{n.subtitle}</div>
                 </div>
               );
             })}
           </div>
 
-          {/* CONNECTOR 1 */}
+          {/* CONNECTOR 1 -> 2 */}
           <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <svg width="32" height="140" viewBox="0 0 32 140">
-              <path d="M 0 70 C 16 70, 14 25, 32 25" fill="none" stroke="#38bdf8" strokeWidth="2.2" />
-              <path d="M 0 70 C 16 70, 14 70, 32 70" fill="none" stroke="#fdb927" strokeWidth="2.2" />
-              <path d="M 0 70 C 16 70, 14 115, 32 115" fill="none" stroke="#e8174b" strokeWidth="2.2" />
+            <svg width="24" height="150" viewBox="0 0 24 150">
+              <path d="M 0 75 C 12 75, 10 22, 24 22" fill="none" stroke="#38bdf8" strokeWidth="2.1" />
+              <path d="M 0 75 C 12 75, 10 75, 24 75" fill="none" stroke="#fdb927" strokeWidth="2.1" />
+              <path d="M 0 75 C 12 75, 10 128, 24 128" fill="none" stroke="#e8174b" strokeWidth="2.1" />
             </svg>
           </div>
 
-          {/* COLUMN 1: DIRECT ACQUIRED ASSETS */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 11, fontWeight: 800, color: '#7dd3fc', letterSpacing: 0.4 }}>
-              ② 1차 이동 선수 · 드래프트 픽 자산
+          {/* HOP 2: DIRECT ACQUIRED ASSETS */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+            <div style={{ fontSize: 10.5, fontWeight: 800, color: '#7dd3fc', letterSpacing: 0.4 }}>
+              ② HOP 2 · 1차 이동 선수·픽
             </div>
-            {col1Nodes.map((n) => {
-              const tc = toneColors(n.tone);
-              return (
-                <div
-                  key={n.id}
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 10,
-                    background: tc.bg,
-                    border: `1px solid ${tc.border}`,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 8,
-                  }}
-                >
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span
-                        className="font-mono"
-                        style={{
-                          fontSize: 10,
-                          fontWeight: 900,
-                          color: tc.accent,
-                          padding: '1px 6px',
-                          borderRadius: 5,
-                          background: 'rgba(10,14,26,0.65)',
-                        }}
-                      >
-                        {n.badge}
-                      </span>
-                      <strong style={{ fontSize: 13, color: '#f8fafc' }}>{n.title}</strong>
-                    </div>
-                    <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 2 }}>{n.subtitle}</div>
-                  </div>
-                  <span className="font-mono" style={{ fontSize: 12, fontWeight: 900, color: tc.accent, whiteSpace: 'nowrap' }}>
-                    +{n.wsValue.toFixed(1)} WS
-                  </span>
-                </div>
-              );
-            })}
+            {col1Nodes.map((n) => renderNodeCard(n, true))}
           </div>
 
-          {/* CONNECTOR 2 */}
+          {/* CONNECTOR 2 -> 3 */}
           <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <svg width="32" height="140" viewBox="0 0 32 140">
-              <path d="M 0 25 L 32 25" fill="none" stroke="#34d399" strokeWidth="2" strokeDasharray="4 3" />
-              <path d="M 0 70 L 32 70" fill="none" stroke="#fdb927" strokeWidth="2" strokeDasharray="4 3" />
-              <path d="M 0 115 L 32 115" fill="none" stroke="#a855f7" strokeWidth="2" strokeDasharray="4 3" />
+            <svg width="24" height="150" viewBox="0 0 24 150">
+              <path d="M 0 25 L 24 25" stroke="#38bdf8" strokeWidth="1.9" strokeDasharray="4 3" />
+              <path d="M 0 60 L 24 60" stroke="#fdb927" strokeWidth="1.9" strokeDasharray="4 3" />
+              <path d="M 0 95 L 24 95" stroke="#a855f7" strokeWidth="1.9" strokeDasharray="4 3" />
+              <path d="M 0 130 L 24 130" stroke="#34d399" strokeWidth="1.9" strokeDasharray="4 3" />
             </svg>
           </div>
 
-          {/* COLUMN 2: DOWNSTREAM RE-TRADES & CURRENT ASSET STATUS */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 11, fontWeight: 800, color: '#6ee7b7', letterSpacing: 0.4 }}>
-              ③ 연쇄 파생 · 현재 로스터/픽 사후 가치
+          {/* HOP 3: RE-TRADES & REAL DRAFTED ROOKIE CONVERSIONS */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+            <div style={{ fontSize: 10.5, fontWeight: 800, color: '#d8b4fe', letterSpacing: 0.4 }}>
+              ③ HOP 3 · 재트레이드 · 루키 실명 전환
             </div>
-            {col2Nodes.map((n) => {
-              const tc = toneColors(n.tone);
-              return (
-                <div
-                  key={n.id}
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 10,
-                    background: '#0d1322',
-                    border: `1px solid ${tc.border}`,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 8,
-                  }}
-                >
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      {n.kind === 're_trade' ? (
-                        <Sparkles size={12} color="#d8b4fe" />
-                      ) : (
-                        <TrendingUp size={12} color={tc.accent} />
-                      )}
-                      <strong style={{ fontSize: 12.5, color: '#f8fafc' }}>{n.title}</strong>
-                    </div>
-                    <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>{n.subtitle}</div>
-                  </div>
-                  <span
-                    className="badge font-mono"
-                    style={{
-                      background: tc.bg,
-                      border: `1px solid ${tc.border}`,
-                      color: tc.accent,
-                      fontSize: 10.5,
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {n.badge}
-                  </span>
-                </div>
-              );
-            })}
+            {col2Nodes.map((n) => renderNodeCard(n, true))}
           </div>
+
+          {/* CONNECTOR 3 -> 4 */}
+          <div style={{ display: 'flex', justifyContent: 'center' }}>
+            <svg width="24" height="150" viewBox="0 0 24 150">
+              <path d="M 0 25 L 24 25" stroke="#34d399" strokeWidth="1.9" strokeDasharray="4 3" />
+              <path d="M 0 60 L 24 60" stroke="#fdb927" strokeWidth="1.9" strokeDasharray="4 3" />
+              <path d="M 0 95 L 24 95" stroke="#38bdf8" strokeWidth="1.9" strokeDasharray="4 3" />
+              <path d="M 0 130 L 24 130" stroke="#a855f7" strokeWidth="1.9" strokeDasharray="4 3" />
+            </svg>
+          </div>
+
+          {/* HOP 4: 3RD-HOP DERIVATIVES & CURRENT PLAYOFF IMPACT */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+            <div style={{ fontSize: 10.5, fontWeight: 800, color: '#6ee7b7', letterSpacing: 0.4 }}>
+              ④ HOP 4 · 최종 파생 · 현재 임팩트
+            </div>
+            {col3Nodes.map((n) => renderNodeCard(n, true))}
+          </div>
+        </div>
+
+        <div
+          style={{
+            marginTop: 12,
+            paddingTop: 10,
+            borderTop: '1px solid rgba(148,163,184,0.16)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
+            fontSize: 11,
+            color: '#94a3b8',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <Sparkles size={12} color="#fdb927" />
+            드래프트가 완료되면 트레이드된 1R/2R 픽이 실제 지명된 루키 실명·OVR·Win Shares로 자동 치환됩니다.
+          </span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <TrendingUp size={12} color="#34d399" />
+            연쇄 재트레이드 최대 4-Hop 깊이 추적 지원
+          </span>
         </div>
       </div>
     </div>

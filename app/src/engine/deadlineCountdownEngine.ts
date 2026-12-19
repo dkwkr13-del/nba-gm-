@@ -1,11 +1,17 @@
 import type {
   CBAConfig,
+  InboxMessage,
   MultiTeamTradeProposal,
   Player,
   Team,
 } from '../types/game';
 import { buildTeamGmProfile } from './gmTendencyEngine';
-import { getTradablePicks, validateMultiTeamTradeCBA } from './tradeEngine';
+import {
+  getDaysUntilDeadline,
+  getTradablePicks,
+  getTradeDeadlineDate,
+  validateMultiTeamTradeCBA,
+} from './tradeEngine';
 
 export interface DeadlineRivalBid {
   id: string;
@@ -55,6 +61,10 @@ export interface DeadlineCountdownState {
   hotBuyers: string[];
   hotSellers: string[];
   createdDate: string;
+  /** Phase 37-C: 세이브 영속화 및 실제 2월 데드라인 D-2 자동 경보 연동 메타 */
+  seasonStartYear?: number;
+  autoTriggeredAtD2?: boolean;
+  lastSyncedDate?: string;
 }
 
 function hashSeed(str: string): number {
@@ -195,13 +205,34 @@ export function createInitialDeadlineCountdownState(params: {
   tradeBlockIds: string[];
   currentDate: string;
   cba: CBAConfig;
+  seasonStartYear?: number;
+  autoTriggeredAtD2?: boolean;
+  initialHoursRemaining?: number;
 }): DeadlineCountdownState {
-  const { teams, userTeamId, tradeBlockIds, currentDate, cba } = params;
+  const {
+    teams,
+    userTeamId,
+    tradeBlockIds,
+    currentDate,
+    cba,
+    seasonStartYear = 2026,
+    autoTriggeredAtD2 = false,
+    initialHoursRemaining = 48,
+  } = params;
+  const clampedHours = Math.max(1, Math.min(48, Math.round(initialHoursRemaining)));
+  const initTemp = autoTriggeredAtD2
+    ? clampedHours <= 12
+      ? 94
+      : clampedHours <= 24
+        ? 88
+        : 82
+    : 76;
+
   const userTeam = teams.find((t) => t.id === userTeamId);
   if (!userTeam) {
     return {
       active: false,
-      hoursRemaining: 48,
+      hoursRemaining: clampedHours,
       marketTemperature: 72,
       marketHeatLabel: getHeatLabel(72),
       biddingWars: [],
@@ -209,6 +240,9 @@ export function createInitialDeadlineCountdownState(params: {
       hotBuyers: [],
       hotSellers: [],
       createdDate: currentDate,
+      seasonStartYear,
+      autoTriggeredAtD2,
+      lastSyncedDate: currentDate,
     };
   }
 
@@ -269,21 +303,24 @@ export function createInitialDeadlineCountdownState(params: {
   });
 
   const leadWar = biddingWars[0];
+  const initMark = `D-${String(clampedHours).padStart(2, '0')}h 00m`;
   const initialTicker: DeadlineTickerItem[] = [
     {
       id: 'tick-init-1',
-      hoursMark: 48,
-      timestampLabel: 'D-48h 00m',
+      hoursMark: clampedHours,
+      timestampLabel: initMark,
       tag: 'BREAKING',
-      text: `트레이드 데드라인 48시간 카운트다운 개시! ${hotBuyers.slice(0, 3).join('·')} 등 우승 컨텐더 구단들이 공격적 바이어 모드로 전환했습니다.`,
+      text: autoTriggeredAtD2
+        ? `🚨 [실제 2월 데드라인 D-2 자동 경보] ${getTradeDeadlineDate(seasonStartYear)} 마감을 앞두고 ${clampedHours}시간 워룸이 자동 개시되었습니다! ${hotBuyers.slice(0, 3).join('·')} 등 컨텐더들이 최종 올인 입찰에 돌입했습니다.`
+        : `트레이드 데드라인 48시간 카운트다운 개시! ${hotBuyers.slice(0, 3).join('·')} 등 우승 컨텐더 구단들이 공격적 바이어 모드로 전환했습니다.`,
       urgent: true,
     },
     ...(leadWar
       ? [
           {
             id: 'tick-init-2',
-            hoursMark: 48,
-            timestampLabel: 'D-48h 00m',
+            hoursMark: clampedHours,
+            timestampLabel: initMark,
             tag: 'BIDDING' as const,
             text: `[다자간 입찰전 점화] ${leadWar.targetPlayerName}(OVR ${leadWar.targetPlayerOvr})을 두고 ${leadWar.bids.map((b) => b.teamAbbr).join(' · ')} 3파전 입찰 경쟁이 시작되었습니다!`,
             urgent: true,
@@ -292,8 +329,8 @@ export function createInitialDeadlineCountdownState(params: {
       : []),
     {
       id: 'tick-init-3',
-      hoursMark: 48,
-      timestampLabel: 'D-48h 00m',
+      hoursMark: clampedHours,
+      timestampLabel: initMark,
       tag: 'MARKET',
       text: `셀러 구단(${hotSellers.slice(0, 3).join('·')})들이 만기 계약과 1R 보호 픽 매물을 대거 시장에 내놓고 있습니다.`,
     },
@@ -301,14 +338,17 @@ export function createInitialDeadlineCountdownState(params: {
 
   return {
     active: true,
-    hoursRemaining: 48,
-    marketTemperature: 76,
-    marketHeatLabel: getHeatLabel(76),
+    hoursRemaining: clampedHours,
+    marketTemperature: initTemp,
+    marketHeatLabel: getHeatLabel(initTemp),
     biddingWars,
     tickerFeed: initialTicker,
     hotBuyers,
     hotSellers,
     createdDate: currentDate,
+    seasonStartYear,
+    autoTriggeredAtD2,
+    lastSyncedDate: currentDate,
   };
 }
 
@@ -318,8 +358,9 @@ export function advanceDeadlineCountdown(params: {
   teams: Team[];
   userTeamId: string;
   cba: CBAConfig;
+  currentDate?: string;
 }): DeadlineCountdownState {
-  const { state, hoursStep, teams, userTeamId, cba } = params;
+  const { state, hoursStep, teams, userTeamId, cba, currentDate } = params;
   if (state.hoursRemaining <= 0) return state;
 
   const userTeam = teams.find((t) => t.id === userTeamId);
@@ -423,5 +464,148 @@ export function advanceDeadlineCountdown(params: {
     marketHeatLabel: getHeatLabel(nextTemp),
     biddingWars: nextWars,
     tickerFeed: [...newTicker, ...state.tickerFeed].slice(0, 20),
+    lastSyncedDate: currentDate ?? state.lastSyncedDate ?? state.createdDate,
   };
 }
+
+export interface DeadlineD2AutoTriggerResult {
+  state: DeadlineCountdownState | null;
+  justTriggered: boolean;
+  justClosed: boolean;
+  inboxMessage: InboxMessage | null;
+  logMessage: string | null;
+}
+
+/**
+ * Phase 37-C: 실제 NBA 2월 트레이드 데드라인 D-2(마감 48시간 전) 자동 발동 · 캘린더 동기화 평가기
+ * - daysLeft ∈ [0, 2]: 해당 시즌 최초 도달 시 D-Day 48시간 워룸을 자동 생성하고 소식함 긴급 경보 발송
+ * - 이미 자동 발동된 상태에서 날짜가 D-1/D-0으로 전진하면 남은 시간(24h/12h)을 자동 동기화하며 역전 입찰 발생
+ * - daysLeft < 0: 데드라인 공식 마감 처리 (hoursRemaining = 0, 모든 활성 입찰 expired)
+ */
+export function evaluateDeadlineD2AutoTrigger(params: {
+  existing: DeadlineCountdownState | null;
+  teams: Team[];
+  userTeamId: string | null;
+  tradeBlockIds: string[];
+  currentDate: string;
+  seasonStartYear: number;
+  cba: CBAConfig;
+}): DeadlineD2AutoTriggerResult {
+  const { existing, teams, userTeamId, tradeBlockIds, currentDate, seasonStartYear, cba } = params;
+  if (!userTeamId) {
+    return { state: existing, justTriggered: false, justClosed: false, inboxMessage: null, logMessage: null };
+  }
+
+  const daysLeft = getDaysUntilDeadline(currentDate, seasonStartYear);
+  const deadlineDate = getTradeDeadlineDate(seasonStartYear);
+
+  // 1) Past official deadline -> auto-close any open countdown for this season
+  if (daysLeft < 0) {
+    if (existing && existing.hoursRemaining > 0 && (existing.seasonStartYear ?? seasonStartYear) === seasonStartYear) {
+      const closed = advanceDeadlineCountdown({
+        state: existing,
+        hoursStep: existing.hoursRemaining,
+        teams,
+        userTeamId,
+        cba,
+        currentDate,
+      });
+      return {
+        state: { ...closed, active: false, lastSyncedDate: currentDate },
+        justTriggered: false,
+        justClosed: true,
+        inboxMessage: null,
+        logMessage: `🔔 [${deadlineDate}] NBA 트레이드 데드라인이 공식 마감되어 D-Day 48시간 워룸이 종료되었습니다.`,
+      };
+    }
+    return { state: existing, justTriggered: false, justClosed: false, inboxMessage: null, logMessage: null };
+  }
+
+  // 2) Outside D-2 window (> 2 days left) -> keep existing persisted state untouched
+  if (daysLeft > 2) {
+    return { state: existing, justTriggered: false, justClosed: false, inboxMessage: null, logMessage: null };
+  }
+
+  // 3) Inside real February D-2 window (0 <= daysLeft <= 2)
+  const targetCeilingHours = daysLeft === 0 ? 12 : daysLeft === 1 ? 24 : 48;
+  const alreadyTriggeredThisSeason =
+    Boolean(existing?.autoTriggeredAtD2) && (existing?.seasonStartYear ?? seasonStartYear) === seasonStartYear;
+
+  if (!alreadyTriggeredThisSeason) {
+    // First arrival at D-2 (or jumped directly into D-1 / D-0)
+    const fresh = createInitialDeadlineCountdownState({
+      teams,
+      userTeamId,
+      tradeBlockIds,
+      currentDate,
+      cba,
+      seasonStartYear,
+      autoTriggeredAtD2: true,
+      initialHoursRemaining: targetCeilingHours,
+    });
+    const leadWar = fresh.biddingWars[0];
+    const leadSummary = leadWar
+      ? `핵심 매물 ${leadWar.targetPlayerName}(OVR ${leadWar.targetPlayerOvr})을 두고 ${leadWar.bids.map((b) => b.teamAbbr).join('·')} 구단이 즉각 3파전 입찰을 개시했습니다.`
+      : `컨텐더 구단(${fresh.hotBuyers.slice(0, 3).join('·')})들이 최종 올인 패키지를 타진하고 있습니다.`;
+
+    const inboxMessage: InboxMessage = {
+      id: `msg-deadline-d2-auto-${seasonStartYear}`,
+      date: currentDate,
+      category: 'assistant',
+      senderName: 'NBA 리그 트레이드 데스크',
+      senderRole: 'Trade Deadline War Room Alert',
+      subject: `🚨 [D-2 자동 경보] 트레이드 데드라인 ${targetCeilingHours}시간 카운트다운 워룸 개시!`,
+      body:
+        `${seasonStartYear}-${String(seasonStartYear + 1).slice(2)} 시즌 공식 트레이드 데드라인(${deadlineDate})까지 D-${daysLeft}(잔여 ${targetCeilingHours}시간)에 진입했습니다.\n\n` +
+        `${leadSummary}\n\n` +
+        `• 현재 시장 과열도: ${fresh.marketTemperature}° (${fresh.marketHeatLabel})\n` +
+        `• 세이브 영속화 동기화 완료: D-Day 48시간 워룸의 모든 입찰전 진행 상태는 자동 저장됩니다.\n\n` +
+        `[트레이드 → D-Day 48시간 워룸]에서 실시간 경쟁 입찰을 확인하고 즉시 대화형 협상실에 입장하세요!`,
+      read: false,
+      requiresAction: true,
+      quickLinkTab: 'trade',
+      quickLinkLabel: 'D-Day 48시간 워룸 입장',
+    };
+
+    const logMessage = `🚨 [데드라인 D-${daysLeft} 자동 경보] ${deadlineDate} 마감 앞두고 D-Day 48시간 워룸 자동 발동! (시장 과열도 ${fresh.marketTemperature}°)`;
+    return {
+      state: fresh,
+      justTriggered: true,
+      justClosed: false,
+      inboxMessage,
+      logMessage,
+    };
+  }
+
+  // Already auto-triggered this season -> sync hours down if calendar moved closer to deadline
+  if (existing && existing.hoursRemaining > targetCeilingHours) {
+    const synced = advanceDeadlineCountdown({
+      state: existing,
+      hoursStep: existing.hoursRemaining - targetCeilingHours,
+      teams,
+      userTeamId,
+      cba,
+      currentDate,
+    });
+    return {
+      state: synced,
+      justTriggered: false,
+      justClosed: false,
+      inboxMessage: null,
+      logMessage: null,
+    };
+  }
+
+  if (existing && existing.lastSyncedDate !== currentDate) {
+    return {
+      state: { ...existing, lastSyncedDate: currentDate },
+      justTriggered: false,
+      justClosed: false,
+      inboxMessage: null,
+      logMessage: null,
+    };
+  }
+
+  return { state: existing, justTriggered: false, justClosed: false, inboxMessage: null, logMessage: null };
+}
+

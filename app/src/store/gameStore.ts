@@ -93,6 +93,12 @@ import {
   recallPlayerFromGLeague,
 } from '../engine/analyticsDevEngine';
 import {
+  advanceDeadlineCountdown,
+  createInitialDeadlineCountdownState,
+  evaluateDeadlineD2AutoTrigger,
+  type DeadlineCountdownState,
+} from '../engine/deadlineCountdownEngine';
+import {
   advanceDeadlineMarket,
   buildDeadlineRumors,
   canClaimWaiverPlayer,
@@ -729,6 +735,14 @@ interface GameStore {
   clearFinanceInitialSubTab: () => void;
   saveCapPlanBookmark: (bookmark: SavedCapPlanBookmark) => void;
   deleteCapPlanBookmark: (bookmarkId: string) => void;
+
+  // Phase 37-C: D-Day 48시간 워룸 세이브 영속화 & 실제 2월 데드라인 D-2 자동 발동
+  deadlineCountdown: DeadlineCountdownState | null;
+  tradeInitialSubTab: 'deadline_live' | 'trade_tree' | null;
+  initDeadlineCountdown: (opts?: { forceRestart?: boolean; autoTriggered?: boolean }) => void;
+  stepDeadlineCountdown: (hoursStep: number) => void;
+  openTradeDeadlineWarRoom: () => void;
+  clearTradeInitialSubTab: () => void;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -780,6 +794,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       lockerRoom: state.lockerRoom,
       development: state.development,
       deadlineMarket: state.deadlineMarket,
+      deadlineCountdown: state.deadlineCountdown,
       leagueSettings: state.leagueSettings,
       expansionDraft: state.expansionDraft,
       business: state.business,
@@ -1696,6 +1711,28 @@ function runSimulationUntil(
       ? applySeasonAwardsToPlayers(aiEmergTeams, nextAwards, state.seasonStartYear)
       : aiEmergTeams;
 
+  // Phase 37-C: 실제 2월 데드라인 D-2 자동 경보 & 48시간 워룸 영속화 동기화
+  const d2Res = evaluateDeadlineD2AutoTrigger({
+    existing: state.deadlineCountdown,
+    teams: teamsWithAwards,
+    userTeamId: state.userTeamId,
+    tradeBlockIds: state.userTradeBlockIds,
+    currentDate: targetDate,
+    seasonStartYear: state.seasonStartYear,
+    cba: state.cba,
+  });
+  if (d2Res.inboxMessage) {
+    newInbox.unshift(d2Res.inboxMessage);
+  }
+  if (d2Res.logMessage) {
+    newLogs.unshift({
+      id: `log-d2-auto-${state.seasonStartYear}-${Date.now()}`,
+      date: targetDate,
+      type: 'trade',
+      message: d2Res.logMessage,
+    });
+  }
+
   return {
     teams: teamsWithAwards,
     freeAgents: aiEmergFAs,
@@ -1714,6 +1751,8 @@ function runSimulationUntil(
     lockerRoom: nextLockerRoom,
     development: nextDevelopment,
     deadlineMarket: nextDeadlineMarket,
+    deadlineCountdown: d2Res.state,
+    deadlineD2JustTriggered: d2Res.justTriggered,
     business: nextBusiness,
     leagueRecords: nextRecords,
     newsFeed: nextNews,
@@ -1948,6 +1987,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   pendingPlannerTrade: null,
   financeInitialSubTab: null,
   savedCapPlanScenarios: [],
+  deadlineCountdown: null,
+  tradeInitialSubTab: null,
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -2041,6 +2082,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       lockerRoom: freshLockerRoom,
       development: freshDevelopment,
       deadlineMarket: freshDeadlineMarket,
+      deadlineCountdown: null,
+      tradeInitialSubTab: null,
       business: createInitialBusinessState(team),
       gmCareer: createInitialGmCareerState(),
       careerReviewModalOpen: false,
@@ -4209,6 +4252,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       leagueRecords: sim.leagueRecords,
       newsFeed: sim.newsFeed,
       deadlineMarket: sim.deadlineMarket,
+      deadlineCountdown: sim.deadlineCountdown,
+      tradeInitialSubTab: target === 'warroom' && sim.deadlineCountdown?.autoTriggeredAtD2 ? 'deadline_live' : null,
       logs: sim.logs,
       activeTab: 'trade',
       toast: {
@@ -4262,6 +4307,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       leagueRecords: sim.leagueRecords,
       newsFeed: sim.newsFeed,
       deadlineMarket: sim.deadlineMarket,
+      deadlineCountdown: sim.deadlineCountdown,
       logs: sim.logs,
       activeTab: 'allstar',
       toast: {
@@ -4405,10 +4451,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       leagueRecords: sim.leagueRecords,
       newsFeed: sim.newsFeed,
       deadlineMarket: sim.deadlineMarket,
+      deadlineCountdown: sim.deadlineCountdown,
       logs: sim.logs,
       toast: {
-        message:
-          sim.incomingOfferCount > 0
+        message: sim.deadlineD2JustTriggered
+          ? `🚨 [2월 데드라인 D-2 자동 경보] ${targetDate} — D-Day 48시간 워룸이 자동 개시되었습니다! 소식함/트레이드 탭을 확인하세요.`
+          : sim.incomingOfferCount > 0
             ? `${targetDate} (+${days}일 · 📩 AI 단장 트레이드 오퍼 ${sim.incomingOfferCount}건 도착! 소식함 확인)`
             : sim.scoutingCompletedCount > 0
               ? `${targetDate} (+${days}일 · 📋 스카우팅 리포트 ${sim.scoutingCompletedCount}건 도착! 소식함 확인)`
@@ -4418,7 +4466,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
                   ? `${targetDate} (+${days}일 · 새 소식 ${sim.newInboxCount}통 도착!)`
                   : `${targetDate} (+${days}일 · 내 팀 ${sim.gamesSimulated}경기 진행)`,
         tone:
-          sim.incomingOfferCount > 0 || sim.scoutingCompletedCount > 0 || sim.aiTradeCount > 0
+          sim.deadlineD2JustTriggered ||
+          sim.incomingOfferCount > 0 ||
+          sim.scoutingCompletedCount > 0 ||
+          sim.aiTradeCount > 0
             ? 'success'
             : 'info',
       },
@@ -4461,11 +4512,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       leagueRecords: sim.leagueRecords,
       newsFeed: sim.newsFeed,
       deadlineMarket: sim.deadlineMarket,
+      deadlineCountdown: sim.deadlineCountdown,
       logs: sim.logs,
       activeBoxScore: sim.latestUserGame,
       toast: {
         message: sim.latestUserGame
-          ? `경기 종료: ${sim.latestUserGame.awayTeamId} ${sim.latestUserGame.awayScore} - ${sim.latestUserGame.homeScore} ${sim.latestUserGame.homeTeamId}${sim.scoutingCompletedCount > 0 ? ` · 스카우팅 ${sim.scoutingCompletedCount}건 완료` : ''}${sim.aiTradeCount > 0 ? ` · 리그 트레이드 ${sim.aiTradeCount}건` : ''}`
+          ? `경기 종료: ${sim.latestUserGame.awayTeamId} ${sim.latestUserGame.awayScore} - ${sim.latestUserGame.homeScore} ${sim.latestUserGame.homeTeamId}${sim.deadlineD2JustTriggered ? ' · 🚨 데드라인 D-2 48시간 워룸 자동 발동!' : ''}${sim.scoutingCompletedCount > 0 ? ` · 스카우팅 ${sim.scoutingCompletedCount}건 완료` : ''}${sim.aiTradeCount > 0 ? ` · 리그 트레이드 ${sim.aiTradeCount}건` : ''}`
           : `${nextGame.date} 시뮬레이션 완료`,
         tone: 'success',
       },
@@ -4510,6 +4562,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         lockerRoom: preSim.lockerRoom,
         development: preSim.development,
         deadlineMarket: preSim.deadlineMarket,
+        deadlineCountdown: preSim.deadlineCountdown,
         logs: preSim.logs,
       });
       workingState = get();
@@ -4752,10 +4805,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
         frontOffice: sim.frontOffice,
         lockerRoom: sim.lockerRoom,
         development: sim.development,
-      business: sim.business,
-      leagueRecords: sim.leagueRecords,
-      newsFeed: sim.newsFeed,
+        business: sim.business,
+        leagueRecords: sim.leagueRecords,
+        newsFeed: sim.newsFeed,
         deadlineMarket: sim.deadlineMarket,
+        deadlineCountdown: sim.deadlineCountdown,
         logs: sim.logs,
         liveMatch: null,
         activeBoxScore: result,
@@ -4938,6 +4992,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       leagueRecords: sim.leagueRecords,
       newsFeed: sim.newsFeed,
       deadlineMarket: sim.deadlineMarket,
+      deadlineCountdown: sim.deadlineCountdown,
       logs: sim.logs,
       activeTab: 'standings',
       toast: {
@@ -6725,6 +6780,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       lockerRoom: nextLockerRoomCamp,
       development: nextDevelopmentCamp,
       deadlineMarket: nextDeadlineCamp,
+      deadlineCountdown: null,
+      tradeInitialSubTab: null,
       inbox: [...newSeasonInbox, ...state.inbox].slice(0, 80),
       selectedMessageId: newSeasonInbox[0]?.id ?? null,
       prepReviewed: false,
@@ -6869,6 +6926,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       lockerRoom: nextLockerRoomNew,
       development: nextDevelopmentNew,
       deadlineMarket: nextDeadlineNew,
+      deadlineCountdown: null,
+      tradeInitialSubTab: null,
       preseasonReport: nextPreseasonReport,
       preFaDecisions: {},
       inbox: [...newSeasonInbox, ...state.inbox].slice(0, 80),
@@ -7008,6 +7067,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         lockerRoom: restoredLockerRoom,
         development: restoredDevelopment,
         deadlineMarket: restoredDeadlineMarket,
+        deadlineCountdown: snap.state.deadlineCountdown ?? null,
+        tradeInitialSubTab: null,
         leagueSettings: normalizeLeagueSettings(snap.state.leagueSettings),
         business:
           snap.state.business ??
@@ -9115,6 +9176,90 @@ export const useGameStore = create<GameStore>((set, get) => ({
       },
     });
     void get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  // ================= PHASE 37-C: D-Day 48시간 워룸 세이브 영속화 & 2월 D-2 자동 경보 =================
+  initDeadlineCountdown: (opts) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    if (
+      !opts?.forceRestart &&
+      state.deadlineCountdown &&
+      (state.deadlineCountdown.seasonStartYear ?? state.seasonStartYear) === state.seasonStartYear
+    ) {
+      return;
+    }
+    const fresh = createInitialDeadlineCountdownState({
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      tradeBlockIds: state.userTradeBlockIds,
+      currentDate: state.currentDate,
+      cba: state.cba,
+      seasonStartYear: state.seasonStartYear,
+      autoTriggeredAtD2: Boolean(opts?.autoTriggered),
+      initialHoursRemaining: 48,
+    });
+    set({
+      deadlineCountdown: fresh,
+      ...(opts?.forceRestart
+        ? {
+            toast: {
+              message: '🔄 D-Day 48시간 워룸을 초기화하고 세이브에 동기화했습니다.',
+              tone: 'info' as const,
+            },
+          }
+        : {}),
+    });
+    void get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  stepDeadlineCountdown: (hoursStep) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const base =
+      state.deadlineCountdown ??
+      createInitialDeadlineCountdownState({
+        teams: state.teams,
+        userTeamId: state.userTeamId,
+        tradeBlockIds: state.userTradeBlockIds,
+        currentDate: state.currentDate,
+        cba: state.cba,
+        seasonStartYear: state.seasonStartYear,
+      });
+    const next = advanceDeadlineCountdown({
+      state: base,
+      hoursStep,
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      cba: state.cba,
+      currentDate: state.currentDate,
+    });
+    set({
+      deadlineCountdown: next,
+      toast: {
+        message:
+          next.hoursRemaining === 0
+            ? '🔔 NBA 트레이드 데드라인 48시간 워룸이 마감되었습니다! (자동 저장 완료)'
+            : `⏱️ 데드라인 워룸 +${hoursStep}시간 진행 (잔여 ${next.hoursRemaining}H · 시장 과열도 ${next.marketTemperature}° · 자동 저장)`,
+        tone: next.hoursRemaining <= 6 ? 'info' : 'success',
+      },
+    });
+    void get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  openTradeDeadlineWarRoom: () => {
+    const state = get();
+    if (!state.deadlineCountdown && state.userTeamId) {
+      get().initDeadlineCountdown();
+    }
+    set({
+      tradeInitialSubTab: 'deadline_live',
+      activeTab: 'trade',
+    });
+  },
+
+  clearTradeInitialSubTab: () => {
+    set({ tradeInitialSubTab: null });
   },
 }));
 

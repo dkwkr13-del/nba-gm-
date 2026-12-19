@@ -131,6 +131,8 @@ export default function App() {
     newsFeed,
     lockerRoom,
     deadlineMarket,
+    deadlineCountdown,
+    openTradeDeadlineWarRoom,
     refreshSaveMetas,
     profilePlayerId,
     openPlayerProfile,
@@ -155,10 +157,12 @@ export default function App() {
       (p) => p.roleSatisfaction === 'unhappy' || p.roleSatisfaction === 'trade_request'
     ).length ?? 0;
   const lockerAlertCount = (lockerRoom?.activePressConference ? 1 : 0) + unhappyCount;
+  const d2AlertActive = Boolean(deadlineCountdown?.autoTriggeredAtD2 && deadlineCountdown.hoursRemaining > 0);
   const tradeMarketAlertCount =
     inbox.filter((m) => m.tradeOffer && m.tradeOffer.status === 'pending').length +
     (deadlineMarket?.waiverWire.filter((w) => w.status === 'on_waivers').length ?? 0) +
-    (deadlineMarket?.buyoutMarket.filter((b) => b.status === 'available').length ?? 0);
+    (deadlineMarket?.buyoutMarket.filter((b) => b.status === 'available').length ?? 0) +
+    (d2AlertActive ? 1 : 0);
 
   useEffect(() => {
     refreshSaveMetas();
@@ -274,6 +278,46 @@ export default function App() {
             </aside>
 
             <main className="main-content">
+              {d2AlertActive && activeTab !== 'trade' && deadlineCountdown && (
+                <div
+                  id="global-deadline-d2-banner"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    marginBottom: 14,
+                    padding: '10px 16px',
+                    borderRadius: 12,
+                    background:
+                      'linear-gradient(90deg, rgba(232,23,75,0.24), rgba(245,158,11,0.14), rgba(15,23,42,0.94))',
+                    border: '1px solid rgba(232,23,75,0.58)',
+                    boxShadow: '0 8px 24px rgba(232,23,75,0.16)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <span className="badge badge-red" style={{ fontWeight: 800 }}>
+                      🚨 2월 트레이드 데드라인 D-2 자동 경보
+                    </span>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: '#fff' }}>
+                      잔여 {deadlineCountdown.hoursRemaining}시간 · 시장 과열도 {deadlineCountdown.marketTemperature}° (
+                      {deadlineCountdown.marketHeatLabel})
+                    </span>
+                    <span style={{ fontSize: 11.5, color: '#cbd5e1' }}>
+                      실시간 3파전 입찰전 워룸이 자동 가동·세이브 동기화 중입니다.
+                    </span>
+                  </div>
+                  <button
+                    id="btn-global-jump-d2-warroom"
+                    className="btn btn-primary btn-sm"
+                    style={{ background: '#e8174b', borderColor: '#fb7185' }}
+                    onClick={() => openTradeDeadlineWarRoom()}
+                  >
+                    D-Day 48시간 워룸 입장 →
+                  </button>
+                </div>
+              )}
               <Suspense fallback={<TabLoadingFallback />}>
                 {activeTab === 'home' && <HomeTab />}
                 {activeTab === 'inbox' && <InboxTab />}

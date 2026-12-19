@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  CheckCircle2,
   Clock,
   FastForward,
   Flame,
@@ -9,11 +10,8 @@ import {
   RefreshCw,
   TrendingUp,
 } from 'lucide-react';
-import {
-  advanceDeadlineCountdown,
-  createInitialDeadlineCountdownState,
-  type DeadlineCountdownState,
-} from '../engine/deadlineCountdownEngine';
+import { createInitialDeadlineCountdownState } from '../engine/deadlineCountdownEngine';
+import { getDaysUntilDeadline, getTradeDeadlineDate } from '../engine/tradeEngine';
 import { useGameStore } from '../store/gameStore';
 import { formatMillions } from '../utils/format';
 
@@ -23,20 +21,30 @@ export const DeadlineCountdownWarRoom: React.FC = () => {
     userTeamId,
     userTradeBlockIds,
     currentDate,
+    seasonStartYear,
     cba,
+    deadlineCountdown,
+    initDeadlineCountdown,
+    stepDeadlineCountdown,
     openNegotiationDialogue,
     openTradeInFiveYearPlanner,
   } = useGameStore();
 
-  const [countdown, setCountdown] = useState<DeadlineCountdownState>(() =>
-    createInitialDeadlineCountdownState({
-      teams,
-      userTeamId: userTeamId ?? 'LAL',
-      tradeBlockIds: userTradeBlockIds,
-      currentDate,
-      cba,
-    })
+  // Derive fallback display state purely if store has not yet initialized (avoids setState-in-effect)
+  const countdown = useMemo(
+    () =>
+      deadlineCountdown ??
+      createInitialDeadlineCountdownState({
+        teams,
+        userTeamId: userTeamId ?? 'LAL',
+        tradeBlockIds: userTradeBlockIds,
+        currentDate,
+        cba,
+        seasonStartYear,
+      }),
+    [deadlineCountdown, teams, userTeamId, userTradeBlockIds, currentDate, cba, seasonStartYear]
   );
+
   const [selectedWarIdx, setSelectedWarIdx] = useState<number>(0);
 
   const selectedWar = useMemo(
@@ -45,36 +53,70 @@ export const DeadlineCountdownWarRoom: React.FC = () => {
   );
 
   const handleAdvance = (hoursStep: number) => {
-    setCountdown((prev) =>
-      advanceDeadlineCountdown({
-        state: prev,
-        hoursStep,
-        teams,
-        userTeamId: userTeamId ?? 'LAL',
-        cba,
-      })
-    );
+    stepDeadlineCountdown(hoursStep);
   };
 
   const handleRestart = () => {
-    setCountdown(
-      createInitialDeadlineCountdownState({
-        teams,
-        userTeamId: userTeamId ?? 'LAL',
-        tradeBlockIds: userTradeBlockIds,
-        currentDate,
-        cba,
-      })
-    );
+    initDeadlineCountdown({ forceRestart: true });
     setSelectedWarIdx(0);
   };
 
+  const daysUntilRealDeadline = getDaysUntilDeadline(currentDate, seasonStartYear);
+  const realDeadlineDate = getTradeDeadlineDate(seasonStartYear);
   const hoursPadded = String(countdown.hoursRemaining).padStart(2, '0');
   const isUrgent = countdown.hoursRemaining > 0 && countdown.hoursRemaining <= 12;
   const isClosed = countdown.hoursRemaining === 0;
 
   return (
     <div id="deadline-countdown-warroom" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* PHASE 37-C: SAVE PERSISTENCE & REAL FEB D-2 AUTO-TRIGGER TELEMETRY STRIP */}
+      <div
+        id="deadline-persistence-strip"
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 8,
+          padding: '8px 14px',
+          borderRadius: 10,
+          background: countdown.autoTriggeredAtD2
+            ? 'linear-gradient(90deg, rgba(232,23,75,0.22), rgba(15,23,42,0.92))'
+            : 'rgba(15,23,42,0.85)',
+          border: `1px solid ${
+            countdown.autoTriggeredAtD2 ? 'rgba(232,23,75,0.65)' : 'rgba(56,189,248,0.34)'
+          }`,
+          fontSize: 11.5,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span className="badge badge-green" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <CheckCircle2 size={11} />
+            {deadlineCountdown ? '세이브 영속화 동기화 완료' : '워룸 준비 완료 (진행 시 자동 저장)'}
+          </span>
+          {countdown.autoTriggeredAtD2 ? (
+            <span className="badge badge-red font-mono">
+              🚨 실제 2월 데드라인 D-2 자동 경보 발동 중 ({realDeadlineDate} 마감)
+            </span>
+          ) : daysUntilRealDeadline > 2 ? (
+            <span style={{ color: '#bae6fd' }}>
+              ⏰ 실제 2월 데드라인({realDeadlineDate}) <strong>D-2 도달 시 자동 경보·입찰전 발동</strong> (현재 D-{daysUntilRealDeadline})
+            </span>
+          ) : daysUntilRealDeadline >= 0 ? (
+            <span className="badge badge-amber">
+              🔥 실제 데드라인 임박 (D-{daysUntilRealDeadline} · {realDeadlineDate})
+            </span>
+          ) : (
+            <span style={{ color: '#94a3b8' }}>
+              실제 2월 데드라인({realDeadlineDate}) 마감 완료 — 오프라인 워룸 시뮬레이션 모드
+            </span>
+          )}
+        </div>
+        <span className="font-mono" style={{ fontSize: 10.5, color: '#94a3b8' }}>
+          동기화 일자: {countdown.lastSyncedDate ?? currentDate}
+        </span>
+      </div>
+
       {/* TOP URGENT COUNTDOWN BANNER */}
       <div
         className="panel"

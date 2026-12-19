@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { applyQuickFilters } from '../engine/playerFilterEngine';
 import { PlayerQuickFilterBar } from './PlayerQuickFilterBar';
 import {
@@ -122,11 +122,14 @@ export function TradeTab() {
     inbox,
     frontOffice,
     deadlineMarket,
+    deadlineCountdown,
     leagueTrades,
     leagueSettings,
     userTradeBlockIds,
     counterOfferDraft,
     tradePartnerDraftId,
+    tradeInitialSubTab,
+    clearTradeInitialSubTab,
     executeMultiTeamTrade,
     commissionerForceTrade,
     requestOwnerBudgetException,
@@ -143,7 +146,13 @@ export function TradeTab() {
 
   const initialRoutes = buildRoutesFromDraft(counterOfferDraft);
   const [subTab, setSubTab] = useState<TradeSubTab>(
-    counterOfferDraft || tradePartnerDraftId ? 'machine' : 'warroom'
+    tradeInitialSubTab
+      ? tradeInitialSubTab
+      : counterOfferDraft || tradePartnerDraftId
+        ? 'machine'
+        : deadlineCountdown?.autoTriggeredAtD2 && deadlineCountdown.hoursRemaining > 0
+          ? 'deadline_live'
+          : 'warroom'
   );
   const [tradeMode, setTradeMode] = useState<TradeMode>(
     counterOfferDraft?.proposal.teamIds.length === 3 ? '3team' : '2team'
@@ -170,6 +179,12 @@ export function TradeTab() {
   const [aiCounterOffer, setAiCounterOffer] = useState<AiCounterOfferResult | null>(null);
   const [appliedDraftId, setAppliedDraftId] = useState<string | null>(counterOfferDraft?.id ?? null);
   const [appliedPartnerDraftId, setAppliedPartnerDraftId] = useState<string | null>(tradePartnerDraftId);
+
+  useEffect(() => {
+    if (tradeInitialSubTab) {
+      clearTradeInitialSubTab();
+    }
+  }, [tradeInitialSubTab, clearTradeInitialSubTab]);
 
   // Phase 26: Multi-Team Trade Finder state
   const [finderMode, setFinderMode] = useState<'acquire' | 'shop'>('acquire');
@@ -646,7 +661,11 @@ export function TradeTab() {
           >
             <Clock size={14} />
             D-Day 48시간 워룸
-            <span className="badge badge-red">LIVE</span>
+            <span className="badge badge-red">
+              {deadlineCountdown && deadlineCountdown.hoursRemaining > 0
+                ? `${deadlineCountdown.hoursRemaining}H`
+                : 'LIVE'}
+            </span>
           </button>
           <button
             id="subtab-trade-machine"
@@ -751,6 +770,45 @@ export function TradeTab() {
           )}
         </div>
       </div>
+
+      {/* Phase 37-C: 실제 2월 데드라인 D-2 자동 발동 긴급 경보 배너 */}
+      {deadlineCountdown?.autoTriggeredAtD2 && deadlineCountdown.hoursRemaining > 0 && subTab !== 'deadline_live' && (
+        <div
+          id="deadline-d2-auto-alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
+            padding: '12px 16px',
+            borderRadius: 12,
+            background: 'linear-gradient(90deg, rgba(232,23,75,0.22), rgba(245,158,11,0.12), rgba(17,24,39,0.94))',
+            border: '1px solid rgba(232,23,75,0.55)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span className="badge badge-red" style={{ fontWeight: 800 }}>
+              🚨 2월 데드라인 D-2 자동 경보
+            </span>
+            <span style={{ fontSize: 13, fontWeight: 700, color: '#fff' }}>
+              공식 마감({deadlineDate})까지 잔여 {deadlineCountdown.hoursRemaining}시간 · 시장 과열도{' '}
+              {deadlineCountdown.marketTemperature}° ({deadlineCountdown.marketHeatLabel})
+            </span>
+            <span style={{ fontSize: 11.5, color: '#cbd5e1' }}>
+              실시간 다자간 입찰전 워룸이 세이브에 영속화되어 가동 중입니다.
+            </span>
+          </div>
+          <button
+            id="btn-jump-d2-warroom"
+            className="btn btn-primary btn-sm"
+            style={{ background: '#e8174b', borderColor: '#fb7185' }}
+            onClick={() => setSubTab('deadline_live')}
+          >
+            <Clock size={13} /> D-Day 48시간 워룸 바로 입장
+          </button>
+        </div>
+      )}
 
       {/* ======================== SUB-TAB 0: TRADE DEADLINE WAR ROOM ======================== */}
       {subTab === 'warroom' && <WarRoomPanel onSwitchSubTab={(t) => setSubTab(t)} />}

@@ -3001,6 +3001,8 @@ export interface PersistedGameSnapshot {
     dialogueTranscripts?: DialogueTranscriptEntry[];
     agentNetwork?: AgentNetworkState | null;
     savedCapPlanScenarios?: SavedCapPlanBookmark[];
+    /** Phase 37-C: D-Day 48시간 트레이드 데드라인 워룸 세이브 영속화 */
+    deadlineCountdown?: import('../engine/deadlineCountdownEngine').DeadlineCountdownState | null;
   };
 }
 
