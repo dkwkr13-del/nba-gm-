@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Award, BarChart3, BookmarkCheck, Crown, Medal, PlusCircle, Search, Shield, Sparkles, Star, Trophy } from 'lucide-react';
+import { Award, BarChart3, BookmarkCheck, BookOpen, Crown, Medal, Search, Shield, Sparkles, Star, Trophy } from 'lucide-react';
 import {
   computeHofScore,
   computeLeagueStatLeaders,
@@ -10,8 +10,18 @@ import { useGameStore } from '../store/gameStore';
 import type { AwardWinner, PlayerCareerStats } from '../types/game';
 import { getOvrTier } from '../utils/format';
 import { DynastyBannerHall } from './DynastyBannerHall';
+import { FranchiseHistoryPanel } from './FranchiseHistoryPanel';
+import { RetiredJerseysPanel } from './RetiredJerseysPanel';
 
-type ArchiveSubTab = 'awards' | 'history' | 'career' | 'hof' | 'records' | 'dynasty';
+type ArchiveSubTab =
+  | 'awards'
+  | 'franchise_history'
+  | 'retired_jerseys'
+  | 'dynasty'
+  | 'hof'
+  | 'career'
+  | 'history'
+  | 'records';
 type CareerSortKey = 'pts' | 'ppg' | 'reb' | 'ast' | 'championships' | 'mvps' | 'hofScore';
 
 function WinnerCard({
@@ -90,26 +100,18 @@ export function ArchiveTab() {
     careerStats,
     hallOfFame,
     leagueRecords,
-    retireJerseyForUserTeam,
     openHofCeremony,
     openPlayerProfile,
   } = useGameStore();
 
   const [subTab, setSubTab] = useState<ArchiveSubTab>('awards');
+  const [retiredJerseyJumpTeamId, setRetiredJerseyJumpTeamId] = useState<string | null>(null);
   const [expandedSeason, setExpandedSeason] = useState<string | null>(null);
   const [careerQuery, setCareerQuery] = useState('');
   const [careerSort, setCareerSort] = useState<CareerSortKey>('pts');
   const [onlyMyTeam, setOnlyMyTeam] = useState(false);
 
-  // Phase 12B: Jersey Retirement UI state
-  const [jerseyScope, setJerseyScope] = useState<'mine' | 'all'>('mine');
-  const [jerseyNumber, setJerseyNumber] = useState('23');
-  const [jerseyPlayerName, setJerseyPlayerName] = useState('');
-  const [jerseyHonors, setJerseyHonors] = useState('프랜차이즈 아이콘 · 올스타');
-  const [jerseyNote, setJerseyNote] = useState('구단의 역사를 함께 빛낸 위대한 헌신에 경의를 표합니다.');
-
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
-  const userTeam = userTeamId ? teamMap.get(userTeamId) ?? null : null;
   const hasStats = useMemo(() => Object.values(playerStats).some((s) => s.gp > 0), [playerStats]);
 
   // Live projected awards if regular season is still in progress
@@ -222,26 +224,41 @@ export function ArchiveTab() {
             onClick={() => setSubTab('awards')}
           >
             <Award size={14} />
-            시즌 어워드 & MVP 레이스
+            시즌 어워드 &amp; MVP
           </button>
           <button
-            id="subtab-archive-history"
-            className={`trade-subtab-btn ${subTab === 'history' ? 'active' : ''}`}
-            onClick={() => setSubTab('history')}
+            id="subtab-archive-franchise-history"
+            className={`trade-subtab-btn ${subTab === 'franchise_history' ? 'active' : ''}`}
+            onClick={() => setSubTab('franchise_history')}
           >
-            <Trophy size={14} />
-            역대 시즌 히스토리
-            <span className={`badge ${seasonHistory.length > 0 ? 'badge-amber' : 'badge-muted'}`}>
-              {seasonHistory.length}
+            <BookOpen size={14} />
+            구단역사
+            <span className="badge badge-amber">30구단</span>
+          </button>
+          <button
+            id="subtab-archive-retired-jerseys"
+            className={`trade-subtab-btn ${subTab === 'retired_jerseys' ? 'active' : ''}`}
+            onClick={() => {
+              setRetiredJerseyJumpTeamId(null);
+              setSubTab('retired_jerseys');
+            }}
+          >
+            <BookmarkCheck size={14} />
+            영구결번
+            <span className="badge badge-sky">
+              {leagueRecords.retiredJerseys.length}
             </span>
           </button>
           <button
-            id="subtab-archive-career"
-            className={`trade-subtab-btn ${subTab === 'career' ? 'active' : ''}`}
-            onClick={() => setSubTab('career')}
+            id="subtab-archive-dynasty"
+            className={`trade-subtab-btn ${subTab === 'dynasty' ? 'active' : ''}`}
+            onClick={() => setSubTab('dynasty')}
           >
-            <BarChart3 size={14} />
-            선수 커리어 누적 스탯
+            <Sparkles size={14} />
+            왕조 배너 · 반지 · 세리머니
+            <span className="badge badge-amber">
+              {seasonHistory.length + 1}S
+            </span>
           </button>
           <button
             id="subtab-archive-hof"
@@ -255,26 +272,31 @@ export function ArchiveTab() {
             </span>
           </button>
           <button
+            id="subtab-archive-career"
+            className={`trade-subtab-btn ${subTab === 'career' ? 'active' : ''}`}
+            onClick={() => setSubTab('career')}
+          >
+            <BarChart3 size={14} />
+            선수 커리어 스탯
+          </button>
+          <button
+            id="subtab-archive-history"
+            className={`trade-subtab-btn ${subTab === 'history' ? 'active' : ''}`}
+            onClick={() => setSubTab('history')}
+          >
+            <Trophy size={14} />
+            역대 리그 히스토리
+            <span className={`badge ${seasonHistory.length > 0 ? 'badge-amber' : 'badge-muted'}`}>
+              {seasonHistory.length}
+            </span>
+          </button>
+          <button
             id="subtab-archive-records"
             className={`trade-subtab-btn ${subTab === 'records' ? 'active' : ''}`}
             onClick={() => setSubTab('records')}
           >
-            <BookmarkCheck size={14} />
-            영구결번 & 역대 신기록실
-            <span className="badge badge-sky">
-              {leagueRecords.retiredJerseys.length}
-            </span>
-          </button>
-          <button
-            id="subtab-archive-dynasty"
-            className={`trade-subtab-btn ${subTab === 'dynasty' ? 'active' : ''}`}
-            onClick={() => setSubTab('dynasty')}
-          >
-            <Sparkles size={14} />
-            왕조 배너 · 반지 · 세리머니 홀
-            <span className="badge badge-amber">
-              {seasonHistory.length + 1}S
-            </span>
+            <Trophy size={14} />
+            역대 신기록실
           </button>
         </div>
 
@@ -283,8 +305,36 @@ export function ArchiveTab() {
         </span>
       </div>
 
-      {/* ======================== SUB-TAB 6: DYNASTY BANNER HALL & TIMELINE (PHASE 16) ======================== */}
-      {subTab === 'dynasty' && <DynastyBannerHall />}
+      {/* ======================== SUB-TAB: FRANCHISE HISTORY (PHASE 41) ======================== */}
+      {subTab === 'franchise_history' && (
+        <FranchiseHistoryPanel
+          onJumpToRetiredJerseys={(teamId) => {
+            setRetiredJerseyJumpTeamId(teamId ?? null);
+            setSubTab('retired_jerseys');
+          }}
+          onJumpToDynastyHall={() => setSubTab('dynasty')}
+        />
+      )}
+
+      {/* ======================== SUB-TAB: RETIRED JERSEYS (PHASE 41) ======================== */}
+      {subTab === 'retired_jerseys' && (
+        <RetiredJerseysPanel
+          key={retiredJerseyJumpTeamId ?? 'default'}
+          initialTeamFilterId={retiredJerseyJumpTeamId}
+          onJumpToFranchiseHistory={() => setSubTab('franchise_history')}
+        />
+      )}
+
+      {/* ======================== SUB-TAB: DYNASTY BANNER HALL & CEREMONY (PHASE 16 / 40-D) ======================== */}
+      {subTab === 'dynasty' && (
+        <DynastyBannerHall
+          onJumpToRetiredJerseys={(teamId) => {
+            setRetiredJerseyJumpTeamId(teamId ?? null);
+            setSubTab('retired_jerseys');
+          }}
+          onJumpToFranchiseHistory={() => setSubTab('franchise_history')}
+        />
+      )}
 
       {/* ======================== SUB-TAB 1: SEASON AWARDS & MVP RACE ======================== */}
       {subTab === 'awards' && (
@@ -952,261 +1002,9 @@ export function ArchiveTab() {
         </>
       )}
 
-      {/* ======================== SUB-TAB 5: RETIRED JERSEYS & ALL-TIME LEAGUE RECORDS ======================== */}
+      {/* ======================== SUB-TAB 5: ALL-TIME LEAGUE RECORDS ======================== */}
       {subTab === 'records' && (
         <>
-          {/* Franchise Retired Jerseys Hall */}
-          <div className="panel" style={{ borderColor: 'rgba(253, 185, 39, 0.45)' }}>
-            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
-              <h3 className="panel-title">
-                <BookmarkCheck size={17} color="#fdb927" />
-                구단 영구결번 배너 홀 (Franchise Retired Jerseys)
-              </h3>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button
-                  id="btn-jersey-scope-mine"
-                  className={`btn btn-sm ${jerseyScope === 'mine' ? 'btn-sky' : ''}`}
-                  onClick={() => setJerseyScope('mine')}
-                >
-                  우리 구단 ({userTeam?.abbr ?? 'MY'})
-                </button>
-                <button
-                  id="btn-jersey-scope-all"
-                  className={`btn btn-sm ${jerseyScope === 'all' ? 'btn-sky' : ''}`}
-                  onClick={() => setJerseyScope('all')}
-                >
-                  전 NBA 구단 ({leagueRecords.retiredJerseys.length})
-                </button>
-              </div>
-            </div>
-            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              {(() => {
-                const visibleJerseys =
-                  jerseyScope === 'mine' && userTeamId
-                    ? leagueRecords.retiredJerseys.filter((j) => j.teamId === userTeamId)
-                    : leagueRecords.retiredJerseys;
-
-                if (visibleJerseys.length === 0) {
-                  return (
-                    <div
-                      style={{
-                        textAlign: 'center',
-                        padding: '20px 14px',
-                        background: 'var(--bg-elevated)',
-                        borderRadius: 'var(--radius-sm)',
-                        color: 'var(--text-secondary)',
-                        fontSize: 12.5,
-                      }}
-                    >
-                      아직 {userTeam?.name ?? '우리 구단'}의 영구결번 배너가 등록되어 있지 않습니다. 아래에서 프랜차이즈 레전드의
-                      등번호를 영구결번으로 헌액하거나 &apos;전 NBA 구단&apos;을 확인하세요.
-                    </div>
-                  );
-                }
-
-                return (
-                  <div
-                    id="retired-jerseys-grid"
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
-                      gap: 12,
-                    }}
-                  >
-                    {visibleJerseys.map((j) => {
-                      const t = teamMap.get(j.teamId);
-                      const primary = t?.colors.primary ?? '#334155';
-                      return (
-                        <div
-                          key={j.id}
-                          style={{
-                            padding: '14px 14px 12px',
-                            borderRadius: 'var(--radius-md)',
-                            background: 'linear-gradient(160deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.85))',
-                            border: j.isUserInducted
-                              ? '1.5px solid rgba(253, 185, 39, 0.85)'
-                              : '1px solid rgba(253, 185, 39, 0.35)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 6,
-                          }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span
-                              className="team-monogram"
-                              style={{ width: 28, height: 22, fontSize: 10, background: primary }}
-                            >
-                              {j.teamAbbr}
-                            </span>
-                            <div style={{ display: 'flex', gap: 4 }}>
-                              {j.isUserInducted && (
-                                <span className="badge badge-amber" style={{ fontSize: 9.5 }}>
-                                  GM 헌액
-                                </span>
-                              )}
-                              <span className="badge badge-muted font-mono" style={{ fontSize: 9.5 }}>
-                                {j.retiredSeason}
-                              </span>
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginTop: 2 }}>
-                            <span
-                              className="font-display"
-                              style={{
-                                fontSize: 34,
-                                fontWeight: 800,
-                                lineHeight: 1,
-                                color: '#fdb927',
-                                letterSpacing: '-0.02em',
-                              }}
-                            >
-                              #{j.jerseyNumber}
-                            </span>
-                            <div style={{ minWidth: 0 }}>
-                              <div style={{ fontWeight: 800, fontSize: 14.5, color: '#f8fafc' }}>{j.playerName}</div>
-                              <div style={{ fontSize: 11, color: '#38bdf8', fontWeight: 600 }}>{j.honorsLabel}</div>
-                            </div>
-                          </div>
-                          <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.4, marginTop: 2 }}>
-                            {j.dedicationNote}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
-
-              {/* Interactive Franchise Jersey Retirement Form */}
-              {userTeam && (
-                <div
-                  id="jersey-retirement-form"
-                  style={{
-                    padding: 14,
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'rgba(15, 23, 42, 0.72)',
-                    border: '1px solid rgba(56, 189, 248, 0.35)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 10,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                    <strong style={{ fontSize: 13, color: '#fdb927', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <PlusCircle size={15} />
-                      {userTeam.name} ({userTeam.abbr}) 신규 영구결번 헌액식 진행
-                    </strong>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>빠른 후보 선택:</span>
-                      {[...userTeam.players]
-                        .filter((p) => !p.isTwoWay)
-                        .sort((a, b) => b.ovr - a.ovr)
-                        .slice(0, 3)
-                        .map((p, idx) => (
-                          <button
-                            key={p.id}
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => {
-                              setJerseyPlayerName(p.name);
-                              setJerseyNumber(String(idx === 0 ? 77 : idx === 1 ? 23 : 15));
-                              setJerseyHonors(`OVR ${p.ovr} · ${userTeam.abbr} 프랜차이즈 스타`);
-                              setJerseyNote(`${userTeam.name} 시대를 이끈 핵심 레전드 영구결번 헌액`);
-                            }}
-                          >
-                            {p.name}
-                          </button>
-                        ))}
-                    </div>
-                  </div>
-
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: '90px minmax(150px, 1fr) minmax(170px, 1fr) minmax(200px, 1.4fr) auto',
-                      gap: 8,
-                      alignItems: 'end',
-                    }}
-                  >
-                    <div>
-                      <label style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
-                        등번호 (0~99)
-                      </label>
-                      <input
-                        id="input-jersey-number"
-                        type="number"
-                        min={0}
-                        max={99}
-                        className="search-input font-mono"
-                        style={{ width: '100%' }}
-                        value={jerseyNumber}
-                        onChange={(e) => setJerseyNumber(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
-                        선수 이름
-                      </label>
-                      <input
-                        id="input-jersey-player"
-                        type="text"
-                        className="search-input"
-                        style={{ width: '100%' }}
-                        placeholder="예: LeBron James"
-                        value={jerseyPlayerName}
-                        onChange={(e) => setJerseyPlayerName(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
-                        주요 업적
-                      </label>
-                      <input
-                        id="input-jersey-honors"
-                        type="text"
-                        className="search-input"
-                        style={{ width: '100%' }}
-                        value={jerseyHonors}
-                        onChange={(e) => setJerseyHonors(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
-                        헌정 문구
-                      </label>
-                      <input
-                        id="input-jersey-note"
-                        type="text"
-                        className="search-input"
-                        style={{ width: '100%' }}
-                        value={jerseyNote}
-                        onChange={(e) => setJerseyNote(e.target.value)}
-                      />
-                    </div>
-                    <button
-                      id="btn-retire-jersey"
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={async () => {
-                        const ok = await retireJerseyForUserTeam({
-                          jerseyNumber: Number(jerseyNumber),
-                          playerName: jerseyPlayerName,
-                          honorsLabel: jerseyHonors,
-                          dedicationNote: jerseyNote,
-                        });
-                        if (ok) {
-                          setJerseyPlayerName('');
-                        }
-                      }}
-                    >
-                      영구결번 헌액
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
           {/* All-Time & Single-Game League Records Book */}
           <div className="panel">
             <div className="panel-header">

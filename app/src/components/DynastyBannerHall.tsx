@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   Award,
+  BookOpen,
   Calendar,
   CheckCircle2,
   Crown,
-  Flame,
   Landmark,
   ScrollText,
   Sparkles,
@@ -15,7 +15,15 @@ import { computeDynastyLegacyProfile } from '../engine/dynastyCeremonyEngine';
 import { useGameStore } from '../store/gameStore';
 import { formatMillions } from '../utils/format';
 
-export function DynastyBannerHall() {
+interface DynastyBannerHallProps {
+  onJumpToRetiredJerseys?: (teamId?: string) => void;
+  onJumpToFranchiseHistory?: () => void;
+}
+
+export function DynastyBannerHall({
+  onJumpToRetiredJerseys,
+  onJumpToFranchiseHistory,
+}: DynastyBannerHallProps) {
   const {
     season,
     teams,
@@ -26,11 +34,9 @@ export function DynastyBannerHall() {
     leagueRecords,
     hallOfFame,
     nbaCup,
-    setActiveTab,
     openRingCeremony,
     openJerseyCeremony,
     openHofCeremony,
-    retireJerseyForUserTeam,
   } = useGameStore();
 
   const userTeam = useMemo(
@@ -75,18 +81,12 @@ export function DynastyBannerHall() {
     [userTeam, seasonHistory, leagueRecords, hallOfFame, gmCareer]
   );
 
-  const [ceremonyJerseyId, setCeremonyJerseyId] = useState<string | null>(
-    userRetired[0]?.id ?? null
-  );
-  const spotlightJersey =
-    userRetired.find((j) => j.id === ceremonyJerseyId) ?? userRetired[0] ?? null;
-
   const primaryColor = userTeam?.colors.primary ?? '#fdb927';
   const legacyPct = Math.min(100, Math.round((legacyProfile.legacyScore / 1000) * 100));
 
   return (
     <div id="dynasty-banner-hall" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* Phase 40-D Top Hero: Dynasty Legacy Meter & Ceremony Command Bar */}
+      {/* Top Hero: Dynasty Legacy Meter & Ceremony Command Bar */}
       <div
         id="dynasty-legacy-header"
         className="card"
@@ -108,10 +108,10 @@ export function DynastyBannerHall() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <Crown size={18} color="#fdb927" />
               <span style={{ fontSize: 16, fontWeight: 900, color: '#fff' }}>
-                {userTeam?.name ?? '구단'} 다이너스티 명예의 전당 &amp; 세리머니 홀
+                {userTeam?.name ?? '구단'} 왕조 배너 · 반지 · 세리머니 홀
               </span>
               <span className="badge badge-amber" style={{ fontWeight: 800 }}>
-                Phase 40-D · {legacyProfile.tierLabel}
+                {legacyProfile.tierLabel}
               </span>
               <span className="badge badge-sky font-mono">
                 레거시 {legacyProfile.legacyScore} / 1,000pt
@@ -161,7 +161,7 @@ export function DynastyBannerHall() {
             </div>
           </div>
 
-          {/* 3 Direct Ceremony Launch Buttons */}
+          {/* Ceremony Launch & Dedicated Tab Jump Buttons */}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button
               id="btn-dynasty-open-ring-ceremony"
@@ -177,7 +177,7 @@ export function DynastyBannerHall() {
             >
               <Trophy size={13} /> 💍 우승 반지 수여식 개최
             </button>
-            {spotlightJersey && (
+            {userRetired[0] && (
               <button
                 id="btn-dynasty-open-jersey-ceremony"
                 type="button"
@@ -188,7 +188,7 @@ export function DynastyBannerHall() {
                   color: '#7dd3fc',
                   fontWeight: 800,
                 }}
-                onClick={() => openJerseyCeremony(spotlightJersey.id)}
+                onClick={() => openJerseyCeremony(userRetired[0].id)}
               >
                 <Star size={13} /> 👕 영구결번 세리머니
               </button>
@@ -207,6 +207,26 @@ export function DynastyBannerHall() {
             >
               <Landmark size={13} /> 🏛️ 명예의 전당 헌액식
             </button>
+            {onJumpToRetiredJerseys && (
+              <button
+                id="btn-dynasty-jump-retired-tab"
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onJumpToRetiredJerseys(userTeamId ?? undefined)}
+              >
+                👕 영구결번 전용 탭 →
+              </button>
+            )}
+            {onJumpToFranchiseHistory && (
+              <button
+                id="btn-dynasty-jump-franchise-tab"
+                type="button"
+                className="btn btn-sm"
+                onClick={onJumpToFranchiseHistory}
+              >
+                <BookOpen size={12} /> 📖 구단역사 탭 →
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -238,7 +258,6 @@ export function DynastyBannerHall() {
           </div>
         </div>
 
-        {/* Hanging Rafters Grid */}
         <div
           style={{
             display: 'grid',
@@ -297,7 +316,6 @@ export function DynastyBannerHall() {
             );
           })}
 
-          {/* Commemorative Ring Artifact Cards (if raised via Ring Night) */}
           {userRings
             .filter((r) => !userChampionships.some((ch) => ch.season === r.season))
             .map((r) => (
@@ -337,7 +355,6 @@ export function DynastyBannerHall() {
               </div>
             ))}
 
-          {/* Current Season Active Challenge Slot */}
           <div
             style={{
               padding: '16px 12px 22px',
@@ -362,7 +379,6 @@ export function DynastyBannerHall() {
             </div>
           </div>
 
-          {/* NBA Cup Banner if won */}
           {(nbaCup?.championId === userTeamId || userCupTitles.length > 0) && (
             <div
               style={{
@@ -386,180 +402,7 @@ export function DynastyBannerHall() {
         </div>
       </div>
 
-      {/* Section 2: Retired Jersey Rafters, Ceremony Spotlight & 1-Click Candidate Induction */}
-      <div className="card">
-        <div className="card-header" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <span className="card-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Star size={15} color="#38bdf8" />
-            영구결번 래프터 &amp; 세리머니 헌정관 ({userTeam?.abbr} · {userRetired.length}명)
-          </span>
-          <button type="button" className="btn btn-sm" onClick={() => setActiveTab('news')}>
-            NBA 뉴스룸 특집 보기 →
-          </button>
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {userRetired.length === 0 ? (
-            <div style={{ padding: 18, textAlign: 'center', color: 'var(--text-secondary)', fontSize: 12.5 }}>
-              아직 {userTeam?.name}의 영구결번 헌정 기록이 없습니다. 아래 추천 레전드 또는 [영구결번 &amp; 역대 신기록실]에서 첫 영구결번 세리머니를 열어 보세요!
-            </div>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 330px', gap: 14, alignItems: 'start' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(128px, 1fr))', gap: 10 }}>
-                {userRetired.map((j) => {
-                  const selected = spotlightJersey?.id === j.id;
-                  return (
-                    <button
-                      key={j.id}
-                      id={`btn-dynasty-jersey-tile-${j.jerseyNumber}`}
-                      type="button"
-                      onClick={() => setCeremonyJerseyId(j.id)}
-                      style={{
-                        padding: '12px 8px',
-                        borderRadius: 10,
-                        background: selected
-                          ? `linear-gradient(180deg, ${primaryColor}55 0%, #0f172a 100%)`
-                          : '#0b1220',
-                        border: selected ? '1.5px solid #fdb927' : '1px solid var(--border-subtle)',
-                        textAlign: 'center',
-                        cursor: 'pointer',
-                        color: 'var(--text-primary)',
-                      }}
-                    >
-                      <div className="font-mono" style={{ fontSize: 26, fontWeight: 900, color: '#fdb927', lineHeight: 1.1 }}>
-                        #{j.jerseyNumber}
-                      </div>
-                      <div style={{ fontWeight: 800, fontSize: 12, marginTop: 4 }}>{j.playerName}</div>
-                      <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>
-                        헌정 {j.retiredSeason}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {spotlightJersey && (
-                <div
-                  style={{
-                    padding: 14,
-                    borderRadius: 10,
-                    background: 'rgba(15, 23, 42, 0.88)',
-                    border: '1px solid rgba(253, 185, 39, 0.44)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                  }}
-                >
-                  <div style={{ fontSize: 10.5, fontWeight: 800, color: '#fdb927', letterSpacing: '0.08em' }}>
-                    JERSEY RETIREMENT CEREMONY
-                  </div>
-                  <div style={{ fontSize: 18, fontWeight: 900, color: '#fff' }}>
-                    #{spotlightJersey.jerseyNumber} {spotlightJersey.playerName}
-                  </div>
-                  <div style={{ fontSize: 11.5, color: '#38bdf8', fontWeight: 700 }}>
-                    {spotlightJersey.honorsLabel}
-                  </div>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    {spotlightJersey.teamAbbr} · 헌정 시즌 {spotlightJersey.retiredSeason}
-                  </div>
-                  <p style={{ fontSize: 12, color: '#e2e8f0', lineHeight: 1.5, margin: 0 }}>
-                    &ldquo;{spotlightJersey.dedicationNote}&rdquo;
-                  </p>
-                  <button
-                    id="btn-dynasty-replay-jersey-ceremony"
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    style={{
-                      marginTop: 4,
-                      justifyContent: 'center',
-                      background: 'linear-gradient(90deg, #0284c7, #38bdf8)',
-                      borderColor: '#7dd3fc',
-                      color: '#0a0e1a',
-                      fontWeight: 800,
-                    }}
-                    onClick={() => openJerseyCeremony(spotlightJersey.id)}
-                  >
-                    <Flame size={13} /> 🎉 영구결번 천장 게양식 개최
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 1-Click Recommended Franchise Jersey Retirement Candidates */}
-          {legacyProfile.jerseyCandidates.length > 0 && (
-            <div
-              id="dynasty-jersey-candidates-box"
-              style={{
-                padding: '12px 14px',
-                borderRadius: 10,
-                background: 'rgba(10,14,26,0.78)',
-                border: '1px solid rgba(56,189,248,0.28)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-              }}
-            >
-              <div style={{ fontSize: 12, fontWeight: 800, color: '#7dd3fc' }}>
-                ✨ 프랜차이즈 영구결번 추천 후보 — 1클릭 등번호 영구 헌액 &amp; 즉시 세리머니 개최
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 10 }}>
-                {legacyProfile.jerseyCandidates.map((cand, idx) => (
-                  <div
-                    key={cand.playerId}
-                    style={{
-                      padding: '10px 12px',
-                      borderRadius: 9,
-                      background: 'rgba(15,23,42,0.88)',
-                      border: '1px solid rgba(148,163,184,0.2)',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 10,
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontSize: 13, fontWeight: 800, color: '#fff' }}>
-                        <span className="font-mono" style={{ color: '#fdb927', marginRight: 5 }}>
-                          #{cand.suggestedNumber}
-                        </span>
-                        {cand.playerName}
-                      </div>
-                      <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
-                        {cand.pos} · {cand.age}세 · OVR {cand.ovr}
-                      </div>
-                    </div>
-                    <button
-                      id={`btn-dynasty-quick-retire-${idx}`}
-                      type="button"
-                      className="btn btn-sm"
-                      style={{
-                        borderColor: 'rgba(253,185,39,0.55)',
-                        color: '#fef08a',
-                        background: 'rgba(253,185,39,0.12)',
-                        fontWeight: 800,
-                      }}
-                      onClick={() => {
-                        void retireJerseyForUserTeam({
-                          jerseyNumber: cand.suggestedNumber,
-                          playerName: cand.playerName,
-                          playerId: cand.playerId,
-                          honorsLabel: cand.honorsLabel,
-                          dedicationNote: cand.dedicationNote,
-                        });
-                      }}
-                    >
-                      헌액 &amp; 세리머니
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Section 3: Official Dynasty Ceremony Chronicle Log */}
+      {/* Section 2: Official Dynasty Ceremony Chronicle Log */}
       <div id="dynasty-ceremony-log-panel" className="card" style={{ borderColor: 'rgba(16,185,129,0.38)' }}>
         <div className="card-header" style={{ flexWrap: 'wrap', gap: 8 }}>
           <span className="card-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#4ade80' }}>
@@ -615,7 +458,7 @@ export function DynastyBannerHall() {
         )}
       </div>
 
-      {/* Section 4: Multi-Season Franchise Timeline */}
+      {/* Section 3: Multi-Season Franchise Timeline */}
       <div className="card">
         <div className="card-header">
           <span className="card-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -625,7 +468,6 @@ export function DynastyBannerHall() {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {/* Active Current Season Node */}
           <div
             style={{
               display: 'grid',
@@ -653,7 +495,6 @@ export function DynastyBannerHall() {
             <span className="badge badge-amber">LIVE SEASON</span>
           </div>
 
-          {/* Completed Seasons */}
           {seasonHistory.map((h) => {
             const isUserChamp = h.championId === userTeamId;
             return (
