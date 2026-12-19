@@ -1,0 +1,363 @@
+{
+"meta": {
+"built": "2026-12-19",
+"src": "sumitrodatta/bball-reference-datasets (B-Ref NBA_2025~2027, 2026-12-01) — game/tools/build-ratings.py 특징식·백분위 재현, 상한 없는 값",
+"note": "원자료 능력치가 포지션 상한에 걸린 경우만"
+},
+"players": {
+"Cooper Flagg": {
+"postc": 77,
+"hook": 74
+},
+"LaMelo Ball": {
+"postc": 71,
+"hook": 69
+},
+"Donovan Mitchell": {
+"postc": 73,
+"hook": 71
+},
+"Caris LeVert": {
+"intd": 73
+},
+"Jalen Suggs": {
+"intd": 74
+},
+"Shai Gilgeous-Alexander": {
+"intd": 78,
+"blk": 77,
+"postc": 73,
+"hook": 71
+},
+"Luka Dončić": {
+"intd": 71,
+"postc": 76,
+"hook": 74,
+"dreb": 85
+},
+"Malik Monk": {
+"postc": 69,
+"hook": 66
+},
+"Immanuel Quickley": {
+"postc": 61
+},
+"Joel Embiid": {
+"spdball": 83
+},
+"Nikola Jokić": {
+"handle": 91
+},
+"Franz Wagner": {
+"postc": 82,
+"hook": 80
+},
+"Jaylen Brown": {
+"postc": 78,
+"hook": 76
+},
+"Darius Garland": {
+"postc": 72,
+"hook": 69
+},
+"Ochai Agbaji": {
+"sdunk": 67
+},
+"Tre Jones": {
+"postc": 64,
+"hook": 62
+},
+"Jamir Watkins": {
+"sdunk": 68
+},
+"Tyrese Maxey": {
+"postc": 70,
+"hook": 68
+},
+"Collin Sexton": {
+"postc": 75,
+"hook": 73
+},
+"Tyler Herro": {
+"postc": 74,
+"hook": 72
+},
+"Ajay Mitchell": {
+"postc": 76,
+"hook": 74
+},
+"Reed Sheppard": {
+"intd": 69
+},
+"Derrick White": {
+"intd": 78,
+"blk": 83
+},
+"Dalano Banton": {
+"intd": 71,
+"blk": 76,
+"postc": 62,
+"hook": 60
+},
+"JD Davison": {
+"intd": 64
+},
+"Devin Booker": {
+"postc": 65,
+"hook": 63
+},
+"Anthony Black": {
+"intd": 71,
+"postc": 67,
+"hook": 64,
+"sdunk": 69
+},
+"Jrue Holiday": {
+"postc": 61,
+"hook": 59
+},
+"Christian Braun": {
+"sdunk": 67
+},
+"Ausar Thompson": {
+"intd": 82
+},
+"Cade Cunningham": {
+"intd": 75,
+"blk": 74,
+"postc": 81,
+"hook": 79,
+"sdunk": 66
+},
+"De'Anthony Melton": {
+"postc": 65
+},
+"Ben Simmons": {
+"intd": 72,
+"postc": 66,
+"hook": 64,
+"sdunk": 64,
+"dreb": 76
+},
+"Malcolm Brogdon": {
+"postc": 62,
+"hook": 60
+},
+"Jamaree Bouyea": {
+"intd": 67
+},
+"T.J. McConnell": {
+"postc": 76,
+"hook": 74
+},
+"Kennedy Chandler": {
+"postc": 65,
+"hook": 63
+},
+"Kevin Huerter": {
+"intd": 67
+},
+"Isaiah Collier": {
+"postc": 75,
+"hook": 73
+},
+"De'Aaron Fox": {
+"postc": 73,
+"hook": 71
+},
+"Brandon Williams": {
+"postc": 72,
+"hook": 70
+},
+"Stephen Curry": {
+"postc": 69,
+"hook": 67
+},
+"Kyshawn George": {
+"intd": 72,
+"blk": 77
+},
+"Cole Anthony": {
+"intd": 70,
+"postc": 69,
+"hook": 66
+},
+"Kyrie Irving": {
+"postc": 72,
+"hook": 69
+},
+"Trae Young": {
+"postc": 64,
+"hook": 61
+},
+"Josh Giddey": {
+"intd": 70,
+"postc": 68,
+"hook": 66,
+"dreb": 85,
+"str": 73
+},
+"Nolan Traoré": {
+"postc": 71,
+"hook": 69
+},
+"Darryn Peterson": {
+"postc": 70,
+"hook": 68
+},
+"Jordan Goodwin": {
+"oreb": 79
+},
+"Victor Wembanyama": {
+"spdball": 81
+},
+"Alex Caruso": {
+"intd": 77
+},
+"Austin Reaves": {
+"postc": 72,
+"hook": 69
+},
+"Matas Buzelis": {
+"intd": 80
+},
+"Keon Ellis": {
+"intd": 76,
+"blk": 80
+},
+"D'Angelo Russell": {
+"postc": 61,
+"hook": 59
+},
+"Ja Morant": {
+"postc": 77,
+"hook": 75
+},
+"VJ Edgecombe": {
+"sdunk": 67
+},
+"CJ McCollum": {
+"postc": 68,
+"hook": 65
+},
+"Norman Powell": {
+"postc": 70,
+"hook": 68
+},
+"Dejounte Murray": {
+"postc": 63,
+"hook": 60,
+"dreb": 74
+},
+"Naji Marshall": {
+"postc": 77,
+"hook": 74
+},
+"Devin Carter": {
+"postc": 70,
+"hook": 67,
+"sdunk": 64
+},
+"Daniss Jenkins": {
+"postc": 64,
+"hook": 62
+},
+"Cam Thomas": {
+"postc": 66,
+"hook": 63
+},
+"Jared Butler": {
+"postc": 69,
+"hook": 67
+},
+"Kyle Anderson": {
+"intd": 79
+},
+"Javonte Green": {
+"intd": 69
+},
+"Lonzo Ball": {
+"intd": 66
+},
+"Elfrid Payton": {
+"postc": 65,
+"hook": 63
+},
+"Rob Dillingham": {
+"postc": 63,
+"hook": 61
+},
+"Stephon Castle": {
+"postc": 67,
+"hook": 65,
+"sdunk": 68
+},
+"Shaedon Sharpe": {
+"sdunk": 68
+},
+"Pat Spencer": {
+"postc": 66,
+"hook": 64
+},
+"Cody Williams": {
+"sdunk": 69
+},
+"Jalen Brunson": {
+"postc": 74,
+"hook": 72
+},
+"Jeremiah Fears": {
+"postc": 68,
+"hook": 66
+},
+"Cason Wallace": {
+"intd": 68
+},
+"Desmond Bane": {
+"postc": 68,
+"hook": 65
+},
+"John Konchar": {
+"intd": 77
+},
+"Ty Jerome": {
+"postc": 75,
+"hook": 73
+},
+"Dru Smith": {
+"intd": 69
+},
+"Hugo González": {
+"intd": 72
+},
+"Jordan Clarkson": {
+"postc": 73,
+"hook": 71
+},
+"Nikola Topić": {
+"postc": 62,
+"hook": 59
+},
+"Peyton Watson": {
+"intd": 81
+},
+"James Harden": {
+"postc": 66,
+"hook": 63
+},
+"Keyonte George": {
+"postc": 73,
+"hook": 70
+},
+"Cedric Coward": {
+"intd": 67,
+"postc": 66,
+"hook": 64,
+"dreb": 81
+},
+"Jamal Murray": {
+"postc": 67,
+"hook": 65
+}
+}
+}

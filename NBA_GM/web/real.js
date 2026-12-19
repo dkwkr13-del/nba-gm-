@@ -18,7 +18,7 @@ function fromReal(d, t) {
     usgVis: d.usg ? clamp(d.usg + .015, .14, .36) : usgCeil(peak, d.a), latent: d.age <= 24 && rnd() < .15 ? uni(.03, .07) : 0,
     sal: d.sal ? d.sal[0] : 0, years: d.sal && d.sal[0] > 0 ? d.sal.length : 0, sched: d.sal && d.sal.length ? d.sal.slice() : null, opt: d.opt && d.opt.length ? d.opt.map(x => x.slice()) : null,
     rookie: d.ty === 'rookie', draftYear: d.dr && d.dr[0] ? d.dr[0] - 2027 : -9, pick: d.dr && d.dr[2] ? (d.dr[1] === 2 ? 30 + d.dr[2] : d.dr[2]) : null,
-    real: { pos: d.pos, pos2: d.pos2, born: d.born, ht: d.ht, wt: d.wt, cty: d.cty, cc: d.cc, col: d.col, yos: d.yos, num: d.num, dr: d.dr, src: d.src, mp, g: d.g, ss: d.ss, b: d.b, inj: d.inj, ty: d.ty, ng: d.ng, salEst: d.salEst || null, salSrc: d.salSrc || null } });
+    real: { pos: d.pos, pos2: d.pos2, born: d.born, bd: d.bd || null, ht: d.ht, wt: d.wt, ws: d.ws || null, wsS: d.wsS || null, wsY: d.wsY || null, bbr: d.bbr || null, tr: d.tr || null, cty: d.cty, cc: d.cc, col: d.col, yos: d.yos, num: d.num, dr: d.dr, src: d.src, mp, g: d.g, ss: d.ss, b: d.b, inj: d.inj, ty: d.ty, ng: d.ng, salEst: d.salEst || null, salSrc: d.salSrc || null } });
   if (d.inj) p.flag.push('inj_note');
   return p;
 }
@@ -40,7 +40,7 @@ function newRealLeague(seed, user) {
   G.fa.sort((a, b) => b.est - a.est);
   for (let t = 0; t < 30; t++) G.wins[t] = 41;
   G.scout = realClass27(makeClass(0)); refineScout(G.scout, 1); if (typeof clPortal === 'function') clPortal(G.scout, 1); if (typeof clsNews === 'function' && G.news) clsNews(G.scout);
-  G.coachNew = []; G.user = user;
+  G.coachNew = []; G.user = user; if (typeof bioFill === 'function') bioFill();
   return G;
 }
 /* ═══ 2027 드래프트 실제 유망주 (2026-12-16) ═══
@@ -115,12 +115,15 @@ function realClass27(cls) {
   const grp = a => BIGS.has(a) ? 'B' : GUARDS.has(a) ? 'G' : 'W', ok = { PG: 'G', SG: 'GW', SF: 'W', PF: 'BW', C: 'B' };
   cls.sort((a, b) => b.board - a.board); const N = Math.min(D27.length, cls.length), C = cls.slice(0, N + 20), used = new Set(), S = [];
   D27.forEach(([n, pos, ht, col, lg, cty, ov, age], k) => {
+    const bio = (typeof REALDATA !== 'undefined' && REALDATA.d27 && REALDATA.d27[n]) || {};   /* 생년월일·키·실측 윙스팬(2026-12-19, RealGM 대학 로스터 등 — data/README.md) */
+    if (bio.bd && typeof bioAgeOn === 'function') age = clamp(bioAgeOn(bio.bd, 2027, 2, 1), 18, 24);   /* 드래프트 해 시즌 나이 = 2027년 2월 1일 기준 */
+    if (bio.ht) ht = bio.ht;
     let best = null, bc = 1e9;
     C.forEach((p, j) => { if (used.has(p)) return; const g = grp(p.arch), pm = ok[pos].includes(g) ? 0 : 40;
       const c = Math.abs(j - k) + pm + 3 * Math.abs(p.age - age) + (!!p.overseas !== !!ov ? 4 : 0); if (c < bc) { bc = c; best = p; } });
     used.add(best); S.push(best);
     Object.assign(best, { name: n, age, overseas: !!ov, gpos: pos, sig: P.EST_SIG[age] + (ov ? 2 : 0), cty: cty || null });
-    best.pros = { ht: ht || null, col, lg, cty: cty || null, reg: ov ? (lg.startsWith('호주') ? '아시아·기타' : '유럽') : '대학', mk: k + 1 };
+    best.pros = { ht: ht || null, bd: bio.bd || null, ws: bio.ws || null, wsS: bio.wsS || null, bf: bio.bf || null, col, lg, cty: cty || null, reg: ov ? (lg.startsWith('호주') ? '아시아·기타' : '유럽') : '대학', mk: k + 1 };
   });
   /* 공개 빅보드: 상위 N명의 보드 값을 합의 순위 순서로 실제 선수에 주고, 상위 N 안에 있던 생성 선수는 밀려난 실제 선수의 값을 받는다(값 집합 불변) */
   const T = cls.slice(0, N), V = T.map(p => p.board).sort((a, b) => b - a), out = S.filter(p => !T.includes(p)).map(p => p.board).sort((a, b) => b - a), stay = T.filter(p => !used.has(p));

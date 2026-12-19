@@ -123,6 +123,7 @@ function afterLoad() {   // 기존 ensure* 체인 + 커리어 기본값
   if (typeof lbEnsure === 'function') { lbEnsure(); lbSync(); }   /* CBA 재협상(labor.js): 옛 저장은 2023 CBA 값으로 */
   ensureScouts(); if (typeof ensureTW === 'function') ensureTW(); if (typeof ensureTalk === 'function') ensureTalk(); if (typeof ensurePicks === 'function') ensurePicks();
   if (typeof ensureCareer === 'function') ensureCareer();
+  if (typeof bioFill === 'function') bioFill();   /* 생년월일·윙스팬 채우기(2026-12-19) */
   if (typeof archFix === 'function') archFix(G);   /* 없어진 아키타입 코드 옮기기(2026-12-12) */
   relinkDrafted();
 }

@@ -19,14 +19,24 @@ const CMB_MED_KO = { clean: '클린', minor: '경미한 이슈', major: '중대�
 const cmbMedSeen = p => typeof stAvoid === 'function' && G && G.user != null && stAvoid(G.user, p) ? 'hid' : p.cmb.med;   /* 우리 구단이 보는 메디컬(steer.js: 선수 측이 자료를 주지 않은 구단은 모름) */
 const cmbStars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
 const cmbH = (p, k) => hrand('cmb', p.id, k);
-/* 신체(공개): 포지션별 기준 + 해시. 등록 신장(대학·소속팀 발표)은 실측보다 1~3cm 크게 적히는 일이 흔하다 */
+/* 신체(공개, 2026-12-19 사용자 규칙): 아키타입별 실제 분포(data/tools/build_real_league.py meta.archBody — 실제 로스터·FA의 그 아키타입 선수 등록 키·몸무게·윙스팬−키 평균·표준편차)
+   + 실제 선수 한 명의 아키타입 대비 z점수 묶음(키·몸무게·윙스팬 차를 함께, 선수 id 해시로 고름). 그래서 돌연변이(윙스팬 |z| ≥ 2)·틀을 깨는 체격(키 |z| ≥ 2)이 실제 빈도(각 약 3%)로 나온다.
+   실존 2027 후보: 학교 등록 키(실측), 공개 실측 윙스팬이 있으면 그 값, 몸무게·윙스팬은 그 키에 아키타입 분포. 맨발 키 = 등록 키 − 1.5cm(실제 로스터 컴바인 평균 차).
+   체격은 OVR·잠재·아키타입에 쓰지 않는다(경기 엔진 매치업·컴바인 점수·화면만). 자료가 없으면 옛 포지션 기준. */
 function cmbBody(p) {
-  if (p.body) return p.body; const pos = posP(p), base = { PG: 188, SG: 193, SF: 199, PF: 204, C: 209 }[pos], z = k => nrmH('cmbb', p.id, k);
-  const rim = typeof TS !== 'undefined' && TS.rim.has(p.arch), ht = base + z('h') * 3.2, wsr = 1.045 + z('w') * .022 + (rim ? .015 : 0), ws = ht * wsr;
-  const reach = ht * 1.315 + (ws - ht) * .45 + z('r') * 2, wt = { PG: 86, SG: 91, SF: 98, PF: 105, C: 113 }[pos] + (ht - base) * .7 + z('k') * 5, hand = 21.6 + (ht - 185) * .05 + z('d') * .7;
-  p.body = { ht: +ht.toFixed(1), ws: +ws.toFixed(1), reach: +reach.toFixed(1), wt: +wt.toFixed(1), hand: +hand.toFixed(1), list: +(ht + 3.2 + 1 + cmbH(p, 'list') * 2).toFixed(0) };   // list: 신발 신은 등록 신장
+  if (p.body) return p.body; const pos = posP(p), z = k => nrmH('cmbb', p.id, k), AB = typeof REALDATA !== 'undefined' && REALDATA.meta && REALDATA.meta.archBody, b = AB && AB.by[p.arch], q = p.pros || {};
+  let lt, wt, ws, zh = 0, zd = 0;
+  if (b) { const Z = AB.z, r = Z[Math.floor(hrand('cmbz', p.id) * Z.length)], WZ = Z.filter(x => x[2] != null); zh = r[0]; zd = r[2] != null ? r[2] : WZ[Math.floor(hrand('cmbzw', p.id) * WZ.length)][2];
+    lt = q.ht || b[0] + b[1] * zh; if (q.ht) zh = (q.ht - b[0]) / Math.max(.5, b[1]); wt = b[2] + b[3] * r[1] + (lt - (b[0] + b[1] * r[0])) * .9; ws = q.ws || lt + b[4] + b[5] * zd; if (q.ws) zd = (q.ws - lt - b[4]) / Math.max(.5, b[5]); }
+  else { const base = { PG: 190, SG: 194.5, SF: 200.5, PF: 205.5, C: 210.5 }[pos]; lt = q.ht || base + z('h') * 3.2; ws = q.ws || lt * (1.045 + z('w') * .022); wt = { PG: 86, SG: 91, SF: 98, PF: 105, C: 113 }[pos] + (lt - base) * .7 + z('k') * 5; }
+  /* 학교 등록 키 vs 맨발 실측(2026-12-19): 2026 컴바인에 나온 뒤 학교로 돌아온 2027 후보 11명의 RealGM 등록 키 − 맨발 실측 = 평균 2.76cm·표준편차 1.26cm.
+     실존 후보: 그 11명은 실제 맨발 값, 나머지는 등록 키 − (2.76 + 1.26 × 해시 정규값). 생성 후보: 맨발 = (NBA 등록 기준 키) − 1.5, 학교 등록 = 맨발 + 같은 분포 */
+  const lg = 2.76 + 1.26 * z('lb'), ht = q.ht ? (q.bf || q.ht - lg) : lt - 1.5, reach = ht * 1.315 + (ws - ht) * .45 + z('r') * 2, hand = 21.6 + (ht - 185) * .05 + z('d') * .7;
+  p.body = { ht: +ht.toFixed(1), ws: +ws.toFixed(1), reach: +reach.toFixed(1), wt: +wt.toFixed(1), hand: +hand.toFixed(1), list: +(q.ht || ht + lg).toFixed(0) };   // list: 학교·소속팀 등록 키
+  if (Math.abs(zd) >= 2) p.body.mut = zd > 0 ? 'long' : 'short'; if (Math.abs(zh) >= 2) p.body.brk = zh > 0 ? 'tall' : 'small';
   return p.body;
 }
+const CMB_MUT_KO = { long: '아키타입 대비 윙스팬이 매우 긴 돌연변이급 체격', short: '아키타입 대비 윙스팬이 매우 짧은 체격' }, CMB_BRK_KO = { tall: '포지션 틀을 깨는 큰 체격', small: '포지션 틀을 깨는 작은 체격' };
 function cmbAthletic(p) {   /* 운동능력(아키타입·포지션·해시) — 농구 기량과 별개 */
   const ts = typeof TS !== 'undefined' ? TS : null, g = posGrp(p), a = clamp(.45 + (ts && ts.ath.has(p.arch) ? .25 : 0) - (ts && ts.slow.has(p.arch) ? .22 : 0) + (g === 'G' ? .05 : 0) + nrmH('cmba', p.id, 'a') * .17, 0, 1), big = g === 'B';
   const vert = 78 + a * 30 + nrmH('cmba', p.id, 'v') * 3 - (big ? 3 : 0), lane = 11.85 - a * 1.35 + (big ? .35 : 0) + nrmH('cmba', p.id, 'l') * .12, spr = 3.48 - a * .46 + (big ? .08 : 0) + nrmH('cmba', p.id, 's') * .04;
@@ -56,7 +66,7 @@ function cmbMedical(p, salt) {   /* 숨은 부상 이력을 검사가 일부만 
 function cmbInterview(p) { const T = typeof chTraits === 'function' ? chTraits(p) : null; if (!T) return 'B'; const v = T.work * .45 + T.coach * .35 + (1 - T.media) * .2 + (cmbH(p, 'iv') - .5) * .25; return v >= .7 ? 'S' : v >= .55 ? 'A' : v >= .38 ? 'B' : 'C'; }
 function cmbScore(c) {
   const B = c.body, wsr = B.ws / B.ht, er = { PG: 247, SG: 254, SF: 262, PF: 268, C: 274 }[c.pos];
-  let s = clamp(10 + (wsr - 1.045) * 110 + (B.reach - er) * .25, 0, 15);
+  let s = clamp(10 + (wsr - 1.045) * 110 + (B.reach - er) * .25 - .8 * ((B.list || B.ht + 2.76) - B.ht - 2.76), 0, 15);   /* 등록 키보다 보통(2.76cm)보다 더 작게 재면 감점, 크게 재면 가점 */
   if (c.ath) { const G4 = [cmbGrade(c.ath.vert, 104, 95, 80), cmbGrade(c.ath.lane, 10.5, 11, 11.8, 1), cmbGrade(c.ath.spr, 3.0, 3.2, 3.5, 1), cmbGrade(c.ath.bench, 15, 10, 5)]; c.athG = G4; s += G4.reduce((a, g) => a + { S: 6.25, A: 5.6, B: 4.6, C: 2.8 }[g], 0); } else s += 18;
   if (c.sk) s += c.sk.shot / 3 + { A: 5, B: 4, C: 2.5 }[c.sk.hand] + c.sk.iq / 2 + c.sk.pass / 2; else s += 14;
   s += c.scr ? clamp(c.scr.coach * 1.7 + Math.min(10, c.scr.pts * .75) - c.scr.to * .4, 0, 25) : 17;
@@ -74,7 +84,8 @@ function cmbRun(cls) {
   for (const p of inv) { const rk = rk0.get(p), pos = posP(p);
     if (rk <= 20 && hrand('cmbskip', y, p.id) < .1) { p.cmb = { y, skip: 1, rk0: rk, pos, med: 'na', body: null }; ev.skip.push(p.id); continue; }
     const part = p.overseas && hrand('cmbos', y, p.id) < .5;   // 해외: 신체·메디컬만
-    const c = { y, rk0: rk, pos, part: part ? 1 : 0, body: cmbBody(p), ath: part ? null : cmbAthletic(p), sk: part ? null : cmbSkills(p), scr: !part && rk > 20 ? cmbScrim(p) : null, med: cmbMedical(p), iv: cmbInterview(p) };
+    if (typeof bioGrowPros === 'function') bioGrowPros(p, y);   /* 대학 시즌 중 키 성장(늦은 성장, bio.js) — 측정에 반영 */
+    const c = { y, rk0: rk, pos, part: part ? 1 : 0, body: typeof bioMeasured === 'function' ? bioMeasured(p) : cmbBody(p), ath: part ? null : cmbAthletic(p), sk: part ? null : cmbSkills(p), scr: !part && rk > 20 ? cmbScrim(p) : null, med: cmbMedical(p), iv: cmbInterview(p) };
     c.sc = cmbScore(c); p.cmb = c; ev.part.push(p.id); if (c.med === 'major') ev.red.push(p.id); }
   // 서프라이즈: 빅보드 31~60위 참가자 1명(해시) — 무명 선수의 폭발(점수 92 이상으로 기록)
   const pool = inv.filter(p => p.cmb && !p.cmb.skip && !p.cmb.part && p.cmb.rk0 > 30 && p.cmb.med !== 'major'); if (pool.length) { const s = pool.slice().sort((a, b) => hrand('cmbsur', y, a.id) - hrand('cmbsur', y, b.id))[0]; s.cmb.sur = 1; s.cmb.sc = Math.max(s.cmb.sc, 92 + Math.round(hrand('cmbsur2', y, s.id) * 6)); ev.star = s.id; }
@@ -91,6 +102,10 @@ function cmbNews(cls) {
   const E = G.cmb.ev, F = id => cls.find(p => p.id === id), nm = id => (F(id) || {}).name;
   if (E.star) { const p = F(E.star); say(`📰 컴바인 스타: 빅보드 ${p.cmb.rk0}위 ${p.name}, 예상 밖의 퍼포먼스 — 빅보드 ${p.cmb.rk1}위로 급등`, 'news'); }
   if (E.vrec) say(`📰 컴바인 최고 수직점프 기록: ${nm(E.vrec)} (${F(E.vrec).cmb.ath.vert}cm)`, 'news');
+  for (const p of cls.filter(x => x.cmb && x.cmb.body && x.cmb.rk0 <= 40 && Math.abs(x.cmb.body.list - x.cmb.body.ht - 2.76) >= 2.5).slice(0, 3)) { const B = p.cmb.body, d = B.list - B.ht;   /* 실측 반전 */
+    say(`📰 컴바인 실측: ${p.name} — 등록 ${B.list}cm, 맨발 ${B.ht.toFixed(1)}cm(${d > 2.76 ? `보통보다 ${(d - 2.76).toFixed(1)}cm 더 작게` : `등록보다 ${d < 0 ? '오히려 크게' : '거의 그대로'}`} 측정) · 윙스팬 ${B.ws.toFixed(1)}cm · 스탠딩 리치 ${B.reach.toFixed(1)}cm${p.cmb.ath ? ` · 버티컬 ${p.cmb.ath.vert}cm` : ''}`, 'news'); }
+  for (const p of cls.filter(x => x.cmb && x.cmb.body && (x.cmb.body.mut || x.cmb.body.brk) && x.cmb.rk0 <= 60).slice(0, 3)) { const B = p.cmb.body;   /* 체격 이상치(2026-12-19) */
+    say(`📰 컴바인 측정: ${p.name}(${posP(p)}) — ${B.mut ? CMB_MUT_KO[B.mut] : CMB_BRK_KO[B.brk]} · 키 ${(B.ht + 1.5).toFixed(0)}cm · 윙스팬 ${B.ws.toFixed(1)}cm`, 'news'); }
   for (const id of E.red.slice(0, 3)) { const p = F(id); if (p.cmb.rk0 <= 40) say(`📰 메디컬 레드 플래그: ${p.name} — 정밀 검사에서 과거 부상 후유증 소견. 빅보드 ${p.cmb.rk0}위 → ${p.cmb.rk1}위`, 'news'); }
   if (G.user == null) return;
   const mv = cls.filter(p => p.cmb && p.cmb.mv).sort((a, b) => b.cmb.mv - a.cmb.mv), up = mv.filter(p => p.cmb.mv > 0).slice(0, 3), dn = mv.filter(p => p.cmb.mv < 0).slice(-3).reverse();

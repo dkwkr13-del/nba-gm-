@@ -682,6 +682,7 @@ function offseasonRest(inst) {
         if (+t === G.user || (p.lastPpg || 0) >= 10 || (p.real && p.age >= 35)) say(`[은퇴] ${p.name}(${p.age}세)이(가) 은퇴를 발표했습니다${+t === G.user ? ' — 우리 구단 선수' : ''}`, +t === G.user ? 'hot' : 'news'); }
     } }
   for (const p of G.fa.slice()) { grow(p); if (p.ovr < 60 || (p.age >= 30 && p.ovr < 66) || rnd() < retireProb(p, null)) G.fa.splice(G.fa.indexOf(p), 1); }   /* FA: 일자리 없는 노장·은퇴 확률(아래) */
+  if (typeof bioOffseason === 'function') bioOffseason();   /* 젊은 선수 키 성장·비시즌 몸 관리(bio.js, 해시 — 주 난수열 불변) */
   if (G.user != null && G.teams[G.user]) for (const p of G.teams[G.user]) {   /* §55: 우리 선수 은퇴는 1시즌 전에 말로 예고(확률·수치 비노출) */
     if (p.age < 34 || p.retHint === Y) continue; const nx = retireProb(Object.assign({}, p, { age: p.age + 1 }), G.teams[G.user]);
     if (nx >= .4) { p.retHint = Y; const tx = `${p.name}: 주변에 "다음 시즌이 마지막이 될 수도 있다"는 이야기를 하고 있습니다 — 다음 오프시즌 은퇴 가능성`; say(tx, 'hot');
@@ -766,7 +767,7 @@ const injBodyMul = (p, i) => { const b = p && p.injB && p.injB[i]; return b ? 1 
 /* u: [0,1) 난수 함수(정규시즌 rnd, 플레이오프는 해시). ill: 질병이면 1~3경기. p: 선수(부위별 병력 반영, 없으면 예전 그대로). 반환 {g, txt, mt} — mt: 'acl' | 'ach' | 'oth' (시즌 아웃만) */
 function injRoll(u, ill, p) {
   if (ill) return { g: 1 + Math.floor(u() * u() * 3), txt: ILL_TXT[Math.floor(u() * ILL_TXT.length)] };
-  const W = p && p.injB ? INJ_PART.map(([w], i) => w * injBodyMul(p, i)) : INJ_PART.map(([w]) => w), WS = W.reduce((a, b) => a + b, 0);
+  const hv = p && typeof bioBMI === 'function' && bioBMI(p) > 27, W = p && (p.injB || hv) ? INJ_PART.map(([w], i) => w * injBodyMul(p, i) * (hv && BIO_LOWER.has(i) ? 1.1 : 1)) : INJ_PART.map(([w]) => w), WS = W.reduce((a, b) => a + b, 0);   /* 무거운 선수 하체 비중(bio.js) */
   const r = u(); let k = u() * WS, part = INJ_PART[INJ_PART.length - 1][1]; for (let i = 0; i < W.length; i++) { if (k < W[i]) { part = INJ_PART[i][1]; break; } k -= W[i]; }
   if (r < .33) return { g: 1, txt: part[0] };
   if (r < .72) return { g: 2 + Math.floor(Math.pow(u(), 1.6) * 11), txt: part[1] };
@@ -848,7 +849,7 @@ function boxRec(S, t, act, lines) {   /* 박스 한 줄씩 시즌(p.ss)·플레�
    난수: 경기마다 주 난수 1회로 시드를 받아 엔진 전용 난수(mulberry32)를 쓴다 — 경기 안의 난수 사용량이 바뀌어도 시즌 난수열(부상 등)은 경기 수만큼만 움직인다.
    보정값 출처: 리그 평균(B-Ref 2025-26 정규·2026 플레이오프 팀 경기당, boxaudit 표), 구역별 2점 성공률(설계 추정 — NBA 슛 거리별 리그 평균 근사),
    수비·OVR·숨은 기여·클러치 강도는 여러 시드 장기 시뮬레이션의 팀 승수 분포·실제 선수 기록 비율로 맞춘 설계값(측정은 룰_경기엔진 [ENG-PX]). */
-const PX = { pace: 98.2, poPace: 93.8, poTo: 1.035, poStl: .86, poEff: .915, poAst: .9, poNs: .12, Z: [.655, .44, .425], ns: .087, tmReb: .115, stl: .58, kP: .08, kI: .08, kH: .003, kO: .005, kE: .03, kTo: .5, kC: .3, kOff: -.048, k3: .05, kT: .25, kHv: 1.6, kOr: 1, kB: .9, kL: .06, lgStl: 8, lgAst: 78, ftOr: .5, eR: 1.25, eA: 1.25,
+const PX = { szL: .139, szW: .070, pace: 98.2, poPace: 93.8, poTo: 1.035, poStl: .86, poEff: .915, poAst: .9, poNs: .12, Z: [.655, .44, .425], ns: .087, tmReb: .115, stl: .58, kP: .08, kI: .08, kH: .003, kO: .005, kE: .03, kTo: .5, kC: .3, kOff: -.048, k3: .05, kT: .25, kHv: 1.6, kOr: 1, kB: .9, kL: .06, lgStl: 8, lgAst: 78, ftOr: .5, eR: 1.25, eA: 1.25,
   kq: .65, f3: .2, a1: [.105, .05, .017, .004], trS: .6, trD: .28, trO: .03, trT: 4, trQ: 1.2, tr3: .8, trR: 1.8, trE: .25, trDf: .5, hcL: 1.08, kTv: 1.06, hc3: 1.02, hcR: .63,
   mWp: .45, mWi: .3, hpB: .22, hpK: .05, hpS: .03, koB: .38, koS: .08, koE: .15, hlE: .35, nhE: .07, hlB: 1.5, nhB: .95, ct: .055, ctE: .15, ctO: .03, kSp: .05, rS: .05, sc3: .35, asK: .95, asP: .85, e3: .75,
   xsT: 1, xsK: 2, xsM: .45, xsD: 4, xsL: .35, xsB: .05, xsP: .3, hcM: 1.12,
@@ -884,7 +885,16 @@ function pxRef() {   /* 리그 기준 수비 능력치(코트 위 평균 비교�
   return (G.pxRef = { k, dP: n ? a / n : 55, dI: n ? b / n : 55, sp: nt ? sp / nt : 3, hd: nt ? hd / nt : 62 });
 }
 function pxSc(t3, p3) { return clamp(t3 / PX.sc3, 0, 1) * clamp((p3 - .31) / .06, 0, 1); }   /* 슈터 값 0~1(공간): 3점 비중 0.35 이상·3P% 0.37 이상이면 1 — 수비가 떨어질 수 없는 선수 */
-const pxPn = p => { const q = String(posP(p)); return q[0] === 'C' ? 5 : q === 'PF' ? 4 : q === 'SF' ? 3 : q === 'SG' ? 2 : q === 'PG' ? 1 : q[0] === 'G' ? 1.5 : q[0] === 'F' ? 3.5 : 3; };   /* 포지션 번호(매치업 짝짓기) */
+const pxPn = p => { const q = String(p.bPos || posP(p)); return q[0] === 'C' ? 5 : q === 'PF' ? 4 : q === 'SF' ? 3 : q === 'SG' ? 2 : q === 'PG' ? 1 : q[0] === 'G' ? 1.5 : q[0] === 'F' ? 3.5 : 3; };   /* 포지션 번호(매치업 짝짓기) */
+/* 체격(2026-12-19, bio.js): 길이 L = (등록 키 + 윙스팬)/2, 몸무게 W. 선수 기록(구역별 성공률·리바운드%·블록%)은 평소 매치업(같은 포지션 수비수) 안에서 나온 값이라
+   체격 효과는 '평소와 다른 만큼'만 더한다: 매치업 차이 = (수비수 포지션 평균 − 슈터 포지션 평균) + 0.5 × (수비수 개인 − 그 포지션 평균).
+   개인 편차를 절반만 넣는 건 수비수 골밑 수비 능력치가 블록%·DBPM 등 기록에서 나와 길이의 일부를 이미 담기 때문(가정). 슈터 자신의 길이는 그 선수 성공률에 이미 들어 있어 넣지 않는다.
+   크기(실측 회귀, B-Ref 2025~27 슈팅 구역 × 컴바인·실측 윙스팬 선수 ~200명, 포지션 평균 대비 편차): 림(0~3피트) 성공률 로짓 +0.139 / 길이 10cm(표준오차 약 .04),
+   3~10피트 로짓 +0.070 / 몸무게 10kg(약 .02). 반대 방향(림 길이 → 3~10피트, 몸무게 → 림)은 0에 가까워 넣지 않는다. 리바운드·블록은 실제 리바운드%·블록%가 체격을 이미 담아 따로 넣지 않는다. */
+const PX_POS_L = { 1: 193.6, 1.5: 196.7, 2: 199.7, 3: 205.9, 3.5: 207.5, 4: 209.1, 5: 216.3 }, PX_POS_W = { 1: 87.7, 1.5: 89.7, 2: 91.6, 3: 97.0, 3.5: 100.5, 4: 104.1, 5: 111.9 };   // 포지션 번호별 평균 길이(컴바인·실측 로스터)·몸무게(로스터 530명)
+function pxBody(p) { const B = typeof bodyOf === 'function' ? bodyOf(p) : null, n = pxPn(p), mL = PX_POS_L[n] || 205.9, mW = PX_POS_W[n] || 97;
+  return { bL: mL, bW: mW, dL: B ? (B.ht + B.ws) / 2 - mL : 0, dW: B && B.wt ? B.wt - mW : 0, bAth: typeof bioAth === 'function' ? bioAth(p) : 0 }; }
+const pxMm = (d, x, k) => k === 'L' ? (d.bL - x.bL) + .5 * d.dL : (d.bW - x.bW) + .5 * d.dW;   /* 매치업 체격 차(수비수 쪽이 크면 +) */
 function pxDef(p) { rtSync(p); const A = k => p.at ? p.at[RT_IX[k]] : 55; return [.35 * A('perim') + .25 * A('lat') + .25 * A('diq') + .15 * A('stl'), .35 * A('intd') + .25 * A('blk') + .15 * A('str') + .1 * A('vert') + .15 * A('diq')]; }
 function pxP(S, p) {   /* 경기용 선수 값: 실제 기록 비율(성향)·능력치·숨은 기여 */
   rtSync(p); const t = p.tn, A = k => p.at ? p.at[RT_IX[k]] : 60, b = rtBox(p), pen = typeof stfPen === 'function' ? stfPen(S, p) : 0,
@@ -896,7 +906,7 @@ function pxP(S, p) {   /* 경기용 선수 값: 실제 기록 비율(성향)·�
   const sf = v => 1 + .004 * (v - 60), s = [sf((A('layup') + A('dunk') + A('close')) / 3), sf((A('close') + A('hook') + A('postc')) / 3), sf(A('mid'))], Z = PX.Z, den = wr * Z[0] * s[0] + ws * Z[1] * s[1] + wm * Z[2] * s[2];
   const zp = [0, 1, 2].map(i => clamp(p2 * Z[i] * s[i] / den, .2, .88)), d = pxDef(p);
   return { p, u: usg, to: clamp(b.tov / 100, .03, .3), q: ftr / (2 + ftr), af: clamp(ftr / .27, .25, 2.5), t3, cw: [wr, wr + ws], zp, p3, pft, orb: Math.max(.3, b.orb), drb: Math.max(2, b.drb), ast: Math.max(2, b.ast),
-    pn: pxPn(p), sc: pxSc(t3, p3), kw: Math.pow(pxSc(t3, p3), 2) + .03, ob: A('offball'), siq: A('siq'), bh: (pxPn(p) <= 2 || (A('handle') + A('pass')) / 2 >= 72), ctw: Math.pow(Math.max(1, A('offball') - 35), 2), ad3: t ? clamp(t[14], .3, 1) : .85, ad2: clamp(.8 - 1.6 * (usg - .17), .25, .85), stl: Math.max(.3, b.stl), blk: Math.max(.1, b.blk), pf: Math.max(1, b.pf), dP: d[0], dI: d[1], imp: p.ir || 0, ov: p.ovr - pen - fp, clu: A('clutch') };
+    pn: pxPn(p), ...pxBody(p), sc: pxSc(t3, p3), kw: Math.pow(pxSc(t3, p3), 2) + .03, ob: A('offball'), siq: A('siq'), bh: (pxPn(p) <= 2 || (A('handle') + A('pass')) / 2 >= 72), ctw: Math.pow(Math.max(1, A('offball') - 35), 2), ad3: t ? clamp(t[14], .3, 1) : .85, ad2: clamp(.8 - 1.6 * (usg - .17), .25, .85), stl: Math.max(.3, b.stl), blk: Math.max(.1, b.blk), pf: Math.max(1, b.pf), dP: d[0], dI: d[1], imp: p.ir || 0, ov: p.ovr - pen - fp, clu: A('clutch') };
 }
 function pxInt(m, T, cap) {   /* 정수 분, 합 = T, 1인 상한 cap (gamecenter gcMins와 같은 규칙) */
   const fl = m.map(x => Math.min(cap, Math.floor(x))); let rem = T - fl.reduce((a, b) => a + b, 0);
@@ -1028,7 +1038,7 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
           if (I2.length && R() < clamp(PX.koB * (.7 + .3 * clamp(x.ast / 18, 0, 2)) * (1 + PX.koS * SP), .05, .7)) { pas = ui; ui = pickW(O, I2, 'kw'); x = O.X[ui]; s = O.st[ui]; pt = 3; three = true; z = -1; } else hl = true; } }
       const dj = MT.md.get(ui), md = D.X[dj], hx = D.X[MT.hp.get(ui)], base = three ? x.p3 : x.zp[z],
         dsh = three || z === 2 ? (pt === 3 ? -PX.kP * (1 - PX.mWp) * dP / 10 + PX.koE : -PX.kP * (PX.mWp * (md.dP - ref.dP) + (1 - PX.mWp) * dP) / 10 * (fb ? PX.trDf : 1))
-          : -PX.kI * (PX.mWi * (md.dI - ref.dI) + (1 - PX.mWi) * dI) / 10 * (fb ? PX.trDf : 1) + PX.kSp * SP + (pt === 2 ? PX.ctE + PX.ctO * (x.ob - 60) / 10 : hc ? (hl ? -PX.hlE * (1 + (hx.dI - ref.hd) / 20) : PX.nhE) : 0);
+          : -PX.kI * (PX.mWi * (md.dI - ref.dI) + (1 - PX.mWi) * dI) / 10 * (fb ? PX.trDf : 1) + PX.kSp * SP - (z === 0 ? PX.szL * pxMm(md, x, 'L') - 10 * x.bAth : PX.szW * pxMm(md, x, 'W')) / 10 + (pt === 2 ? PX.ctE + PX.ctO * (x.ob - 60) / 10 : hc ? (hl ? -PX.hlE * (1 + (hx.dI - ref.hd) / 20) : PX.nhE) : 0);
       /* 슛 선택(xPTS, 2026-12-14): 하프코트 보통 슛은 기대 득점(성공 확률 × 2·3)이 기준보다 낮으면 슈팅 IQ에 따라 패스하고 다시 고른다(공격당 2번까지, 1번에 약 4초).
          패스로 시간을 쓸수록 슛 시계 막판 슛이 되기 쉽고(+기본 4%), 막판 슛은 성공 로짓 −0.3에 다시 패스할 수 없다. 사용률 높은 선수는 덜 패스한다 */
       const late = hc && !pt && t3m === 1 && (pu >= 2 || R() < PX.xsB + PX.xsL * pu);
@@ -1155,7 +1165,7 @@ function playDay() {
   for (const id of Object.keys(S.inj)) { S.inj[id].g--; if (S.inj[id].g <= 0) { const p = findPlayer(+id), o = S.inj[id]; if (p && p.est >= 78) say(`${p.name} 부상 복귀`); delete S.inj[id]; if (p && typeof stfReturn === 'function') stfReturn(S, p, o); } }
   if (typeof rlPre === 'function') rlPre(S);   // 정규시즌 피로 회복·그날 휴식(load.js)
   const road = {}; for (const [, a] of S.sched[S.day]) road[a] = 1;
-  for (const t in G.teams) for (const p of G.teams[t]) { const ill = rnd() < ILL_P; if (S.inj[p.id] || (!ill && rnd() > INJ_P * (road[t] ? 1.1 : 1) * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof lbInjMul === 'function' ? lbInjMul(S) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1) * (typeof rlInjMul === 'function' ? rlInjMul(S, p, +t) : 1) * (typeof medInjMul === 'function' ? medInjMul(p) : 1) * (typeof sgInjMul === 'function' ? sgInjMul(S, p) : 1))) continue; const ir = injRoll(rnd, ill, p); let g = ir.g;
+  for (const t in G.teams) for (const p of G.teams[t]) { const ill = rnd() < ILL_P; if (S.inj[p.id] || (!ill && rnd() > INJ_P * (road[t] ? 1.1 : 1) * (typeof facInjRate === 'function' && G.user != null ? facInjRate(+t) : 1) * (typeof stfInjMul === 'function' ? stfInjMul(S, p, +t) : 1) * (typeof lbInjMul === 'function' ? lbInjMul(S) : 1) * (typeof bioInjMul === 'function' ? bioInjMul(p) : 1) * (typeof tacInjMul === 'function' ? tacInjMul(+t) : 1) * (typeof rlInjMul === 'function' ? rlInjMul(S, p, +t) : 1) * (typeof medInjMul === 'function' ? medInjMul(p) : 1) * (typeof sgInjMul === 'function' ? sgInjMul(S, p) : 1))) continue; const ir = injRoll(rnd, ill, p); let g = ir.g;
     if (g !== 999 && typeof facInjLen === 'function' && G.user != null) g = Math.max(1, Math.round(g * facInjLen(+t)));
     if (g !== 999 && typeof stfInjLen === 'function') g = Math.max(1, Math.round(g * stfInjLen(+t)));
     let txt = ir.txt; const re = !ill && typeof stfReinj === 'function' ? stfReinj(S, p, g) : null; if (re) { g = re.g; txt = '재발 — ' + txt; }

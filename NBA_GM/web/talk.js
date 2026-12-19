@@ -20,7 +20,10 @@ function ensureTalk() { if (!G.people) G.people = {}; if (!G.convs) G.convs = []
 function personOfPlayer(p) {
   ensureTalk(); const id = 'PL' + p.id; let q = G.people[id];
   if (!q) { const r = k => hrand('trait', p.id, k);
-    q = G.people[id] = { id, kind: 'player', ref: p.id, name: p.name, tone: TONES[Math.floor(r('tone') * 4)], ego: r('ego'), patience: r('pat'), loyalty: r('loy'), security: r('sec'), winning: r('win'), trust: 0, tension: 0 }; }
+    const T = typeof chTraits === 'function' ? chTraits(p) : null;   /* 실제 선수 성격 근거(chem.js chTraits)가 반영된 값으로 인물 기록을 연다(2026-12-19) */
+    q = G.people[id] = T ? { id, kind: 'player', ref: p.id, name: p.name, tone: T.tone, ego: T.ego, patience: T.patience, loyalty: T.loyalty, security: T.security, winning: T.winning,
+      lead: T.lead, temper: T.temper, work: T.work, money: T.money, media: T.media, coach: T.coach, trust: 0, tension: 0 }
+      : { id, kind: 'player', ref: p.id, name: p.name, tone: TONES[Math.floor(r('tone') * 4)], ego: r('ego'), patience: r('pat'), loyalty: r('loy'), security: r('sec'), winning: r('win'), trust: 0, tension: 0 }; }
   return q;
 }
 function agentOf(p) {

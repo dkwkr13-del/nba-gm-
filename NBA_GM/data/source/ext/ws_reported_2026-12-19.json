@@ -1,0 +1,522 @@
+[
+ {
+  "name": "Nikola Jokić",
+  "ws_cm": 221.0,
+  "ws_text": "7'3\"",
+  "quality": "measured",
+  "event": "2014 Nike Hoop Summit (World team), DraftExpress measurements",
+  "src": "https://www.draftexpress.com/article/2014-Nike-Hoop-Summit-International-Measurements-4437/"
+ },
+ {
+  "name": "Victor Wembanyama",
+  "ws_cm": 243.8,
+  "ws_text": "8'0\"",
+  "quality": "reported",
+  "event": "\"eight-foot wingspan, according to ESPN\" (did not attend NBA combine; nothing official), SI 2023-06-22",
+  "src": "https://www.si.com/nba/2023/06/22/victor-wembanyama-wingspan-height-projected-no-1-nba-draft-pick-san-antonio-spurs"
+ },
+ {
+  "name": "Luka Dončić",
+  "ws_cm": 210.8,
+  "ws_text": "6'11\"",
+  "quality": "reported",
+  "event": "CraftedNBA profile figure, no source cited (never measured pre-draft; treat with caution)",
+  "src": "https://craftednba.com/players/luka-doncic"
+ },
+ {
+  "name": "Alperen Şengün",
+  "ws_cm": 213.4,
+  "ws_text": "7'0\"",
+  "quality": "reported",
+  "event": "Fadeaway World Rockets wingspan list (no source cited)",
+  "src": "https://fadeawayworld.net/?p=142342"
+ },
+ {
+  "name": "Giannis Antetokounmpo",
+  "ws_cm": 221.0,
+  "ws_text": "7'3\"",
+  "quality": "measured",
+  "event": "adidas EuroCamp (pre-draft): \"measured 6'9\" with a reported 7'3\" wingspan\", NBC Sports Dec 2013",
+  "src": "https://www.nbcsports.com/nba/news/bucks-rookie-giannis-antetokounmpo-is-still-physically-growing"
+ },
+ {
+  "name": "Cade Cunningham",
+  "ws_cm": 214.0,
+  "ws_text": "7'0.25\"",
+  "quality": "reported",
+  "event": "NBADraft.net scouting report (\"7'0.25 wingspan\"), event not stated",
+  "src": "https://www.nbadraft.net/players/cade-cunningham"
+ },
+ {
+  "name": "Tyrese Maxey",
+  "ws_cm": 198.1,
+  "ws_text": "6'6\"",
+  "quality": "reported",
+  "event": "NBADraft.net 2019 Hoop Summit recap scout note \"nearly 6'6\" wingspan\"; Sportskeeda attributes 6'6\" to the 2020 (team-site) NBA Draft Combine",
+  "src": "https://www.nbadraft.net/?p=369315"
+ },
+ {
+  "name": "Jayson Tatum",
+  "ws_cm": 210.8,
+  "ws_text": "6'11\"",
+  "quality": "measured",
+  "event": "2016 Nike Hoop Summit (USA team), DraftExpress measurements",
+  "src": "https://www.draftexpress.com/article/2016-Nike-Hoop-Summit-USA-Junior-National-Select-Team-Measurements-5428/"
+ },
+ {
+  "name": "Anthony Edwards",
+  "ws_cm": 205.7,
+  "ws_text": "6'9\"",
+  "quality": "reported",
+  "event": "NBADraft.net scouting report (\"6'9 wingspan and 8'4 standing reach\"), event not stated",
+  "src": "https://www.nbadraft.net/players/anthony-edwards"
+ },
+ {
+  "name": "Karl-Anthony Towns",
+  "ws_cm": 222.2,
+  "ws_text": "7'3.5\"",
+  "quality": "measured",
+  "event": "2014 Nike Hoop Summit, DraftExpress measurements",
+  "src": "https://www.draftexpress.com/article/2014-Nike-Hoop-Summit-International-Measurements-4437/"
+ },
+ {
+  "name": "Jalen Duren",
+  "ws_cm": 226.1,
+  "ws_text": "7'5\"",
+  "quality": "reported",
+  "event": "NBADraft.net scouting report (\"7'5 wingspan\"), event not stated",
+  "src": "https://www.nbadraft.net/players/jalen-duren"
+ },
+ {
+  "name": "Jamal Murray",
+  "ws_cm": 200.7,
+  "ws_text": "6'7\"",
+  "quality": "measured",
+  "event": "2015 Nike Hoop Summit (World team), DraftExpress measurements (6'8\" at 2014 Hoop Summit)",
+  "src": "https://www.draftexpress.com/amp/article/2015-Nike-Hoop-Summit-International-Measurements-4871/"
+ },
+ {
+  "name": "Tyrese Haliburton",
+  "ws_cm": null,
+  "ws_text": null,
+  "quality": null,
+  "event": "No figure found; NBC Sports (Apr 2020): 'His official wingspan has not been measured anywhere yet'",
+  "src": "https://collegebasketball.nbcsports.com/2020/04/27/tyrese-haliburton-2020-nba-draft-propsect-breakdown/"
+ },
+ {
+  "name": "Deni Avdija",
+  "ws_cm": 205.7,
+  "ws_text": "6'9\"",
+  "quality": "reported",
+  "event": "Wizards 2020 NBA Draft Profile on NBA.com (\"Wingspan: 6'9\"\"; summary of media analyses, measurement source not stated); RealGM also says 6'9\"",
+  "src": "https://www.nba.com/wizards/2020-nba-draft-profile-deni-avdija"
+ },
+ {
+  "name": "Evan Mobley",
+  "ws_cm": 223.5,
+  "ws_text": "7'4\"",
+  "quality": "reported",
+  "event": "NBADraft.net scouting report (\"a 7'4 wingspan\"), event not stated",
+  "src": "https://www.nbadraft.net/players/evan-mobley"
+ },
+ {
+  "name": "Chet Holmgren",
+  "ws_cm": 228.6,
+  "ws_text": "7'6\"",
+  "quality": "reported",
+  "event": "NBADraft.net profile (\"7-6 wingspan\"; another report there says 7'3.5\"), event not stated",
+  "src": "https://www.nbadraft.net/players/chet-holmgren"
+ },
+ {
+  "name": "Zion Williamson",
+  "ws_cm": 209.6,
+  "ws_text": "6'10.5\"",
+  "quality": "measured",
+  "event": "USA Basketball October minicamp (2017), per NBADraft.net 2018 Hoop Summit preview",
+  "src": "https://www.nbadraft.net/?p=90342"
+ },
+ {
+  "name": "Domantas Sabonis",
+  "ws_cm": 209.6,
+  "ws_text": "6'10.5\"",
+  "quality": "measured",
+  "event": "2015 Nike Basketball Academy, per NBADraft.net profile",
+  "src": "https://www.nbadraft.net/players/domantas-sabonis"
+ },
+ {
+  "name": "Franz Wagner",
+  "ws_cm": null,
+  "ws_text": null,
+  "quality": null,
+  "event": null,
+  "src": null
+ },
+ {
+  "name": "LaMelo Ball",
+  "ws_cm": 198.1,
+  "ws_text": "6'6\"",
+  "quality": "reported",
+  "event": "NBADraft.net tweet: \"supposedly measured 6-6 in shoes with a 6-6 wingspan\" during 2020 pre-draft workouts (unofficial), via USA Today Lonzo Wire",
+  "src": "https://www.inkl.com/news/report-lamelo-ball-wingspan-height-both-measured-at-6-6-during-predraft-workouts"
+ },
+ {
+  "name": "Payton Pritchard",
+  "ws_cm": 193.0,
+  "ws_text": "6'4\"",
+  "quality": "measured",
+  "event": "2016 Nike Hoop Summit (USA team), DraftExpress measurements",
+  "src": "https://www.draftexpress.com/article/2016-Nike-Hoop-Summit-USA-Junior-National-Select-Team-Measurements-5428/"
+ },
+ {
+  "name": "Paolo Banchero",
+  "ws_cm": 214.6,
+  "ws_text": "7'0.5\"",
+  "quality": "reported",
+  "event": "NBADraft.net scouting reports (\"7'0.5 wingspan\"), event not stated",
+  "src": "https://www.nbadraft.net/players/paolo-banchero"
+ },
+ {
+  "name": "Desmond Bane",
+  "ws_cm": 193.0,
+  "ws_text": "6'4\"",
+  "quality": "measured",
+  "event": "June 2017 USA Basketball U19 tryouts, per NBADraft.net profile (also cites 6'4.25\" pre-draft)",
+  "src": "https://www.nbadraft.net/players/desmond-bane"
+ },
+ {
+  "name": "Isaiah Hartenstein",
+  "ws_cm": 219.1,
+  "ws_text": "7'2.25\"",
+  "quality": "measured",
+  "event": "2017 Nike Hoop Summit (World team), DraftExpress measurements",
+  "src": "https://www.draftexpress.com/article/2017-nike-hoop-summit-world-select-team-measurements-5854/"
+ },
+ {
+  "name": "Jaden McDaniels",
+  "ws_cm": 212.1,
+  "ws_text": "6'11.5\"",
+  "quality": "measured",
+  "event": "Measured at Washington before 2019-20 season, per NBADraft.net profile",
+  "src": "https://www.nbadraft.net/players/jaden-mcdaniels"
+ },
+ {
+  "name": "Ivica Zubac",
+  "ws_cm": 223.5,
+  "ws_text": "7'4\"",
+  "quality": "reported",
+  "event": "NBADraft.net scouting report (\"Good wingspan (7-4 feet)\"), event not stated",
+  "src": "https://www.nbadraft.net/players/ivica-zubac"
+ },
+ {
+  "name": "Jabari Smith Jr.",
+  "ws_cm": 215.9,
+  "ws_text": "7'1\"",
+  "quality": "reported",
+  "event": "Orlando Magic team site (NBA.com) 2022 draft strengths/weaknesses: \"his 7-foot-1 wingspan\"",
+  "src": "https://www.nba.com/magic/news/2022-nba-draft-jabari-smith-jr-strengths-and-weaknesses-20220503"
+ },
+ {
+  "name": "Onyeka Okongwu",
+  "ws_cm": 218.4,
+  "ws_text": "7'2\"",
+  "quality": "reported",
+  "event": "NBADraft.net (\"a reported 7'2 wingspan\")",
+  "src": "https://www.nbadraft.net/players/onyeka-okongwu"
+ },
+ {
+  "name": "Joel Embiid",
+  "ws_cm": 228.0,
+  "ws_text": "7'5.75\"",
+  "quality": "measured",
+  "event": "2014 pre-draft workout measurements (skipped combine) acquired by ESPN's Chad Ford, per theScore",
+  "src": "https://www.thescore.com/nba/news/508577"
+ },
+ {
+  "name": "Mikal Bridges",
+  "ws_cm": 214.6,
+  "ws_text": "7'0.5\"",
+  "quality": "measured",
+  "event": "2013 Kevin Durant Skills Academy, per NBADraft.net profile",
+  "src": "https://www.nbadraft.net/players/mikal-bridges"
+ },
+ {
+  "name": "Josh Giddey",
+  "ws_cm": 203.2,
+  "ws_text": "6'8\"",
+  "quality": "reported",
+  "event": "NBA.com 2021 draft profile (Synergy): \"Listed at 6'8 ... an even wingspan\" (no number given)",
+  "src": "https://www.nba.com/draft/2021/prospects/josh-giddey"
+ },
+ {
+  "name": "Lauri Markkanen",
+  "ws_cm": null,
+  "ws_text": null,
+  "quality": null,
+  "event": null,
+  "src": null
+ },
+ {
+  "name": "Kristaps Porziņģis",
+  "ws_cm": 228.6,
+  "ws_text": "7'6\"",
+  "quality": "measured",
+  "event": "2015 pre-draft measurements released by Impact Basketball (unofficial), per theScore",
+  "src": "https://www.thescore.com/ncaab/news/784508"
+ },
+ {
+  "name": "Darius Garland",
+  "ws_cm": 195.6,
+  "ws_text": "6'5\"",
+  "quality": "measured",
+  "event": "USA Basketball October minicamp (2017), per NBADraft.net 2018 Hoop Summit preview",
+  "src": "https://www.nbadraft.net/?p=90342"
+ },
+ {
+  "name": "RJ Barrett",
+  "ws_cm": 208.3,
+  "ws_text": "6'10\"",
+  "quality": "measured",
+  "event": "2017 Nike Hoop Summit (World team), DraftExpress measurements",
+  "src": "https://www.draftexpress.com/article/2017-nike-hoop-summit-world-select-team-measurements-5854/"
+ },
+ {
+  "name": "Fred VanVleet",
+  "ws_cm": 188.0,
+  "ws_text": "6'2\"",
+  "quality": "reported",
+  "event": "NBC4 Washington shortest-wingspans list, July 2022 (\"6-foot-2\")",
+  "src": "https://www.nbcwashington.com/news/local/who-has-the-longest-wingspan-in-the-nba/3093765/"
+ },
+ {
+  "name": "Devin Vassell",
+  "ws_cm": 208.3,
+  "ws_text": "6'10\"",
+  "quality": "reported",
+  "event": "Wizards 2020 NBA Draft Profile on NBA.com (\"Wingspan: 6'10\"\"); Sportskeeda attributes 6'10\" to his 2020 combine measurements",
+  "src": "https://www.nba.com/wizards/2020-nba-draft-profile-devin-vassell"
+ },
+ {
+  "name": "Tre Jones",
+  "ws_cm": 193.0,
+  "ws_text": "6'4\"",
+  "quality": "measured",
+  "event": "USA Basketball October minicamp (2017), per NBADraft.net 2018 Hoop Summit preview",
+  "src": "https://www.nbadraft.net/?p=90342"
+ },
+ {
+  "name": "Luke Kornet",
+  "ws_cm": null,
+  "ws_text": null,
+  "quality": null,
+  "event": null,
+  "src": null
+ },
+ {
+  "name": "Keyonte George",
+  "ws_cm": 200.7,
+  "ws_text": "6'7\"",
+  "quality": "reported",
+  "event": "Sportskeeda (\"6 foot 7 inch wingspan\", no source; skipped 2023 combine measurements)",
+  "src": "https://sportskeeda.com/basketball/keyonte-georges-wingspan"
+ },
+ {
+  "name": "Saddiq Bey",
+  "ws_cm": 210.8,
+  "ws_text": "6'11\"",
+  "quality": "reported",
+  "event": "Wizards 2020 NBA Draft Profile on NBA.com (\"Wingspan: 6'11\"\"; measurement source not stated)",
+  "src": "https://www.nba.com/wizards/2020-nba-draft-profile-saddiq-bey"
+ },
+ {
+  "name": "Santi Aldama",
+  "ws_cm": 208.3,
+  "ws_text": "6'10\"",
+  "quality": "reported",
+  "event": "Prospective Insight scouting blog \"Measurables\" (no measurement source)",
+  "src": "https://www.prospectiveinsight.com/post/scouting-santi-aldama"
+ },
+ {
+  "name": "Ja Morant",
+  "ws_cm": 200.7,
+  "ws_text": "6'7\"",
+  "quality": "reported",
+  "event": "FanDuel Research draft profile (\"Wingspan: 6' 7\"\"; not stated where measured)",
+  "src": "https://www.fanduel.com/theduel/posts/ja-morant-nba-draft-profile-prediction-age-and-scouting-report-01db3fpsg1c7"
+ },
+ {
+  "name": "Brandon Ingram",
+  "ws_cm": 221.0,
+  "ws_text": "7'3\"",
+  "quality": "measured",
+  "event": "2015 Nike Hoop Summit (USA team), DraftExpress measurements",
+  "src": "https://www.draftexpress.com/article/2015-Nike-Hoop-Summit-USA-Junior-National-Select-Team-Measurements-4890/"
+ },
+ {
+  "name": "Nic Claxton",
+  "ws_cm": 218.4,
+  "ws_text": "7'2\"",
+  "quality": "reported",
+  "event": "theScore 2019 draft bio (\"Wingspan: 7-foot-2\"; measurement source not stated)",
+  "src": "https://thescore.com/nba/news/1785230"
+ },
+ {
+  "name": "Brandon Miller",
+  "ws_cm": 215.9,
+  "ws_text": "7'1\"",
+  "quality": "reported",
+  "event": "Hornets team site (NBA.com), June 2023: \"his height and 7-1 wingspan\" (no measurement source)",
+  "src": "https://www.nba.com/hornets/news/brandon-millers-versatility-makes-for-coveted-addition-to-hornets-roster"
+ },
+ {
+  "name": "Day'Ron Sharpe",
+  "ws_cm": null,
+  "ws_text": "7'0\"",
+  "quality": null,
+  "event": "Only figure found is NBA 2K25 rating per Sportskeeda (not a measurement; ws_cm left null); skipped 2021 combine measurements per B/R",
+  "src": "https://sportskeeda.com/basketball/dayron-sharpe-wingspan"
+ },
+ {
+  "name": "Robert Williams",
+  "ws_cm": 223.5,
+  "ws_text": "7'4\"",
+  "quality": "measured",
+  "event": "2015 Nike Basketball Academy, per NBADraft.net profile (other reports there: 7'5.5\")",
+  "src": "https://www.nbadraft.net/players/robert-williams"
+ },
+ {
+  "name": "Goga Bitadze",
+  "ws_cm": 218.4,
+  "ws_text": "7'2\"",
+  "quality": "reported",
+  "event": "Bleacher Report 2019 draft scouting report (\"7'2\"\", linked to a DraftExpress/DXContent post; measurement conditions not stated)",
+  "src": "https://bleacherreport.com/articles/2839627-goga-bitadzes-2019-nba-draft-scouting-report-analysis-of-pacers-pick"
+ },
+ {
+  "name": "Andrew Wiggins",
+  "ws_cm": 210.8,
+  "ws_text": "6'11\"",
+  "quality": "measured",
+  "event": "2012 Nike Hoop Summit, DraftExpress scouting report (\"Measuring 6-7, with a 6-11 wingspan\")",
+  "src": "https://www.draftexpress.com/amp/article/Nike-Hoop-Summit-Scouting-Reports-Wing-Players-3888/"
+ },
+ {
+  "name": "Duncan Robinson",
+  "ws_cm": null,
+  "ws_text": null,
+  "quality": null,
+  "event": null,
+  "src": null
+ },
+ {
+  "name": "Bones Hyland",
+  "ws_cm": 206.4,
+  "ws_text": "6'9.25\"",
+  "quality": "measured",
+  "event": "2021 NBA Draft Combine (listed as Nah'Shon Hyland), per NBADraft.net profile",
+  "src": "https://www.nbadraft.net/players/nahshon-hyland/"
+ },
+ {
+  "name": "Alex Caruso",
+  "ws_cm": null,
+  "ws_text": "6'6\"",
+  "quality": null,
+  "event": "Only figure found is NBA 2K25 rating per Sportskeeda (not a measurement; ws_cm left null)",
+  "src": "https://www.sportskeeda.com/basketball/alex-caruso-wingspan"
+ },
+ {
+  "name": "Mitchell Robinson",
+  "ws_cm": 223.5,
+  "ws_text": "7'4\"",
+  "quality": "measured",
+  "event": "June 2017 USA Basketball U19 tryouts, per NBADraft.net",
+  "src": "https://www.nbadraft.net/?p=78390"
+ },
+ {
+  "name": "Jalen Suggs",
+  "ws_cm": 195.6,
+  "ws_text": "6'5\"",
+  "quality": "measured",
+  "event": "Measured mid-2018 (6'3 barefoot, 6'5 wingspan, 8'3 standing reach), event not named, per NBADraft.net",
+  "src": "https://www.nbadraft.net/players/jalen-suggs"
+ },
+ {
+  "name": "Jordan Goodwin",
+  "ws_cm": 208.3,
+  "ws_text": "6'10\"",
+  "quality": "reported",
+  "event": "Per his agent Kevin Martin, Spurs Zone (News 4 San Antonio) workout profile",
+  "src": "https://news4sanantonio.com/sports/spurs-zone/spurs-workout-profile-jordan-goodwin"
+ },
+ {
+  "name": "Dereck Lively II",
+  "ws_cm": 231.1,
+  "ws_text": "7'7\"",
+  "quality": "reported",
+  "event": "Duke official roster figure, per FanDuel Research 2023 draft profile (skipped 2023 combine measurements)",
+  "src": "https://www.fanduel.com/theduel/posts/dereck-lively-ii-2023-nba-draft-profile-combine-results-measurements-scouting-report-01h1yj8bdz16"
+ },
+ {
+  "name": "Derrick Jones Jr.",
+  "ws_cm": 210.8,
+  "ws_text": "6'11\"",
+  "quality": "measured",
+  "event": "DraftExpress 2016 scouting report: \"measured at 6'6 with a 6'11 wingspan in 2014\" (event not named)",
+  "src": "https://www.draftexpress.com/amp/article/Derrick-Jones-Updated-NBA-Draft-Scouting-Report-5489/"
+ },
+ {
+  "name": "Jalen Green",
+  "ws_cm": 200.7,
+  "ws_text": "6'7\"",
+  "quality": "reported",
+  "event": "NBA.com 2021 draft profile (Synergy): \"Listed at 6-foot-6 ... a 6-foot-7 wingspan\"",
+  "src": "https://www.nba.com/draft/2021/prospects/jalen-green"
+ },
+ {
+  "name": "AJ Dybantsa",
+  "ws_cm": 214.0,
+  "ws_text": "7'0.25\"",
+  "quality": "measured",
+  "event": "2026 NBA Draft Combine measurements, reported by SI 2026-05-12",
+  "src": "https://www.si.com/nba/draft/newsfeed/nba-draft-prospect-measurements-reported-as-combine-wears-on"
+ },
+ {
+  "name": "Sam Merrill",
+  "ws_cm": null,
+  "ws_text": "6'5\"",
+  "quality": null,
+  "event": "Only figure found is NBA 2K25 rating per Sportskeeda (not a measurement; ws_cm left null)",
+  "src": "https://www.sportskeeda.com/basketball/sam-merrill-wingspan"
+ },
+ {
+  "name": "Jonathan Kuminga",
+  "ws_cm": 210.8,
+  "ws_text": "6'11\"",
+  "quality": "reported",
+  "event": "NBA.com 2021 draft profile (Synergy): \"Listed at 6-foot-8 ... a 6-foot-11 wingspan\"",
+  "src": "https://www.nba.com/draft/2021/prospects/jonathan-kuminga"
+ },
+ {
+  "name": "Deandre Ayton",
+  "ws_cm": 227.3,
+  "ws_text": "7'5.5\"",
+  "quality": "measured",
+  "event": "2016 Nike Hoop Summit (World team), DraftExpress measurements",
+  "src": "https://www.draftexpress.com/article/2016-Nike-Hoop-Summit-International-Measurements-5423/"
+ },
+ {
+  "name": "Obi Toppin",
+  "ws_cm": 218.4,
+  "ws_text": "7'2\"",
+  "quality": "reported",
+  "event": "Wizards 2020 NBA Draft Profile on NBA.com (\"7'2\"\"; measurement source not stated)",
+  "src": "https://www.nba.com/wizards/2020-nba-draft-profile-obi-toppin"
+ },
+ {
+  "name": "Alex Sarr",
+  "ws_cm": 224.2,
+  "ws_text": "7'4.25\"",
+  "quality": "measured",
+  "event": "2024 NBA Draft Combine anthro (listed as Alexandre Sarr), per NBADraft.net table",
+  "src": "https://www.nbadraft.net/2024-nba-draft-combine-anthro-measurements/"
+ }
+]

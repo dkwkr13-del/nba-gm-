@@ -28,8 +28,14 @@ function chTraits(p) {
   const x = { work: clamp(r('work') * .7 + b.winning * .3 + (p.age >= 30 ? .08 : 0), 0, 1), money: clamp(r('money') * .7 + (1 - b.loyalty) * .3 + (p.age >= 30 ? .06 : 0), 0, 1),
     media: clamp(r('media') * .7 + b.ego * .3 + (p.est >= 80 ? .12 : 0), 0, 1), coach: clamp(r('coach') * .55 + (1 - b.ego) * .3 + b.patience * .15, 0, 1) };
   if (q && q.work == null) Object.assign(q, x);
-  return Object.assign({ lead, temper }, x, b, q ? { lead: q.lead, temper: q.temper } : {});
+  const o = Object.assign({ lead, temper }, x, b, q ? { lead: q.lead, temper: q.temper } : {});
+  /* 실제 선수 성격(2026-12-19, data/source/ext/traits_real — 계약 이력·FA 선택·트레이드 요청·공개 평판 근거): 근거가 있는 축만 실제 값 쪽으로(확인 0.85 · 미확인 0.65), 나머지 15~35%는 해시 개인차.
+     저장된 인물 기록(q)이 있으면 그 값을 그대로 둔다(옛 세이브·이미 드러난 성격 보존). 생성 선수는 지금처럼 해시 */
+  const R = !q && p.real && p.real.tr;
+  if (R) { const w = R._c ? .85 : .65; for (const k of CH_TR_KEYS) if (R[k] != null && o[k] != null) o[k] = clamp(R[k] * w + o[k] * (1 - w), 0, 1); }
+  return o;
 }
+const CH_TR_KEYS = ['loyalty', 'money', 'winning', 'security', 'ego', 'media', 'work', 'coach', 'temper', 'lead'];
 function chRot(t) { return (G.teams[t] || []).filter(p => p.mpg > 0).sort((a, b) => b.mpg - a.mpg).slice(0, 10); }
 /* 쌍 궁합: 실제 역할(배정 출전시간·추정 능력·포지션·나이) × 성격. 반환 { v, why } (why: 가장 큰 요인) */
 function chPair(a, b, A, B) {

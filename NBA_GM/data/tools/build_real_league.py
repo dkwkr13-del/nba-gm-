@@ -22,6 +22,66 @@ import collections, json, re, unicodedata, os, math
 D = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(D))
 S = json.load(open(os.path.join(D, '../source/seed_bbr_2026-12-05.json'), encoding='utf-8'))
 R = json.load(open(os.path.join(D, '../source/real_ratings_bbr_2026-11-27.json'), encoding='utf-8'))['players']
+# 생년월일·키·몸무게·윙스팬(2026-12-19, data/tools/build_bio.py): 로스터 = seed(B-Ref) 생년월일 + 컴바인·실측·보도 윙스팬, FA = B-Ref 명부, 2027 후보 = RealGM 등
+TRAITS = json.load(open(os.path.join(D, '../source/ext/traits_real_2026-12-19.json'), encoding='utf-8'))['players']   # 실제 성격 근거(2026-12-19)
+def tr_fields(n):
+    x = TRAITS.get(n)
+    return {'tr': dict(x['traits'], _c=1 if x['checked'] else 0)} if x else {}
+BIO = json.load(open(os.path.join(D, '../source/bio_2026-12-19.json'), encoding='utf-8'))
+def season_age(bd, y=2027):   # NBA 시즌 나이 = 그 시즌 2월 1일 나이(B-Ref 표기, seed 나이와 530명 모두 일치)
+    Y, M, Dd = map(int, bd.split('-')); return y - Y - ((2, 1) < (M, Dd))
+# 포지션 상한 → 키·윙스팬·몸무게 상한(2026-12-19, 룰: 사용자 '전부 실제로'). 원자료(build-ratings.py)는 신체 자료가 없어 포지션별 상한을 뒀다(가드 골밑 수비 ≤62 등).
+# 상한에 걸렸던 값은 B-Ref 표에서 같은 특징식으로 다시 낸 상한 없는 값(source/ext/attrs_uncapped, 상한 안 선수 재현 오차 MAE 0.2~0.8)으로 되돌리고,
+# 새 상한은 신체로 잡는다: 옛 포지션 상한을 그 포지션 실제 로스터 평균 신체에 놓고 사이를 선형으로 잇는다(리그 전체 상한 수준은 그대로, 같은 포지션 안에서 큰 선수는 높게·작은 선수는 낮게).
+#   골밑·포스트·리바운드·블록·점프 덩크 = 길이 L = (등록 키 + 윙스팬)/2 · 힘 = 몸무게 · 외곽 수비·횡 이동·스피드·가속 = 덩치 B = 키 + 몸무게(C 평균 아래 6점까지만 더 낮춤).
+#   센터 볼 핸들링·볼 운반 상한(88·80)은 없앤다: 둘 다 AST%·USG%·TOV%(실제 공 소유 기록)에서 나와 신체로 막을 근거가 없다(요키치 91).
+UNCAP = json.load(open(os.path.join(D, '../source/ext/attrs_uncapped_2026-12-19.json'), encoding='utf-8'))['players']
+OLD_CAPS = {'PG': dict(intd=62, blk=72, postc=60, hook=58, sdunk=60, oreb=70, dreb=72, str=72), 'SG': dict(intd=66, blk=76, postc=64, hook=62, sdunk=66, oreb=74, dreb=76, str=76),
+            'SF': dict(intd=76, postc=74, hook=72), 'C': dict(perim=78, lat=76, spd=80, acc=80), 'PF': dict(perim=84, lat=82)}
+WS_D = {'PG': 8.5, 'SG': 9.0, 'SF': 9.4, 'PF': 11.3, 'C': 12.0}   # 윙스팬 − 등록 키 평균(컴바인 실측 로스터 353명) — 윙스팬 없는 선수의 기대값
+def _body(name, pos):
+    b = BIO['roster'].get(name) or BIO['fa'].get(name) or {}
+    ht, wt = b.get('ht'), b.get('wt')
+    if not ht: return None
+    ws = b.get('ws') or ht + WS_D.get(pos, 9.4)
+    return {'L': (ht + ws) / 2, 'W': wt or None, 'B': ht + (wt or 0) if wt else None}
+_AV = collections.defaultdict(lambda: collections.defaultdict(list))
+for _t in S['teams']:
+    for _p in _t['players']:
+        _ps = (_p.get('pos') or 'SF').split('/')[0].strip().split('-')[0]; _b = _body(_p['name'], _ps)
+        if _b:
+            for _k, _v in _b.items():
+                if _v: _AV[_ps][_k].append(_v)
+POS_MEAN = {ps: {k: sum(v) / len(v) for k, v in d.items()} for ps, d in _AV.items()}
+SIZE_VAR = {a: 'L' for a in ('intd', 'blk', 'postc', 'hook', 'sdunk', 'oreb', 'dreb')}; SIZE_VAR['str'] = 'W'
+for a in ('perim', 'lat', 'spd', 'acc'): SIZE_VAR[a] = 'B'
+def size_cap(a, body):
+    v = body.get(SIZE_VAR[a]) if body else None
+    if v is None: return None
+    order = ['PG', 'SG', 'SF', 'PF', 'C'] if SIZE_VAR[a] != 'B' else ['SF', 'PF', 'C']
+    pts = sorted((POS_MEAN[ps][SIZE_VAR[a]], OLD_CAPS.get(ps, {}).get(a, 99)) for ps in order)
+    if SIZE_VAR[a] != 'B':   # 작은 쪽 → 큰 쪽으로 상한이 올라간다: 상한 없는 포지션 첫 평균에서 99
+        if v <= pts[0][0]: return pts[0][1] - (pts[0][0] - v) * (pts[1][1] - pts[0][1]) / max(1e-6, pts[1][0] - pts[0][0])
+    else:
+        if v >= pts[-1][0]: return max(pts[-1][1] - 6, pts[-1][1] - (v - pts[-1][0]) * (pts[-2][1] - pts[-1][1]) / max(1e-6, pts[-1][0] - pts[-2][0]))
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if x0 <= v <= x1: return y0 + (y1 - y0) * (v - x0) / max(1e-6, x1 - x0)
+    return 99 if SIZE_VAR[a] != 'B' else pts[0][1]
+SIZE_LOG = collections.Counter()
+for _k, _rr in R.items():
+    _rr['attrs0'] = dict(_rr['attrs']); _ps = (_rr.get('pos') or 'SF').split('-')[0]; _bd = _body(_rr['name'], _ps); _u = UNCAP.get(_rr['name'], {})
+    for _a in SIZE_VAR:
+        _v0 = _rr['attrs'][_a]; _v = _u.get(_a, _v0); _c = size_cap(_a, _bd)
+        if _c is None: _c = OLD_CAPS.get(_ps, {}).get(_a, 99)   # 신체 자료 없음: 옛 포지션 상한
+        _v = int(min(_v, round(_c)))
+        if _v != _v0: SIZE_LOG[(_a, 'up' if _v > _v0 else 'down')] += 1; _rr['attrs'][_a] = _v
+    for _a in ('handle', 'spdball'):   # 센터 상한 해제
+        if _a in _u and _u[_a] > _rr['attrs'][_a]: SIZE_LOG[(_a, 'up')] += 1; _rr['attrs'][_a] = _u[_a]
+def bio_fields(b):
+    o = {'bd': b.get('bd')}
+    if b.get('ws'): o['ws'] = b['ws']; o['wsS'] = b['wsS']
+    if b.get('wsY'): o['wsY'] = b['wsY']
+    return o
 # 원자료(2026-12-05) 뒤 확인한 이동(2026-12-14 보정): 2026-12-03 PHX↔NOP 트레이드(AP 보도) — Jalen Green → NOP, Dejounte Murray → PHX, NOP 2033 2R → PHX
 # (같은 거래의 2032 2R 스왑 권리와 NOP가 받은 현금 $3M은 게임 원장에 2라운드 스왑이 없어 넣지 않는다)
 def _team(ab): return next(t for t in S['teams'] if t['abbr'] == ab)
@@ -108,7 +168,7 @@ ARCH_POS = {k: set(v.split('/')) for k, v in ARCH_POS.items()}
 COMPAT = {'PG': {'PG', 'SG'}, 'SG': {'SG', 'PG', 'SF'}, 'SF': {'SF', 'SG'}, 'PF': {'PF', 'SF', 'C'}, 'C': {'C', 'PF'}}
 FB = {'PG': {'SS': 'SS-02', 'AS': 'AS-02', 'RP': 'RP-02'}, 'SG': {'SS': 'SS-09', 'AS': 'AS-12', 'RP': 'RP-06'}, 'SF': {'SS': 'SS-08', 'AS': 'AS-01', 'RP': 'RP-01'},
       'PF': {'SS': 'SS-04', 'AS': 'AS-03', 'RP': 'RP-05'}, 'C': {'SS': 'SS-11', 'AS': 'AS-09', 'RP': 'RP-10'}}
-FS = [feats(R[k]['attrs'], R[k]['tend']) for k in R]
+FS = [feats(R[k].get('attrs0', R[k]['attrs']), R[k]['tend']) for k in R]
 MU = {f: sum(x[f] for x in FS) / len(FS) for f in FS[0]}; SD = {f: (sum((x[f] - MU[f]) ** 2 for x in FS) / len(FS)) ** .5 or 1 for f in FS[0]}
 SCORES = {}   # 선수별 후보 점수(빈 아키타입 채우기용)
 YOUNG_ONLY = {'RP-15'}   # 미완의 운동능력은 22세 이하만(2026-12-12)
@@ -116,7 +176,7 @@ def tier(o): return 'SS' if o >= 86 else 'AS' if o >= 77 else 'RP'
 def arch_of(rr, pos, est, age=25):
     tr = tier(est); pos = pos if pos in COMPAT else {'G': 'SG', 'G-F': 'SG', 'F-G': 'SF', 'F': 'SF', 'F-C': 'PF', 'C-F': 'C'}.get(pos, 'SF')
     if not rr: return FB[pos][tr], None
-    f = feats(rr['attrs'], rr['tend']); z = {k: (f[k] - MU[k]) / SD[k] for k in f}
+    f = feats(rr.get('attrs0', rr['attrs']), rr['tend']); z = {k: (f[k] - MU[k]) / SD[k] for k in f}   # 아키타입은 신체 상한 전 능력치로(체격이 아키타입·OVR 경로에 닿지 않게, 2026-12-19 사용자 규칙)
     sc = sorted(((sum(w * z[k] for k, w in W[c].items()) / sum(abs(w) for w in W[c].values()), c) for c in W if c.startswith(tr) and pos in ARCH_POS[c] and not (c in YOUNG_ONLY and age > 22)), reverse=True)
     SCORES[id(rr)] = sc
     return (sc[0][1], sc[1][1] if len(sc) > 1 and sc[0][0] - sc[1][0] < .15 else None) if sc else (FB[pos][tr], None)
@@ -134,7 +194,7 @@ def conv(p, team):
     opts = [[o['season'] - 2027, o['kind']] for o in c.get('options', [])]
     out = {'n': p['name'], 'pos': pos, 'pos2': p.get('pos'), 'age': p['age'], 'born': p.get('born'), 'ht': p.get('ht'), 'wt': p.get('wt'), 'cty': p.get('country'), 'cc': p.get('countryCode'),
            'col': p.get('college'), 'yos': p.get('yos'), 'num': p.get('number'), 'dr': [dr.get('year'), dr.get('round'), dr.get('pick')] if dr else None, 'sal': sal, 'opt': opts, 'ty': typ,
-           'ng': c.get('notGuaranteed', []), 'inj': p.get('injury'), 'est': round(est, 1), 'src': src, 'a': a1, 'a2': a2, 'bbr': p.get('bbr')}
+           'ng': c.get('notGuaranteed', []), 'inj': p.get('injury'), 'est': round(est, 1), 'src': src, 'a': a1, 'a2': a2, 'bbr': p.get('bbr'), **bio_fields(BIO['roster'].get(p['name'], {})), **tr_fields(p['name'])}
     if has and id(rr) in SCORES: out['_sc'] = SCORES[id(rr)]
     if rr:
         out['mp'] = rr['mp']; out['g'] = rr['g']; out['ss'] = rr['seasons']; out['usg'] = round(rr['tend']['usg'] / 100, 3); out['ts'] = rr['basis']['ts']
@@ -211,17 +271,50 @@ ros = {nn(p['name']) for _, p in allp}
 fa = []
 for k, rr in R.items():
     if k in ros or rr['mp'] < MIN_MP or rr['age'] >= 37 or not (set(rr['seasons']) & {'2026', '2027'}): continue
-    est = stat_est(rr, int(rr['age'])); pos = rr.get('pos', 'SF'); a1, a2 = arch_of(rr, pos, est, int(rr['age']))
-    fa.append({'n': rr['name'], 'pos': pos, 'age': int(rr['age']), 'est': round(est, 1), 'src': 'stats', 'a': a1, 'a2': a2, 'mp': rr['mp'], 'g': rr['g'], 'ss': rr['seasons'],
+    b = BIO['fa'].get(rr['name'], {}); age = season_age(b['bd']) if b.get('bd') else int(rr['age'])   # 원자료 나이는 한 시즌 전(2025-26) 값 → 생년월일로 2026-27 시즌 나이
+    est = stat_est(rr, age); pos = rr.get('pos', 'SF'); a1, a2 = arch_of(rr, pos, est, age)
+    fa.append({'n': rr['name'], 'pos': pos, 'age': age, 'ht': b.get('ht'), 'wt': b.get('wt'), 'bbr': b.get('bbr'), **bio_fields(b), **tr_fields(rr['name']), 'est': round(est, 1), 'src': 'stats', 'a': a1, 'a2': a2, 'mp': rr['mp'], 'g': rr['g'], 'ss': rr['seasons'],
                'usg': round(rr['tend']['usg'] / 100, 3), 'ts': rr['basis']['ts'], 'b': {x: rr['basis'][x] for x in ('pts', 'trb', 'ast', 'ts', 'usg', 'bpm', 'per', 'fg3') if x in rr['basis']}, 'ty': 'fa', **rt_fields(rr)})
 meta = {'roster_source': S['source'], 'ratings_source': 'Basketball-Reference NBA_2025~2027 per_game/advanced/shooting/per_poss (가중 0.6/1.0/1.5×출전분), 2026-11-27 수집',
         'est_method': '공개 추정 OVR: 기록 영향력 점수(BPM·WS/48·출전·사용률) 순위→엔진 분포 분위수 매핑(COVER=%.3f) + 나이 보정 0.5×정본 성장표, 기록 부족은 지명순위/연봉(FV 역함수)/투웨이 규칙 — data/README.md 참조' % COVER,
         'fa_note': '로스터에 없는 최근(2026·2027 시즌 기록) 선수를 FA로 둔다. 실제 계약·은퇴 여부는 확인하지 않았다(소속 미확인).',
         'cap2027': S.get('cap2027'), 'pickDeals': S.get('pickDeals'), 'built_by': 'data/tools/build_real_league.py'}
-js = '// 자동 생성: data/tools/build_real_league.py — 직접 수정하지 말 것\nconst REALDATA = ' + json.dumps({'meta': meta, 'teams': teams, 'fa': fa}, ensure_ascii=False, separators=(',', ':')) + ';\nif (typeof module !== \'undefined\') module.exports = REALDATA;\n'
+# 아키타입별 신체 분포(2026-12-19, 사용자: 드래프트 후보 신체는 아키타입별로 생성 + 가끔 돌연변이·포지션 틀을 깨는 선수):
+# 실제 로스터·FA 선수(아키타입 a)의 등록 키·몸무게·(윙스팬 − 키, 컴바인·실측만) 평균·표준편차. 인원이 적은 아키타입은 같은 포지션군(가드·윙·빅) 값으로 n/(n+10) 수축.
+# 개인차는 실제 선수의 아키타입 대비 z점수 묶음(키·몸무게·윙스팬 차 함께)에서 하나를 뽑는다 → 돌연변이(|z| ≥ 2)의 빈도·상관이 실제 그대로.
+import statistics as _st
+_GRP = lambda c: 'B' if c in BIGS or c in CENTERS else 'G' if c in GUARDS or c in SGS else 'W'
+_rows = []
+for _t in teams.values():
+    for _p in _t['players']: _rows.append((_p['a'], _p.get('ht'), _p.get('wt'), _p.get('ws') if _p.get('wsS') in ('cmb', 'meas') else None))
+for _p in fa: _rows.append((_p['a'], _p.get('ht'), _p.get('wt'), _p.get('ws') if _p.get('wsS') in ('cmb', 'meas') else None))
+def _ms(v): return (_st.mean(v), _st.pstdev(v)) if len(v) >= 2 else (None, None)
+_byA, _byG = collections.defaultdict(list), collections.defaultdict(list)
+for _r in _rows:
+    if _r[1]: _byA[_r[0]].append(_r); _byG[_GRP(_r[0])].append(_r)
+def _stat(L, i, d=False):
+    v = [(r[3] - r[1]) if d else r[i] for r in L if (r[3] and r[1]) or (not d and r[i])]
+    return len(v), _ms(v)
+ARCHB = {}
+for _c in W:
+    g = _byG[_GRP(_c)]; out = []
+    for i, d in ((1, False), (2, False), (3, True)):
+        n, (m, sd) = _stat(_byA.get(_c, []), i, d); _, (gm, gsd) = _stat(g, i, d); k = n / (n + 10) if m is not None else 0
+        out += [round(k * (m or 0) + (1 - k) * gm, 1), round(k * (sd or 0) + (1 - k) * gsd, 2)]
+    ARCHB[_c] = out
+_Z = []
+for _r in _rows:
+    b = ARCHB.get(_r[0])
+    if not (b and _r[1] and _r[2]): continue
+    zd = round(((_r[3] - _r[1]) - b[4]) / max(.5, b[5]), 2) if _r[3] else None
+    _Z.append([round((_r[1] - b[0]) / max(.5, b[1]), 2), round((_r[2] - b[2]) / max(.5, b[3]), 2), zd])
+print('archbody', len(ARCHB), 'z rows', len(_Z), 'ht |z|>=2', sum(abs(z[0]) >= 2 for z in _Z), 'ws |z|>=2', sum(z[2] is not None and abs(z[2]) >= 2 for z in _Z), 'with ws', sum(z[2] is not None for z in _Z))
+meta['archBody'] = {'cols': 'ht, sd, wt, sd, ws-ht, sd', 'by': ARCHB, 'z': _Z}
+js = '// 자동 생성: data/tools/build_real_league.py — 직접 수정하지 말 것\nconst REALDATA = ' + json.dumps({'meta': meta, 'teams': teams, 'fa': fa, 'd27': {k: {x: v[x] for x in ('bd', 'ht', 'ws', 'wsS', 'bf') if v.get(x)} for k, v in BIO['d27'].items()}}, ensure_ascii=False, separators=(',', ':')) + ';\nif (typeof module !== \'undefined\') module.exports = REALDATA;\n'
 open(os.path.join(ROOT, 'web/realdata.js'), 'w', encoding='utf-8').write(js)
 # 요약
 est_all = sorted([p['est'] for t in teams.values() for p in t['players'] if p['ty'] != 'twoway'], reverse=True)
+print('size caps', sorted(SIZE_LOG.items()))
 print('COVER', round(COVER, 3), 'players', len(allp), 'fa', len(fa), 'bytes', len(js))
 print('src', collections.Counter(p['src'] for t in teams.values() for p in t['players']))
 print('top', est_all[:8], '84+', sum(x >= 84 for x in est_all), '78+', sum(x >= 78 for x in est_all), 'median', est_all[len(est_all) // 2])

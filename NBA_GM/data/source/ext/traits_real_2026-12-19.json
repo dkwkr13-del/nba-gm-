@@ -1,0 +1,3028 @@
+{
+"meta": {
+"built": "2026-12-19",
+"method": "공개 보도·계약 이력(ESPN·The Athletic·AP·NBA.com·Spotrac·HoopsHype·B-Ref) 근거 한 문장씩, 근거 없는 축은 비움. checked=false는 검색 한도로 이번에 다시 확인하지 못한 항목(2026년 중반까지 알려진 사실 기준)"
+},
+"players": {
+"Nikola Jokić": {
+"traits": {
+"loyalty": 0.9,
+"money": 0.6,
+"security": 0.4,
+"ego": 0.2,
+"media": 0.1,
+"coach": 0.8,
+"temper": 0.5,
+"lead": 0.6
+},
+"evidence": {
+"loyalty": "Only NBA team is Denver; said in 2026 he wants to spend the rest of his career with the Nuggets.",
+"money": "Oct 2026: waited on a 4yr/$278M extension to be eligible for a 5yr/$359.5M deal in 2027; team source called it financially motivated.",
+"security": "Declined to sign the available extension in 2026, preferring to wait a year.",
+"ego": "Pass-first center with a famously low-ego, team-first reputation across three MVP seasons.",
+"media": "Well known for avoiding the spotlight and showing little interest in media or celebrity.",
+"coach": "Long, stable partnership with coach Michael Malone (2015-2025) through the 2023 title.",
+"temper": "Suspended one game in 2021 for shoving Markieff Morris; fined in the 2023 playoffs after a sideline incident with the Suns owner.",
+"lead": "Franchise centerpiece and 2023 Finals MVP, though a quiet lead-by-example leader."
+},
+"src": [
+"https://www.espn.com/nba/story/_/id/49290165"
+],
+"checked": true
+},
+"Victor Wembanyama": {
+"traits": {
+"loyalty": 0.85,
+"money": 0.15,
+"winning": 0.85,
+"security": 0.85,
+"media": 0.55,
+"work": 0.9,
+"coach": 0.8,
+"temper": 0.2,
+"lead": 0.6
+},
+"evidence": {
+"loyalty": "Jul 2026 signed 5yr extension with San Antonio and told fans 'I'm here to stay'.",
+"money": "Jul 2026 took 25% max ($252M) instead of possible 30% supermax (~$303M), about $51M less.",
+"winning": "ESPN reported the discount was to give the Spurs room to build a lasting title contender.",
+"security": "Locked in a five-year rookie-max extension at first eligibility (2026).",
+"media": "Frequently gives expansive, candid interviews but has limited off-court brand pushing.",
+"work": "Widely reported intense offseason training regimens, including 2025 training trip to a Shaolin temple.",
+"coach": "No reported conflict with Spurs coaching staff through coaching transition in 2024-25.",
+"temper": "Low technical-foul and ejection history.",
+"lead": "Spurs franchise centerpiece and public face of the team."
+},
+"src": [
+"https://www.newsweek.com/sports/nba/victor-wembanyama-takes-significant-pay-cut-in-contract-extension-report-12184506",
+"https://www.aljazeera.com/sports/2026/7/11/wembanyama-signs-contract-with-spurs-for-five-years-252m-report"
+],
+"checked": true
+},
+"Shai Gilgeous-Alexander": {
+"traits": {
+"loyalty": 0.85,
+"money": 0.55,
+"winning": 0.7,
+"security": 0.85,
+"ego": 0.45,
+"media": 0.45,
+"work": 0.85,
+"coach": 0.85,
+"temper": 0.2,
+"lead": 0.75
+},
+"evidence": {
+"loyalty": "Signed a 4yr ~$285M supermax extension with OKC in 2025 after winning MVP and title.",
+"money": "Took the full supermax when eligible (2025).",
+"winning": "Led OKC to the 2025 championship and spoke of team-first approach.",
+"security": "Signed long extensions at first eligibility (2021 rookie max, 2025 supermax).",
+"ego": "Primary option who frequently credits teammates; no public role complaints.",
+"media": "Fashion-forward public profile but generally reserved in interviews.",
+"work": "Reputation for meticulous preparation and conditioning; durable heavy-minutes star.",
+"coach": "Stable relationship with coach Mark Daigneault since 2020.",
+"temper": "Very few technical fouls or ejections.",
+"lead": "2025 MVP and Finals MVP, recognized leader of the Thunder."
+},
+"src": [],
+"checked": false
+},
+"Luka Dončić": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.45,
+"winning": 0.7,
+"security": 0.35,
+"ego": 0.75,
+"work": 0.35,
+"temper": 0.85,
+"lead": 0.6
+},
+"evidence": {
+"loyalty": "Signed 2021 rookie supermax with Dallas; was traded to the Lakers in Feb 2025 without asking out.",
+"money": "Aug 2025 signed 3yr/$165M Lakers extension rather than waiting for a larger supermax-eligible deal later.",
+"winning": "Led Dallas to 2024 NBA Finals; publicly motivated by proving Dallas wrong and winning in LA.",
+"security": "Chose a shorter extension with a player option in 2025 to keep future flexibility.",
+"ego": "One of the highest-usage players in the league; offense built heavily around him.",
+"work": "Dallas front office cited conditioning concerns as a reason for the 2025 trade, per multiple reports.",
+"temper": "Among league leaders in technical fouls most seasons (league-high totals in 2022-23), frequent officiating complaints.",
+"lead": "Franchise centerpiece in Dallas and LA."
+},
+"src": [],
+"checked": false
+},
+"Alperen Şengün": {
+"traits": {
+"loyalty": 0.8,
+"security": 0.85,
+"ego": 0.5,
+"coach": 0.7,
+"temper": 0.55
+},
+"evidence": {
+"loyalty": "Signed 5yr ~$185M rookie extension with Houston in Oct 2024.",
+"security": "Took long-term extension at first eligibility (2024).",
+"ego": "Hub of Houston's offense; adapted alongside Kevin Durant in 2025-26.",
+"coach": "Developed under Ime Udoka without public conflict; earned 2025 All-Star.",
+"temper": "Moderate technical-foul totals; emotional on-court demeanor."
+},
+"src": [],
+"checked": false
+},
+"Giannis Antetokounmpo": {
+"traits": {
+"loyalty": 0.45,
+"money": 0.5,
+"winning": 0.85,
+"security": 0.35,
+"ego": 0.55,
+"media": 0.75,
+"work": 0.95,
+"temper": 0.55,
+"lead": 0.8
+},
+"evidence": {
+"loyalty": "Signed 2020 supermax to stay in Milwaukee, but in 2026 told the Bucks he would not extend and was traded to Miami (Jun 2026).",
+"money": "Took max deals when eligible (2020 supermax, 2023 extension).",
+"winning": "Repeatedly said winning titles was his priority; reportedly pushed for a trade to a contender (Knicks) in 2026.",
+"security": "Declined the extension he was eligible for on Oct 1, 2026 per The Athletic.",
+"ego": "Alpha star, but has publicly embraced shared roles with Lillard and Middleton.",
+"media": "Highly visible public figure, outspoken press conferences (2023 'there's no failure in sports').",
+"work": "Renowned work ethic and physical transformation since being drafted in 2013.",
+"temper": "Regular technical fouls; 2024 postgame dispute over game ball after Pacers game.",
+"lead": "Two-time MVP, 2021 Finals MVP, long-time franchise leader."
+},
+"src": [
+"https://bleacherreport.com/articles/25444307-giannis-wouldnt-sign-new-bucks-contract-latest-nba-rumors-reveal-after-heat-trade",
+"https://bleacherreport.com/articles/25444245-giannis-originally-pushed-knicks-heat-trade-and-nys-nba-title-win-shams-reports"
+],
+"checked": true
+},
+"Cade Cunningham": {
+"traits": {
+"loyalty": 0.85,
+"security": 0.85,
+"work": 0.8,
+"coach": 0.8,
+"temper": 0.5,
+"lead": 0.85
+},
+"evidence": {
+"loyalty": "Signed 5yr max rookie extension with Detroit in 2024 despite years of losing.",
+"security": "Locked in long-term deal at first eligibility (2024).",
+"work": "Praised for offseason work and leadership through the Pistons' rebuild.",
+"coach": "Thrived under J.B. Bickerstaff from 2024-25 onward.",
+"temper": "Mid-level technical foul totals (around 7 by midseason in a recent season).",
+"lead": "Clear team leader of the Pistons' turnaround; All-NBA in 2025."
+},
+"src": [],
+"checked": false
+},
+"Tyrese Maxey": {
+"traits": {
+"loyalty": 0.85,
+"security": 0.85,
+"ego": 0.3,
+"work": 0.9,
+"temper": 0.1,
+"lead": 0.7
+},
+"evidence": {
+"loyalty": "Signed 5yr max with Philadelphia in 2024 after being drafted there.",
+"security": "Took long-term max deal at first chance (2024).",
+"ego": "Accepted secondary role alongside Embiid and Harden early in career.",
+"work": "Widely reported elite work ethic, early-arriving gym routine.",
+"temper": "Very few technical fouls; calm demeanor.",
+"lead": "Became the 76ers' primary guard and locker-room voice from 2024."
+},
+"src": [],
+"checked": false
+},
+"Jayson Tatum": {
+"traits": {
+"loyalty": 0.9,
+"money": 0.6,
+"winning": 0.75,
+"security": 0.9,
+"media": 0.6,
+"coach": 0.85,
+"lead": 0.75
+},
+"evidence": {
+"loyalty": "Signed 5yr ~$314M supermax extension with Boston in 2024, only NBA team.",
+"money": "Took record supermax when eligible (2024).",
+"winning": "Led Boston to 2024 championship.",
+"security": "Long-term extensions at first eligibility (2020 rookie max, 2024 supermax).",
+"media": "Significant brand profile (Jordan signature shoe) and regular media presence.",
+"coach": "Worked through coaching change from Udoka to Mazzulla without public conflict.",
+"lead": "Franchise cornerstone and 2024 champion."
+},
+"src": [],
+"checked": false
+},
+"Anthony Edwards": {
+"traits": {
+"loyalty": 0.85,
+"security": 0.85,
+"ego": 0.75,
+"media": 0.8,
+"temper": 0.8,
+"lead": 0.7
+},
+"evidence": {
+"loyalty": "Signed 5yr max rookie extension with Minnesota in 2023.",
+"security": "Took long-term deal at first eligibility (2023).",
+"ego": "Embraced alpha role; offense built around him after 2024 KAT trade.",
+"media": "Highly visible: Adidas signature shoe, national commercials, outspoken postgame remarks.",
+"temper": "Among league leaders in technical fouls; reached 16 techs and an automatic suspension in 2024-25, multiple fines for criticizing officials.",
+"lead": "Face of the franchise and vocal on-court leader."
+},
+"src": [],
+"checked": false
+},
+"Karl-Anthony Towns": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.6,
+"security": 0.85,
+"ego": 0.45,
+"media": 0.6,
+"temper": 0.6,
+"lead": 0.5
+},
+"evidence": {
+"loyalty": "Signed 4yr supermax extension with Minnesota in 2022; traded to the Knicks in Oct 2024 without requesting it.",
+"money": "Took the full supermax when eligible (2022).",
+"security": "Long-term extensions at first eligibility (2019 rookie max, 2022 supermax).",
+"ego": "Accepted shift to power forward alongside Gobert in 2022-24.",
+"media": "Active public/social media presence and frequent national interviews.",
+"temper": "Suspended two games after 2018 fight with Joel Embiid; regular technical fouls.",
+"lead": "Long-time Timberwolves franchise face."
+},
+"src": [],
+"checked": false
+},
+"Kawhi Leonard": {
+"traits": {
+"loyalty": 0.25,
+"money": 0.5,
+"winning": 0.7,
+"security": 0.4,
+"ego": 0.6,
+"media": 0.05,
+"work": 0.8,
+"coach": 0.45,
+"temper": 0.1,
+"lead": 0.4
+},
+"evidence": {
+"loyalty": "Pushed his way out of San Antonio in 2018 and left Toronto in 2019 free agency for the Clippers; returned to Toronto via trade in Sep 2026.",
+"money": "2024 Clippers extension (3yr) came in below his max; 2026 Raptors extension 2yr/$115M.",
+"winning": "Won 2019 title with Toronto; 2019 free-agency choice tied to recruiting Paul George to form a contender.",
+"security": "Historically favored short deals with player options (2019, 2021); 2026 extension only two years.",
+"ego": "2019 free agency reportedly hinged on the Clippers acquiring Paul George, shaping roster decisions.",
+"media": "Famously private and quiet with media.",
+"work": "Reputation for quiet, relentless individual work and two-way preparation.",
+"coach": "2018 rift with Spurs organization over handling of his situation.",
+"temper": "Very few technical fouls or altercations.",
+"lead": "Two-time Finals MVP but leads quietly rather than vocally."
+},
+"src": [
+"https://www.nba.com/news/kawhi-leonard-signs-multi-year-extension-raptors",
+"https://www.ctvnews.ca/toronto/sports/article/reports-leonard-signs-two-year-us115-million-contract-extension-with-raptors/"
+],
+"checked": true
+},
+"Stephen Curry": {
+"traits": {
+"loyalty": 1.0,
+"money": 0.35,
+"winning": 0.8,
+"security": 0.65,
+"ego": 0.3,
+"media": 0.75,
+"work": 0.95,
+"coach": 0.95,
+"temper": 0.3,
+"lead": 0.95
+},
+"evidence": {
+"loyalty": "Has played his entire 17-season career with Golden State; extended again in Sep 2026.",
+"money": "Sep 2026 two-year extension reportedly $116M versus up to $136M eligible, a discount.",
+"winning": "Four championships with Golden State; repeated extensions tied to contending with the Warriors core.",
+"security": "Consistently extended early with the Warriors (2017, 2021, 2024, 2026).",
+"ego": "Accepted shared star role with Kevin Durant in 2016-19.",
+"media": "Large brand footprint (Curry Brand, production company) and regular national media presence.",
+"work": "Renowned training and conditioning regimen into his late 30s.",
+"coach": "Long, stable relationship with Steve Kerr since 2014.",
+"temper": "Ejected in 2016 Finals and in 2023 for throwing his mouthpiece; otherwise calm.",
+"lead": "Franchise leader and long-time locker-room centerpiece."
+},
+"src": [
+"https://www.nba.com/news/stephen-curry-warriors-extension-sept-2026"
+],
+"checked": true
+},
+"Jalen Duren": {
+"traits": {
+"loyalty": 0.55,
+"money": 0.85,
+"security": 0.6,
+"temper": 0.6
+},
+"evidence": {
+"loyalty": "Stayed in Detroit on a 5yr deal in Oct 2026 after a summer-long restricted free agency standoff.",
+"money": "Sought a 5yr/$287M max and stayed away from media day and camp before settling at 5yr/$200M (Oct 2026).",
+"security": "Chose a fully guaranteed 5yr deal over the one-year qualifying offer (2026).",
+"temper": "Suspended two games for starting the Feb 2026 Pistons-Hornets fight."
+},
+"src": [
+"https://www.clickondetroit.com/sports/2026/10/02/jalen-duren-agrees-to-5-year-200-million-contract-with-detroit-pistons/",
+"https://www.nba.com/news/nba-suspensions-pistons-hornets-game-altercation"
+],
+"checked": true
+},
+"Jamal Murray": {
+"traits": {
+"loyalty": 0.9,
+"money": 0.6,
+"security": 0.85,
+"ego": 0.4,
+"media": 0.3,
+"coach": 0.75,
+"temper": 0.7,
+"lead": 0.5
+},
+"evidence": {
+"loyalty": "Has played only for Denver since 2016; signed a 4yr extension in 2024.",
+"money": "Took a max-level extension when eligible (2024).",
+"security": "Long-term extensions (2019, 2024).",
+"ego": "Comfortable as second option to Jokić through 2023 title run.",
+"media": "Relatively low-profile off the court.",
+"coach": "Long tenure under Michael Malone without public conflict.",
+"temper": "Fined $100,000 for throwing a heat pack onto the court during a 2024 playoff game.",
+"lead": "Veteran co-leader of the Nuggets' core."
+},
+"src": [],
+"checked": false
+},
+"Donovan Mitchell": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.65,
+"winning": 0.6,
+"security": 0.7,
+"ego": 0.6,
+"media": 0.6,
+"lead": 0.7
+},
+"evidence": {
+"loyalty": "Traded from Utah in 2022 after the Jazz moved on; has since extended twice with Cleveland (2024, 2026).",
+"money": "Signed 4yr/$273M max extension with Cleveland in Jul 2026.",
+"winning": "Extended with Cleveland in 2024 after the team's playoff progress.",
+"security": "Chose a shorter 3yr extension in 2024 to keep flexibility, then a 4yr max in 2026.",
+"ego": "Primary scorer and closer on every team he has played for.",
+"media": "Visible public persona and frequent media availability.",
+"lead": "Cavaliers' lead star and late-game focal point."
+},
+"src": [
+"https://www.thescore.com/nba/news/3563779/cavs-sign-mitchell-to-4-year-273-m-max-extension",
+"https://abcnews.go.com/Sports/wireStory/donovan-mitchell-agrees-3-year-1503m-contract-extension-111608379"
+],
+"checked": true
+},
+"Tyrese Haliburton": {
+"traits": {
+"loyalty": 0.85,
+"security": 0.9,
+"ego": 0.3,
+"media": 0.65,
+"coach": 0.9,
+"temper": 0.2,
+"lead": 0.8
+},
+"evidence": {
+"loyalty": "Embraced Indiana after the 2022 trade and signed a 5yr max rookie extension in 2023.",
+"security": "Took long-term max at first eligibility (2023).",
+"ego": "Pass-first point guard who publicly prioritizes team play.",
+"media": "Active and candid on social media and in interviews.",
+"coach": "Close working relationship with Rick Carlisle, including 2025 Finals run.",
+"temper": "Few technical fouls.",
+"lead": "Recognized leader of the Pacers' 2024 and 2025 deep playoff runs."
+},
+"src": [],
+"checked": false
+},
+"Deni Avdija": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.25,
+"security": 0.9,
+"ego": 0.3,
+"coach": 0.8
+},
+"evidence": {
+"loyalty": "Signed 4yr extension with Washington in 2023, then traded to Portland in 2024 and embraced the move.",
+"money": "4yr/$55M extension (2023) widely seen as team-friendly value.",
+"security": "Took long-term extension at first eligibility (2023).",
+"ego": "Accepted varied roles before breakout as a primary option in Portland.",
+"coach": "Developed under Chauncey Billups in Portland without public conflict."
+},
+"src": [],
+"checked": false
+},
+"Jalen Brunson": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.15,
+"winning": 0.9,
+"security": 0.6,
+"media": 0.55,
+"work": 0.9,
+"coach": 0.85,
+"lead": 0.9
+},
+"evidence": {
+"loyalty": "Left Dallas in 2022 free agency for New York, then committed long term to the Knicks.",
+"money": "2024 extension of $156.5M was about $113M less than he could have earned in 2025.",
+"winning": "Said the discount was to give the Knicks flexibility to build a contender (2024).",
+"security": "Signed extension early (2024) rather than waiting for 2025 free agency.",
+"media": "Co-hosts a podcast with teammate Josh Hart; regular media presence.",
+"work": "Strong work-ethic reputation, praised by coaches throughout career.",
+"coach": "Thrived under Tom Thibodeau from 2022 to 2025 with no public clashes.",
+"lead": "Named Knicks captain and their clear on-court leader."
+},
+"src": [
+"https://abc7ny.com/post/knicks-jalen-brunson-accepts-1565m-113m-less-25/15054653/",
+"https://www.cbssports.com/nba/news/jalen-brunson-contract-knicks-star-leaves-more-than-100m-in-guaranteed-money-on-table-with-extension"
+],
+"checked": true
+},
+"Amen Thompson": {
+"traits": {
+"loyalty": 0.8,
+"money": 0.6,
+"security": 0.9,
+"media": 0.25,
+"temper": 0.6
+},
+"evidence": {
+"loyalty": "Signed 5yr extension with Houston in Sep 2026.",
+"money": "Extension reported at 5yr/$208M (Sep 2026).",
+"security": "Locked in long-term deal at first eligibility (2026).",
+"media": "Low-profile off the court.",
+"temper": "Suspended two games for initiating a fight with Tyler Herro on Dec 29, 2024."
+},
+"src": [
+"https://abc13.com/post/sources-rockets-amen-thompson-agrees-5-year-208m-extension/19784881/",
+"https://www.nba.com/news/nba-announces-penalties-from-heat-rockets-game"
+],
+"checked": true
+},
+"Evan Mobley": {
+"traits": {
+"loyalty": 0.85,
+"security": 0.85,
+"ego": 0.25,
+"media": 0.2,
+"coach": 0.85,
+"temper": 0.15,
+"lead": 0.55
+},
+"evidence": {
+"loyalty": "Signed 5yr max rookie extension with Cleveland in 2024, only NBA team.",
+"security": "Took long-term deal at first eligibility (2024).",
+"ego": "Accepted complementary role next to Mitchell, Garland and Allen.",
+"media": "Quiet, low-profile personality.",
+"coach": "Developed into 2025 Defensive Player of the Year under Kenny Atkinson.",
+"temper": "Very few technical fouls.",
+"lead": "Defensive anchor; leadership more by example."
+},
+"src": [],
+"checked": false
+},
+"Scottie Barnes": {
+"traits": {
+"loyalty": 0.85,
+"security": 0.85,
+"ego": 0.45,
+"lead": 0.75
+},
+"evidence": {
+"loyalty": "Signed 5yr max rookie extension with Toronto in 2024.",
+"security": "Took long-term deal at first eligibility (2024).",
+"ego": "Became the Raptors' featured player after 2023-24 roster teardown.",
+"lead": "Treated as Toronto's franchise leader since 2024."
+},
+"src": [],
+"checked": false
+},
+"Jalen Johnson": {
+"traits": {
+"loyalty": 0.8,
+"security": 0.85
+},
+"evidence": {
+"loyalty": "Signed 5yr rookie extension with Atlanta in 2025, only NBA team.",
+"security": "Took long-term deal at first eligibility (2025)."
+},
+"src": [],
+"checked": false
+},
+"Kevin Durant": {
+"traits": {
+"loyalty": 0.2,
+"money": 0.4,
+"winning": 0.8,
+"security": 0.35,
+"ego": 0.65,
+"media": 0.85,
+"work": 0.9,
+"coach": 0.45,
+"temper": 0.6,
+"lead": 0.55
+},
+"evidence": {
+"loyalty": "Left OKC in 2016 free agency, left Golden State in 2019, requested a trade from Brooklyn in 2022; traded to Houston in 2025.",
+"money": "Oct 2025 2yr/$90M Rockets extension was about $30M below his max.",
+"winning": "Joined a 73-win Warriors team in 2016 and won two titles; repeatedly sought contending situations.",
+"security": "Has favored shorter deals late in career (2yr extension in 2025).",
+"ego": "2022 Brooklyn ultimatum reportedly tied staying to changes in coach and GM.",
+"media": "Very active on social media; founded the Boardroom media company.",
+"work": "Widely regarded as one of the hardest workers on his craft.",
+"coach": "2022 reported demand that Brooklyn fire coach Steve Nash and GM Sean Marks.",
+"temper": "Regular technical fouls and occasional ejections throughout career.",
+"lead": "Respected veteran voice, though not traditionally a vocal captain."
+},
+"src": [
+"https://www.nbcsports.com/nba/news/kevin-durant-houston-rockets-reportedly-agree-to-two-year-90-million-extension",
+"https://abc13.com/post/kevin-durant-getting-120m-rockets-extension-30m-max/18038121/"
+],
+"checked": true
+},
+"Jarrett Allen": {
+"traits": {
+"loyalty": 0.75,
+"money": 0.4,
+"security": 0.75,
+"ego": 0.2,
+"media": 0.2,
+"temper": 0.15
+},
+"evidence": {
+"loyalty": "Has re-signed and extended with Cleveland multiple times since the 2021 trade.",
+"money": "2024 extension (3yr/$91M) seen as reasonable value rather than maximized.",
+"security": "Extended early with Cleveland (2024).",
+"ego": "Accepted offense built around guards and Mobley; low-usage role.",
+"media": "Low-key public profile.",
+"temper": "Calm, few technicals."
+},
+"src": [],
+"checked": false
+},
+"Chet Holmgren": {
+"traits": {
+"loyalty": 0.85,
+"security": 0.85,
+"ego": 0.3,
+"coach": 0.85
+},
+"evidence": {
+"loyalty": "Signed 5yr max rookie extension with OKC in 2025.",
+"security": "Took long-term deal at first eligibility (2025).",
+"ego": "Accepted third-option role behind SGA and Jalen Williams in 2025 title run.",
+"coach": "Works within Mark Daigneault's system without public friction."
+},
+"src": [],
+"checked": false
+},
+"Austin Reaves": {
+"traits": {
+"loyalty": 0.8,
+"money": 0.7,
+"security": 0.55,
+"ego": 0.4,
+"work": 0.85,
+"lead": 0.6
+},
+"evidence": {
+"loyalty": "Undrafted in 2021, chose the Lakers' deal; re-signed in 2023 RFA and again in 2026 free agency.",
+"money": "Declined a Lakers extension in 2025 to reach 2026 free agency, then signed a 4yr/$185M max.",
+"security": "Bet on himself by passing on the 2025 extension before the 2026 deal.",
+"ego": "Moved between starting and secondary roles beside LeBron, Davis and Dončić without public complaint.",
+"work": "Reputation for work ethic as an undrafted player who developed into a starter.",
+"lead": "Became a core leader for the Lakers' post-LeBron era (2026)."
+},
+"src": [
+"https://www.espn.com/nba/story/_/id/49166079",
+"https://abc7.com/post/new-contract-tow-austin-reaves-ready-lakers-era/19500875/"
+],
+"checked": true
+},
+"Jimmy Butler": {
+"traits": {
+"loyalty": 0.1,
+"money": 0.6,
+"winning": 0.7,
+"ego": 0.85,
+"media": 0.75,
+"work": 0.9,
+"coach": 0.15,
+"temper": 0.65,
+"lead": 0.7
+},
+"evidence": {
+"loyalty": "Pushed out of Minnesota in 2018, left Philadelphia in 2019, and requested a trade from Miami in 2025 before being dealt to Golden State.",
+"money": "Signed a 2yr/~$121M extension with Golden State after the 2025 trade.",
+"winning": "Led Miami to two Finals appearances (2020, 2023).",
+"ego": "Alpha personality; publicly challenged teammates and front offices.",
+"media": "Highly visible persona (BIGFACE coffee brand, viral press-conference moments).",
+"work": "Renowned intense work ethic and conditioning.",
+"coach": "Suspended multiple times by Miami in Jan 2025 for conduct detrimental to the team; 2018 Minnesota practice blow-up.",
+"temper": "Frequent on-court confrontations and technical fouls.",
+"lead": "Respected competitive leader on Heat playoff teams."
+},
+"src": [
+"https://www.nbcsports.com/nba/news/status-quo-in-golden-state-jimmy-butler-reaffirms-commitment-to-warriors-team-shoots-down-green-rumors"
+],
+"checked": true
+},
+"Zion Williamson": {
+"traits": {
+"loyalty": 0.7,
+"security": 0.85,
+"work": 0.25,
+"temper": 0.25
+},
+"evidence": {
+"loyalty": "Signed 5yr max rookie extension with New Orleans in 2022, only NBA team.",
+"security": "Took long-term max at first eligibility (2022).",
+"work": "His 2022 extension included a weight clause, and in 2023 the final three years became non-guaranteed after conditions weren't met, per reports.",
+"temper": "Few technical fouls or altercations."
+},
+"src": [
+"https://www.nbcsports.com/nba/news/report-zion-williamson-contract-with-pelicans-has-weight-clause",
+"https://hoopsrumors.com/2023/12/final-three-years-of-zion-williamsons-extension-no-longer-guaranteed.html"
+],
+"checked": true
+},
+"Bam Adebayo": {
+"traits": {
+"loyalty": 0.95,
+"money": 0.45,
+"winning": 0.7,
+"security": 0.85,
+"ego": 0.3,
+"coach": 0.9,
+"lead": 0.85
+},
+"evidence": {
+"loyalty": "Has played only for Miami; extended in 2020 and again in 2024.",
+"money": "2024 3yr/$166M extension at standard max-level terms.",
+"winning": "Core piece of 2020 and 2023 Finals teams.",
+"security": "Extended early both times (2020 rookie max, 2024).",
+"ego": "Accepted complementary role next to Jimmy Butler for years.",
+"coach": "Long, stable relationship with Erik Spoelstra.",
+"lead": "Heat team captain."
+},
+"src": [],
+"checked": false
+},
+"Domantas Sabonis": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.6,
+"security": 0.8,
+"ego": 0.45
+},
+"evidence": {
+"loyalty": "Traded from Indiana to Sacramento in 2022, then signed a long extension with the Kings in 2023.",
+"money": "2023 5yr/~$217M extension with Sacramento.",
+"security": "Took a long-term extension at first chance with Sacramento (2023).",
+"ego": "Offensive hub at center; no public role complaints."
+},
+"src": [],
+"checked": false
+},
+"Derrick White": {
+"traits": {
+"loyalty": 0.75,
+"money": 0.3,
+"winning": 0.8,
+"security": 0.75,
+"ego": 0.1,
+"coach": 0.95,
+"temper": 0.15
+},
+"evidence": {
+"loyalty": "Extended with Boston in 2024 after arriving by trade in 2022.",
+"money": "2024 4yr/$118M extension was below his projected open-market value.",
+"winning": "Key role player on the 2024 championship team.",
+"security": "Extended early (2024).",
+"ego": "Accepted bench and fourth/fifth-option roles throughout career.",
+"coach": "Known as one of the most coachable role players; no public friction.",
+"temper": "Calm demeanor, few technicals."
+},
+"src": [],
+"checked": false
+},
+"Anthony Davis": {
+"traits": {
+"loyalty": 0.3,
+"money": 0.6,
+"winning": 0.75,
+"security": 0.6,
+"ego": 0.55,
+"coach": 0.7,
+"lead": 0.6
+},
+"evidence": {
+"loyalty": "Publicly requested a trade from New Orleans in 2019; later traded by the Lakers (2025) and by Dallas to Washington (Feb 2026).",
+"money": "Took max-level extensions with the Lakers (2020, 2023).",
+"winning": "2019 trade push was to join LeBron James in LA; won 2020 title.",
+"security": "Signed a 3yr extension with the Lakers in 2023.",
+"ego": "Accepted second-option role beside LeBron James in LA.",
+"coach": "No major public clashes with coaches.",
+"lead": "Long-time co-star leader on contending Lakers teams."
+},
+"src": [
+"https://www.nba.com/news/wizards-mavericks-anthony-davis-trade",
+"https://bleacherreport.com/articles/25390857-anthony-davis-reacts-wizards-trade-addresses-potential-contract-extension-amid-nba-rumors"
+],
+"checked": true
+},
+"Franz Wagner": {
+"traits": {
+"loyalty": 0.85,
+"security": 0.9,
+"media": 0.25,
+"lead": 0.65
+},
+"evidence": {
+"loyalty": "Signed 5yr/$224M rookie extension with Orlando in 2024 to play alongside brother Moritz.",
+"security": "Took long-term deal at first eligibility (2024).",
+"media": "Low-key public profile.",
+"lead": "Co-leader of Orlando's young core with Paolo Banchero."
+},
+"src": [],
+"checked": false
+},
+"Jalen Williams": {
+"traits": {
+"loyalty": 0.85,
+"money": 0.6,
+"winning": 0.75,
+"security": 0.9,
+"ego": 0.3
+},
+"evidence": {
+"loyalty": "Signed 5yr max rookie extension with OKC in 2025.",
+"money": "Took the full max extension (2025).",
+"winning": "Second star of OKC's 2025 championship team.",
+"security": "Locked in long-term at first eligibility (2025).",
+"ego": "Accepted second-option role behind SGA."
+},
+"src": [],
+"checked": false
+},
+"Cooper Flagg": {
+"traits": {
+"ego": 0.3,
+"work": 0.9,
+"coach": 0.85
+},
+"evidence": {
+"ego": "No.1 pick (2025) known for team-first, two-way style.",
+"work": "Strong work-ethic reputation from Duke and draft scouting.",
+"coach": "Praised as highly coachable at Duke under Jon Scheyer."
+},
+"src": [],
+"checked": false
+},
+"Jaylen Brown": {
+"traits": {
+"loyalty": 0.65,
+"money": 0.6,
+"winning": 0.7,
+"security": 0.85,
+"ego": 0.6,
+"media": 0.85,
+"temper": 0.55
+},
+"evidence": {
+"loyalty": "Signed 5yr supermax with Boston in 2023; Boston traded him to Philadelphia in Jul 2026 and he never requested a trade, per ESPN.",
+"money": "Took a record 5yr/$304M supermax in 2023.",
+"winning": "2024 Finals MVP with Boston's championship team.",
+"security": "Long-term extensions at first eligibility (2019, 2023).",
+"ego": "Reportedly felt disrespected after Boston shopped him in 2026; liked a post calling for a trade to 'a city who respects him'.",
+"media": "Outspoken on social issues, launched his own shoe brand and publicly criticized Nike.",
+"temper": "Among technical-foul leaders at times (8 by midseason in a recent season)."
+},
+"src": [
+"https://bleacherreport.com/articles/25449533-did-jaylen-brown-request-trade-new-rumors-reveal-stars-stance-celtics-76ers-blockbuster",
+"https://www.tsn.ca/nba/article/brown-excited-and-disappointed-after-trade-to-76ers-n1-49250597/"
+],
+"checked": true
+},
+"LaMelo Ball": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.6,
+"security": 0.85,
+"media": 0.8,
+"temper": 0.55
+},
+"evidence": {
+"loyalty": "Signed 5yr rookie max with Charlotte in 2023; traded to Minnesota in Jun 2026 with no reported request.",
+"money": "Signed franchise-record 5yr/$203.9M designated rookie extension (2023).",
+"security": "Took long-term max at first eligibility (2023).",
+"media": "High-profile brand (Puma signature shoe) and family media exposure since high school.",
+"temper": "Fined by the league for on-court gestures and comments about officials."
+},
+"src": [
+"https://www.nba.com/news/lamelo-ball-trade-timberwolves-2026"
+],
+"checked": true
+},
+"LeBron James": {
+"traits": {
+"loyalty": 0.3,
+"money": 0.2,
+"winning": 0.95,
+"security": 0.15,
+"ego": 0.7,
+"media": 0.95,
+"work": 0.95,
+"coach": 0.4,
+"temper": 0.25,
+"lead": 0.95
+},
+"evidence": {
+"loyalty": "Left Cleveland in 2010, returned 2014, left for LA in 2018, and left the Lakers in 2026 for Philadelphia.",
+"money": "Jul 2026 signed with the 76ers for just 2yr/$8M, saying he was not chasing money.",
+"winning": "Said his 2026 choice was for 'a chance at the feeling of winning another championship'.",
+"security": "Has favored short deals with player options for most of his career; 2026 deal also has a player option.",
+"ego": "Long reputation for roster and organizational influence on his teams.",
+"media": "Massive media footprint (SpringHill, podcast, social media).",
+"work": "Legendary conditioning and longevity into age 41+.",
+"coach": "Reputation for coaches' tenures being tied to his preferences.",
+"temper": "Few ejections; occasional technical fouls.",
+"lead": "Four-time champion and long-time locker-room leader."
+},
+"src": [
+"https://www.thescore.com/nba/news/3560874/le-bron-joins-76-ers-on-2-year-8-m-deal",
+"https://www.upi.com/Sports_News/NBA/2026/07/24/NBA-LeBron-James-sign-Philadelphia-76ers/5361784907479/"
+],
+"checked": true
+},
+"Devin Booker": {
+"traits": {
+"loyalty": 0.95,
+"money": 0.6,
+"security": 0.9,
+"ego": 0.6,
+"temper": 0.6,
+"lead": 0.75
+},
+"evidence": {
+"loyalty": "Has played only for Phoenix since 2015; extended in 2025.",
+"money": "Signed 2yr/~$145M max extension in 2025 after earlier supermax-level deal.",
+"security": "Extended early repeatedly (2018, 2022, 2025).",
+"ego": "Franchise scorer; adjusted to playing point guard in 2023-24.",
+"temper": "Regularly among league leaders in technical fouls (8 by midseason in a recent season).",
+"lead": "Franchise cornerstone and face of the Suns."
+},
+"src": [],
+"checked": false
+},
+"Payton Pritchard": {
+"traits": {
+"loyalty": 0.8,
+"money": 0.2,
+"security": 0.8,
+"ego": 0.1,
+"work": 0.9
+},
+"evidence": {
+"loyalty": "Signed a 4yr extension with Boston in 2023 after being drafted there.",
+"money": "2023 4yr/$30M extension widely seen as team-friendly.",
+"security": "Extended early (2023).",
+"ego": "Embraced bench role; won 2025 Sixth Man of the Year.",
+"work": "Reputation for relentless individual work and conditioning."
+},
+"src": [],
+"checked": false
+},
+"Dyson Daniels": {
+"traits": {
+"loyalty": 0.75,
+"security": 0.85,
+"ego": 0.2,
+"work": 0.85
+},
+"evidence": {
+"loyalty": "Extended with Atlanta in 2025 after arriving by trade in 2024.",
+"security": "Signed 4yr extension at first eligibility (2025).",
+"ego": "Defense-first role player; 2025 Most Improved Player.",
+"work": "Led league in steals in 2024-25 with a reputation for defensive effort."
+},
+"src": [],
+"checked": false
+},
+"Tyler Herro": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.6,
+"winning": 0.75,
+"security": 0.75,
+"ego": 0.6,
+"temper": 0.4
+},
+"evidence": {
+"loyalty": "Signed a 4yr extension with Miami in 2022; traded in Jun 2026 to his hometown Milwaukee Bucks.",
+"money": "2022 4yr/$120M extension at near-max terms.",
+"winning": "Said in Aug 2026 he was focused on winning with the Bucks, not his contract status.",
+"security": "Extended early in 2022; not worried about extension status in 2026.",
+"ego": "Reportedly wanted a starting role over a sixth-man role early in career.",
+"temper": "Fined $25,000 for role in the Dec 2024 Heat-Rockets altercation."
+},
+"src": [
+"https://africa.espn.com/nba/story/_/id/49563665/tyler-herro-focused-winning-bucks-not-contract-status",
+"https://www.nba.com/news/nba-announces-penalties-from-heat-rockets-game"
+],
+"checked": true
+},
+"Donovan Clingan": {
+"traits": {
+"ego": 0.2,
+"coach": 0.8
+},
+"evidence": {
+"ego": "Accepted rotation role behind veterans as a 2024 rookie.",
+"coach": "No reported issues with Portland staff."
+},
+"src": [],
+"checked": false
+},
+"Paolo Banchero": {
+"traits": {
+"loyalty": 0.85,
+"money": 0.6,
+"security": 0.9,
+"ego": 0.6,
+"lead": 0.75
+},
+"evidence": {
+"loyalty": "Signed 5yr max rookie extension with Orlando in 2025.",
+"money": "Took the full max extension (2025).",
+"security": "Locked in long-term at first eligibility (2025).",
+"ego": "Primary offensive option for Orlando since 2022.",
+"lead": "Face of the Magic's young core."
+},
+"src": [],
+"checked": false
+},
+"James Harden": {
+"traits": {
+"loyalty": 0.1,
+"money": 0.65,
+"security": 0.55,
+"ego": 0.8,
+"media": 0.6,
+"coach": 0.25,
+"lead": 0.5
+},
+"evidence": {
+"loyalty": "Forced exits from Houston (2021), Brooklyn (2022) and Philadelphia (2023); re-signed with Cleveland in 2026.",
+"money": "Declined a $42.3M player option in 2026 and re-signed for 3yr/$97M.",
+"security": "Traded an expiring option year for three years of security in 2026.",
+"ego": "Heliocentric, ball-dominant star across his career.",
+"media": "Frequent public statements; 2023 public criticism of Philadelphia's president Daryl Morey.",
+"coach": "Publicly clashed with Philadelphia's front office in 2023 and was fined $100,000.",
+"lead": "Veteran playmaker; leadership reputation mixed."
+},
+"src": [
+"https://www.espn.com/nba/story/_/id/49671792",
+"https://www.tsn.ca/nba/article/sources-harden-to-decline-423-million-player-option-n1-49215157/"
+],
+"checked": true
+},
+"Kon Knueppel": {
+"traits": {
+"ego": 0.25,
+"work": 0.85
+},
+"evidence": {
+"ego": "Fit as a shooting complement in Charlotte's lineup as a 2025 rookie.",
+"work": "Known for shooting work and preparation at Duke."
+},
+"src": [],
+"checked": false
+},
+"Desmond Bane": {
+"traits": {
+"loyalty": 0.7,
+"money": 0.55,
+"security": 0.85,
+"work": 0.85
+},
+"evidence": {
+"loyalty": "Signed 5yr rookie max extension with Memphis in 2023; traded to Orlando in 2025 without requesting it.",
+"money": "2023 5yr/~$207M extension at max terms.",
+"security": "Took long-term deal at first eligibility (2023).",
+"work": "Developed from 30th pick into max player; strong work-ethic reputation."
+},
+"src": [],
+"checked": false
+},
+"Trey Murphy III": {
+"traits": {
+"loyalty": 0.8,
+"money": 0.45,
+"security": 0.85
+},
+"evidence": {
+"loyalty": "Signed a 4yr extension with New Orleans in 2024.",
+"money": "2024 4yr/$112M extension below max.",
+"security": "Extended at first eligibility (2024)."
+},
+"src": [],
+"checked": false
+},
+"Josh Hart": {
+"traits": {
+"loyalty": 0.75,
+"money": 0.25,
+"winning": 0.8,
+"ego": 0.15,
+"media": 0.7,
+"work": 0.85,
+"lead": 0.75
+},
+"evidence": {
+"loyalty": "Extended with the Knicks in 2023 at a below-market number after arriving by trade.",
+"money": "2023 4yr/$81M extension seen as team-friendly.",
+"winning": "Embraced role on contending Knicks teams.",
+"ego": "Accepted bench and starting roles interchangeably.",
+"media": "Co-hosts a podcast with Jalen Brunson; outspoken personality.",
+"work": "Known for relentless rebounding effort and heavy minutes.",
+"lead": "Respected glue-guy and locker-room voice in New York."
+},
+"src": [],
+"checked": false
+},
+"Immanuel Quickley": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.5,
+"security": 0.8,
+"ego": 0.35
+},
+"evidence": {
+"loyalty": "Re-signed with Toronto (team that traded for him) as RFA in 2024.",
+"money": "Took 5-yr/$175M RFA deal in 2024, market-rate, no holdout.",
+"security": "Locked in 5-year $175M deal in 2024 rather than a short/QO bet.",
+"ego": "Accepted sixth-man bench role with the Knicks 2020-23 (finished 2nd in 6MOY 2023)."
+},
+"src": [
+"https://www.nba.com/news/raptors-immanuel-quickley-contract",
+"https://africa.espn.com/nba/story/_/id/40452079/immanuel-quickley-stay-raptors-175m-deal"
+],
+"checked": true
+},
+"Damian Lillard": {
+"traits": {
+"loyalty": 0.75,
+"money": 0.5,
+"winning": 0.6,
+"security": 0.75,
+"ego": 0.6,
+"media": 0.85,
+"work": 0.8,
+"coach": 0.7,
+"temper": 0.3,
+"lead": 0.85
+},
+"evidence": {
+"loyalty": "Spent 11 seasons in Portland, then requested a trade in 2023; returned to Portland in July 2025 after Bucks waived him.",
+"money": "Signed supermax extensions with Portland (2019, 2021), then took 3-yr/$42M to return home in 2025.",
+"winning": "2023 trade request was explicitly to join a contender (Miami preferred).",
+"security": "Repeatedly signed long early extensions with Portland (2019 supermax, 2021 extension).",
+"ego": "Franchise alpha 'Dame Time' persona, but requested no usage changes publicly.",
+"media": "High-profile brand, rapper (Dame D.O.L.L.A.), frequent outspoken interviews.",
+"work": "Widely praised work ethic and offseason training regimen.",
+"coach": "Long, stable relationship with Terry Stotts; no public coach clashes.",
+"temper": "Generally calm on court; few ejections in career.",
+"lead": "Longtime Blazers captain and locker-room leader."
+},
+"src": [
+"https://global.espn.com/nba/story/_/id/45765001/sources-damian-lillard-finalizing-deal-return-trail-blazers",
+"https://www.espn.com/nba/story/_/id/45791242/damian-lillard-glad-back-home-blazers-focuses-recovery"
+],
+"checked": true
+},
+"OG Anunoby": {
+"traits": {
+"loyalty": 0.55,
+"money": 0.6,
+"security": 0.85,
+"ego": 0.45,
+"media": 0.1,
+"work": 0.75,
+"temper": 0.15
+},
+"evidence": {
+"loyalty": "Extended with Toronto in 2020; reports in 2022 he wanted a bigger role; re-signed with the Knicks in 2024 after the trade.",
+"money": "Declined $19.9M player option in 2024 to sign 5-yr/$212.5M with NYK.",
+"security": "Signed 4-yr rookie extension (2020) and 5-yr $212.5M deal (2024).",
+"ego": "2022 reports said he was frustrated with his offensive role in Toronto.",
+"media": "Famously private, minimal media presence.",
+"work": "Reputation as diligent, quiet worker who improved shooting yearly.",
+"temper": "Very calm on court; rare technicals."
+},
+"src": [
+"https://global.espn.com/nba/story/_/id/40439687/sources-og-anunoby-sign-5-year-2125m-deal-knicks",
+"https://www.nba.com/news/og-anunoby-knicks-agree-5-year-contract-2024-nba-free-agency"
+],
+"checked": true
+},
+"Isaiah Hartenstein": {
+"traits": {
+"loyalty": 0.3,
+"money": 0.75,
+"winning": 0.6,
+"security": 0.5,
+"ego": 0.25
+},
+"evidence": {
+"loyalty": "Left the Knicks in 2024 free agency after a breakout season.",
+"money": "Took OKC's 3-yr/$87M offer, well above the ~$72M the Knicks could offer.",
+"winning": "Chose rising contender OKC; won 2025 title.",
+"security": "3-year deal with team option on the third year (2024).",
+"ego": "Accepted backup/role duties in NY and a shared frontcourt role with Holmgren."
+},
+"src": [
+"https://www.nba.com/news/isaiah-hartenstein-2024-free-agency",
+"https://africa.espn.com/nba/story/_/id/40473432/isaiah-hartenstein-agrees-87m-deal-thunder"
+],
+"checked": true
+},
+"Ausar Thompson": {
+"traits": {
+"loyalty": 0.7,
+"security": 0.85
+},
+"evidence": {
+"loyalty": "Signed rookie-scale extension to stay with drafting team Detroit (Sept 2026).",
+"security": "Agreed to 5-yr/$155M rookie extension in September 2026."
+},
+"src": [
+"https://www.nba.com/news/ausar-thompson-rookie-extension-pistons",
+"https://www.nbcsports.com/nba/news/pistons-ausar-thompson-reportedly-agree-to-five-year-155-million-contract-extension"
+],
+"checked": true
+},
+"Walker Kessler": {
+"traits": {
+"loyalty": 0.35,
+"money": 0.6,
+"security": 0.45
+},
+"evidence": {
+"loyalty": "Went to restricted free agency and left Utah via sign-and-trade to the Lakers (July 2026).",
+"money": "Got 4-yr/$130M with full trade kicker in the 2026 sign-and-trade.",
+"security": "No rookie extension reached in 2025; new deal includes a 4th-year player option."
+},
+"src": [
+"https://www.thescore.com/nba/news/3554943",
+"https://www.nba.com/news/walker-kessler-trade-los-angeles-lakers"
+],
+"checked": true
+},
+"Mark Williams": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.35,
+"security": 0.55
+},
+"evidence": {
+"loyalty": "Re-signed with Phoenix before reaching free agency (June 2026).",
+"money": "Accepted modest 3-yr/$38M deal in 2026.",
+"security": "Chose a mid-length 3-year deal rather than testing the open market."
+},
+"src": [
+"https://www.nba.com/news/mark-williams-return-to-suns",
+"https://basketball.realgm.com/wiretap/286290/Mark-Williams-Suns-Sign-ThreeYear-38M-Deal"
+],
+"checked": true
+},
+"Ty Jerome": {
+"traits": {
+"loyalty": 0.4,
+"money": 0.55,
+"winning": 0.35,
+"ego": 0.45
+},
+"evidence": {
+"loyalty": "Left Cleveland in 2025 FA; said the Cavs never offered him a chance to return.",
+"money": "Signed 3-yr/$28M with Memphis in 2025 after a 6MOY-finalist season.",
+"winning": "Left 64-win Cleveland for a bigger role/payday in Memphis (2025).",
+"ego": "Sought a larger role after bench breakout in 2024-25."
+},
+"src": [
+"https://www.espn.com.au/nba/story/_/id/45622596/ty-jerome-agrees-3-year-28m-deal-grizzlies",
+"https://www.yardbarker.com/nba/articles/ty_jerome_says_cavaliers_never_offered_him_opportunity_to_return/s1_17038_42410920"
+],
+"checked": true
+},
+"Ivica Zubac": {
+"traits": {
+"loyalty": 0.8,
+"money": 0.25,
+"security": 0.75,
+"ego": 0.2,
+"media": 0.2,
+"work": 0.7,
+"coach": 0.8,
+"temper": 0.2
+},
+"evidence": {
+"loyalty": "Re-signed with the Clippers in 2019 and extended in 2024; spent ~7 years there before a Feb 2026 deadline trade he did not request.",
+"money": "Took a below-market 4-yr/$28M deal in 2019 and modest 3-yr/$58.6M extension in 2024.",
+"security": "Signed an early 3-year extension in 2024 rather than test free agency.",
+"ego": "Accepted low-usage role-player role for years.",
+"media": "Low-profile player.",
+"work": "Steady year-over-year improvement culminating in All-Defensive 2nd team 2025.",
+"coach": "Frequently praised by Tyronn Lue for accepting role.",
+"temper": "Calm; very few technicals."
+},
+"src": [
+"https://www.nba.com/news/ivica-zubac-trade-clippers-pacers-2026",
+"https://en.wikipedia.org/wiki/Ivica_Zubac"
+],
+"checked": true
+},
+"Jaden McDaniels": {
+"traits": {
+"loyalty": 0.8,
+"security": 0.8,
+"ego": 0.25,
+"media": 0.2,
+"temper": 0.6
+},
+"evidence": {
+"loyalty": "Extended twice with drafting team Minnesota (2023 and Oct 2026).",
+"security": "Signed 5-yr/$136M extension in 2023, then a 1-yr $40M add-on extension in Oct 2026.",
+"ego": "Accepts defensive-stopper, low-usage role.",
+"media": "Low-profile.",
+"temper": "Multiple ejections and involvement in a Suns-Wolves altercation; broke hand punching a wall in April 2023."
+},
+"src": [
+"https://www.nba.com/news/reports-wolves-mcdaniels-agree-to-1-year-40-million-extension",
+"https://www.nba.com/timberwolves/news/timberwolves-sign-jaden-mcdaniels-to-contract-extension",
+"https://official.nba.com/archive/player-altercation-timberwolves-suns-3"
+],
+"checked": true
+},
+"De'Aaron Fox": {
+"traits": {
+"loyalty": 0.4,
+"money": 0.7,
+"winning": 0.55,
+"security": 0.7,
+"ego": 0.6,
+"media": 0.5,
+"work": 0.7,
+"temper": 0.3,
+"lead": 0.6
+},
+"evidence": {
+"loyalty": "Declined Sacramento's extension in 2024 and was traded to San Antonio in Feb 2025 after signalling he wanted out.",
+"money": "Signed 4-yr/$229M max extension with the Spurs in August 2025.",
+"winning": "Reportedly preferred the rising Spurs over other trade destinations (2025).",
+"security": "Signed 5-yr max rookie extension (2020) and a 4-yr max with SAS (2025).",
+"ego": "Franchise lead guard; wanted assurances of team direction before extending.",
+"media": "Moderate media presence, outspoken on team direction.",
+"work": "Known for improving shooting and conditioning; Clutch Player of the Year 2023.",
+"temper": "Few ejections; moderate technical-foul counts.",
+"lead": "Was a Kings team leader and face of franchise."
+},
+"src": [
+"https://africa.espn.com/nba/story/_/id/45900046/spurs-deaaron-fox-reach-4-year-229m-max-extension-agent-says",
+"https://www.si.com/nba/spurs-extend-de-aaron-fox"
+],
+"checked": true
+},
+"Rudy Gobert": {
+"traits": {
+"loyalty": 0.65,
+"money": 0.4,
+"winning": 0.6,
+"security": 0.8,
+"ego": 0.55,
+"media": 0.7,
+"work": 0.8,
+"coach": 0.6,
+"temper": 0.55,
+"lead": 0.55
+},
+"evidence": {
+"loyalty": "Extended in Utah (2020 supermax) and with Minnesota (Oct 2024).",
+"money": "Oct 2024 extension (3-yr/$110M) cut his annual salary versus prior deal; called it a 'win-win'.",
+"winning": "Has said he wants to stay with a contender; prioritized Wolves' title push.",
+"security": "Signed early long extensions in 2020 and 2024.",
+"ego": "Reported friction over touches/role in Utah alongside Mitchell.",
+"media": "Very outspoken on officiating and social media.",
+"work": "4x DPOY with strong conditioning reputation.",
+"coach": "Generally coachable; occasional public frustrations.",
+"temper": "Team suspended him for punching teammate Kyle Anderson (April 2023); fined for money gestures toward officials.",
+"lead": "Veteran voice in Wolves locker room."
+},
+"src": [
+"https://www.espn.com/nba/story/_/id/41951686/rudy-gobert-minnesota-timberwolves-agree-3-year-contract-extension",
+"https://abcnews.go.com/Sports/wireStory/rudy-gobert-confirms-reached-contract-extension-win-win-115055114"
+],
+"checked": true
+},
+"Miles Bridges": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.4,
+"security": 0.5
+},
+"evidence": {
+"loyalty": "Re-signed with drafting team Charlotte in 2023 and 2024 before being traded to Phoenix in June 2026.",
+"money": "2024 deal (3-yr/$75M) was a descending, team-friendly structure.",
+"security": "Took a one-year qualifying offer in 2023 before the 3-year deal."
+},
+"src": [
+"https://www.nba.com/news/miles-bridges-trade-hornets-suns",
+"https://www.nba.com/suns/news/suns-acquire-veteran-forward-miles-bridges"
+],
+"checked": true
+},
+"Jabari Smith Jr.": {
+"traits": {
+"loyalty": 0.7,
+"money": 0.35,
+"security": 0.85,
+"ego": 0.3
+},
+"evidence": {
+"loyalty": "Extended with drafting team Houston (June 2025).",
+"money": "5-yr/$122M extension was viewed as team-friendly, below many peers.",
+"security": "Signed the 5-year rookie extension early in June 2025.",
+"ego": "Accepted bench role in 2024-25 after returning from injury."
+},
+"src": [
+"https://www.nbcsports.com/nba/news/houston-keeps-spending-reportedly-agrees-to-five-year-122-million-contract-extension-with-jabari-smith-jr",
+"https://africa.espn.com/nba/story/_/id/45611631/sources-rockets-jabari-smith-jr-sign-122m-extension"
+],
+"checked": true
+},
+"Julius Randle": {
+"traits": {
+"loyalty": 0.45,
+"money": 0.55,
+"security": 0.7,
+"ego": 0.6,
+"media": 0.4,
+"work": 0.7,
+"coach": 0.55,
+"temper": 0.7
+},
+"evidence": {
+"loyalty": "Left Lakers in 2018 FA, extended with Knicks in 2021, re-signed with Minnesota in 2025; traded to Brooklyn June 2026.",
+"money": "Declined $30.9M player option in 2025 to sign 3-yr/$100M with Minnesota.",
+"security": "Chose long guaranteed deals (4-yr extension 2021, 3-yr 2025).",
+"ego": "Ball-dominant style; public friction with Knicks fans (thumbs-down 2022).",
+"media": "Moderately outspoken; famously told media he'd 'shush' fans (2022).",
+"work": "Known for offseason conditioning and Most Improved Player 2021.",
+"coach": "Mostly fine with Thibodeau/Finch, occasional public frustration.",
+"temper": "Frequent technical fouls and several ejections over career."
+},
+"src": [
+"https://www.nba.com/news/reports-julius-randle-traded-to-nets-on-eve-of-draft",
+"https://cbssports.com/nba/news/julius-randle-trade-grades-wolves-nets-bulls"
+],
+"checked": true
+},
+"Onyeka Okongwu": {
+"traits": {
+"loyalty": 0.75,
+"money": 0.3,
+"security": 0.8,
+"ego": 0.25
+},
+"evidence": {
+"loyalty": "Extended with drafting team Atlanta in Oct 2023.",
+"money": "4-yr/$62M extension considered team-friendly.",
+"security": "Signed early 4-year rookie extension in 2023.",
+"ego": "Accepted bench role behind Clint Capela for multiple seasons."
+},
+"src": [
+"https://www.nba.com/news/hawks-onyeka-okongwu-extension-2023",
+"https://www.ajc.com/sports/atlanta-hawks/onyeka-okongwu-glad-to-stay-with-hawks-ready-to-play-freely-with-new-contract/KMQZNEO7NBGPDOG4BM7TSBFW5I"
+],
+"checked": true
+},
+"Joel Embiid": {
+"traits": {
+"loyalty": 0.9,
+"money": 0.6,
+"security": 0.9,
+"ego": 0.7,
+"media": 0.85,
+"work": 0.4,
+"coach": 0.55,
+"temper": 0.6,
+"lead": 0.55
+},
+"evidence": {
+"loyalty": "Has spent entire career with drafting team Philadelphia, extending repeatedly.",
+"money": "Signed max/supermax deals (2017, 2021) and a 3-yr/$193M extension in Sept 2024.",
+"security": "Repeatedly signed early long extensions (2017, 2021, 2024).",
+"ego": "Franchise alpha; 2023 MVP, high usage.",
+"media": "Outspoken, active social-media 'troll' persona.",
+"work": "Recurring conditioning/rehab criticism through 2025-26.",
+"coach": "Mostly supportive of coaches; Sixers changed coaches several times around him.",
+"temper": "Frequent technical fouls and flagrant fouls over career, including on-court ejections.",
+"lead": "Team captain-level leader, mixed locker-room reviews."
+},
+"src": [
+"https://www.inquirer.com/sixers/sixers-joel-embiid-play-concern-defense-nba--20251109.html",
+"https://bleacherreport.com/articles/25263730-philadelphia-76ers-cant-ignore-their-growing-joel-embiid-problem"
+],
+"checked": true
+},
+"Kyrie Irving": {
+"traits": {
+"loyalty": 0.3,
+"money": 0.5,
+"winning": 0.55,
+"security": 0.55,
+"ego": 0.75,
+"media": 0.85,
+"work": 0.7,
+"coach": 0.35,
+"temper": 0.35,
+"lead": 0.5
+},
+"evidence": {
+"loyalty": "Requested trade from Cleveland (2017), left Boston in FA (2019), forced trade from Brooklyn (2023); re-signed with Dallas in 2023 and 2025.",
+"money": "Opted out in 2025 to sign 3-yr/$119M with Dallas while injured, slightly below max.",
+"winning": "2017 trade request partly to lead his own team; chose contending Dallas in 2023.",
+"security": "Took 3-year deals in 2023 and 2025 rather than one-year bets.",
+"ego": "Left LeBron's Cavs to be a lead option (2017).",
+"media": "Highly outspoken, large brand and streaming presence.",
+"work": "Renowned for skill work and handle.",
+"coach": "Reported friction with coaches/front offices in Boston and Brooklyn.",
+"temper": "Moderate technicals; few ejections.",
+"lead": "Praised as mentor in Dallas since 2023; criticized for leadership in Boston."
+},
+"src": [
+"https://africa.espn.com/nba/story/_/id/45578603/mavericks-kyrie-irving-declining-player-option-intends-sign-3-year-119-million-contract",
+"https://www.cbssports.com/nba/news/kyrie-irving-to-sign-119-million-extension-with-mavericks-after-declining-player-option-per-report"
+],
+"checked": true
+},
+"Michael Porter Jr.": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.6,
+"security": 0.85,
+"media": 0.6,
+"temper": 0.2
+},
+"evidence": {
+"loyalty": "Spent six seasons with drafting team Denver before being traded to Brooklyn in July 2025 (not his request).",
+"money": "Signed full 5-yr/$179M (up to $207M) rookie max extension in 2021.",
+"security": "Took the 5-year rookie max extension early in 2021.",
+"media": "Runs a podcast and has drawn attention for outspoken comments.",
+"temper": "Rarely ejected; low technical-foul counts."
+},
+"src": [
+"https://www.nba.com/news/nuggets-trade-michael-porter-jr-nets-cameron-johnson",
+"https://africa.espn.com/nba/story/_/id/45622594/denver-trading-michael-porter-jr-nets-cam-johnson-sources-say"
+],
+"checked": true
+},
+"Pascal Siakam": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.7,
+"winning": 0.55,
+"security": 0.8,
+"ego": 0.45,
+"media": 0.35,
+"work": 0.9,
+"coach": 0.75,
+"temper": 0.25,
+"lead": 0.65
+},
+"evidence": {
+"loyalty": "Spent 7+ seasons in Toronto; no extension reached there and he was traded in Jan 2024, then re-signed with Indiana.",
+"money": "Sought a max deal; re-signed with Indiana on 4-yr/$189.5M max in 2024.",
+"winning": "Re-signed with an Indiana team coming off a conference finals run (2024).",
+"security": "Chose the 4-year max on day one of 2024 free agency rather than shopping.",
+"ego": "Accepted a co-star role next to Haliburton after being Toronto's top option.",
+"media": "Moderate, low-drama public profile.",
+"work": "Late-blooming Most Improved Player (2019) renowned for work ethic.",
+"coach": "Thrived under Nurse and Carlisle; no public clashes.",
+"temper": "Calm; few technicals.",
+"lead": "2025 Eastern Conference finals MVP and veteran leader in Indiana."
+},
+"src": [
+"https://www.cbssports.com/nba/news/pascal-siakam-pacers-agree-to-four-year-189-5-million-max-contract-per-report",
+"https://www.thescore.com/nba/news/2926025"
+],
+"checked": true
+},
+"Mikal Bridges": {
+"traits": {
+"loyalty": 0.65,
+"money": 0.3,
+"winning": 0.75,
+"security": 0.8,
+"ego": 0.3,
+"media": 0.35,
+"work": 0.9,
+"coach": 0.8,
+"temper": 0.15,
+"lead": 0.5
+},
+"evidence": {
+"loyalty": "Traded twice (2023, 2024), not by request; extended with the Knicks in 2025.",
+"money": "Took 4-yr/$150M extension in Aug 2025, below the max he could have sought in 2026 FA, to keep the Knicks flexible.",
+"winning": "Framed the 2025 extension as helping the Knicks keep a contending roster.",
+"security": "Signed early 4-year extension in 2025 instead of hitting free agency.",
+"ego": "Accepted a lower-usage role in New York alongside Brunson.",
+"media": "Moderate profile; a few headline comments.",
+"work": "Has never missed a game through his NBA career (iron-man streak).",
+"coach": "Played well for Monty Williams and Thibodeau; no clashes.",
+"temper": "Very calm; few technicals.",
+"lead": "Named a team captain in Brooklyn (2023-24)."
+},
+"src": [
+"https://africa.espn.com/nba/story/_/id/45872784/knicks-mikal-bridges-agree-4-year-150-million-extension",
+"https://www.cbssports.com/nba/news/mikal-bridges-contract-extension-why-crucial-compromise-with-knicks-should-benefit-both-sides"
+],
+"checked": true
+},
+"Trae Young": {
+"traits": {
+"loyalty": 0.45,
+"money": 0.75,
+"winning": 0.35,
+"security": 0.6,
+"ego": 0.75,
+"media": 0.75,
+"temper": 0.5,
+"lead": 0.55
+},
+"evidence": {
+"loyalty": "Spent 7+ seasons in Atlanta; his camp worked with the Hawks on a trade, and he was moved to Washington, his preferred destination, in Jan 2026.",
+"money": "Declined a $49M player option in 2026 and re-signed with Washington on 4-yr/$212M.",
+"winning": "Picked an 18-win rebuilding Wizards team as his preferred trade landing spot (2026).",
+"security": "Signed a 5-yr max rookie extension in 2021 and a 4-yr deal in 2026.",
+"ego": "Ball-dominant star; cited impact and leading young players as reasons for Washington.",
+"media": "High-profile, outspoken persona and frequent trolling of opposing crowds.",
+"temper": "Moderate technical-foul counts; few ejections.",
+"lead": "Positioned himself as veteran leader for Wizards' young roster (2026)."
+},
+"src": [
+"https://www.si.com/nba/trae-young-why-he-targeted-wizards-washington-dc-as-trade-destination",
+"https://www.thescore.com/nba/news/3553441/report-young-returns-to-wizards-on-4-year-212-m-deal",
+"https://www.espn.com/story/_/id/49103130"
+],
+"checked": true
+},
+"Josh Giddey": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.6,
+"security": 0.6
+},
+"evidence": {
+"loyalty": "Re-signed with Chicago (which traded for him in 2024) as an RFA in 2025.",
+"money": "Held out in restricted free agency into late Sept 2025 before agreeing to 4-yr/$100M.",
+"security": "Ultimately chose a 4-year deal over a one-year qualifying offer."
+},
+"src": [
+"https://africa.espn.com/nba/story/_/id/46208674/josh-giddey-agrees-4-year-100m-extension-bulls",
+"https://www.si.com/nba/bulls/onsi/news/chicago-bulls-end-contract-feud-with-josh-giddey-sign-100-million-deal"
+],
+"checked": true
+},
+"Stephon Castle": {
+"traits": {
+"work": 0.85,
+"lead": 0.5
+},
+"evidence": {
+"work": "Spurs coaches and teammates repeatedly praise his work ethic (2025-26).",
+"lead": "Wembanyama praised his maturity and trustworthiness in clutch moments (2026)."
+},
+"src": [
+"https://www.si.com/nba/spurs/onsi/news/force-to-be-reckoned-with-stars-or-not-stephon-castle-work-ethic-holds-true",
+"https://www.thescore.com/nba/news/3551670/sms:"
+],
+"checked": true
+},
+"Lauri Markkanen": {
+"traits": {
+"loyalty": 0.7,
+"money": 0.6,
+"security": 0.85,
+"ego": 0.35,
+"media": 0.15,
+"work": 0.75,
+"temper": 0.15
+},
+"evidence": {
+"loyalty": "Signed long renegotiate-and-extend with Utah in 2024 despite rebuild and trade rumors; earlier left Chicago via sign-and-trade (2021).",
+"money": "Signed 5-yr/$238M renegotiation-extension, a record for a Jazz player (Aug 2024).",
+"security": "Chose 5-year extension in 2024 rather than test 2025 free agency.",
+"ego": "Accepted reduced role in Chicago and Cleveland before Utah breakout.",
+"media": "Private, low-profile.",
+"work": "Most Improved Player in 2023 after a strong offseason.",
+"temper": "Very calm on court."
+},
+"src": [
+"https://www.espn.com/nba/story/_/id/40762952/all-star-lauri-markkanen-signs-5-year-238m-deal-jazz",
+"https://www.nba.com/news/lauri-markkanen-extension-utah-jazz"
+],
+"checked": true
+},
+"Brandin Podziemski": {
+"traits": {
+"loyalty": 0.7,
+"security": 0.85
+},
+"evidence": {
+"loyalty": "Extended with drafting team Golden State in Oct 2026, thanking the team for taking a 'leap of faith'.",
+"security": "Signed a 5-yr/$110M rookie extension in Oct 2026."
+},
+"src": [
+"https://www.nba.com/news/brandin-podziemski-warriors-extension-october-2026",
+"https://abc7news.com/post/warriors-give-brandin-podziemski-5-year-110m-extension/19927507/"
+],
+"checked": true
+},
+"Neemias Queta": {
+"traits": {
+"loyalty": 0.75,
+"money": 0.3,
+"security": 0.75
+},
+"evidence": {
+"loyalty": "Stayed with Boston, signing a 4-year extension in July 2026.",
+"money": "4-yr/$56M extension was modest for a starting center.",
+"security": "Locked in a 4-year extension rather than test the market (2026)."
+},
+"src": [
+"https://www.nba.com/news/neemias-queta-free-agency-2026",
+"https://www.espn.com/nba/story/_/id/49258502"
+],
+"checked": true
+},
+"VJ Edgecombe": {
+"traits": {
+"work": 0.85
+},
+"evidence": {
+"work": "Coaches (incl. opposing coach David Adelman) praised his competitive drive and preparation as a 2025-26 rookie."
+},
+"src": [
+"https://www.si.com/nba/76ers/onsi/vj-edgecombe-will-not-be-denied-01kfetvr10rp",
+"https://www.cbssports.com/nba/news/vj-edgecombe-sixers-rookie/"
+],
+"checked": true
+},
+"Kristaps Porziņģis": {
+"traits": {
+"loyalty": 0.4,
+"money": 0.45,
+"winning": 0.6,
+"security": 0.35,
+"ego": 0.55,
+"media": 0.4,
+"temper": 0.3
+},
+"evidence": {
+"loyalty": "Requested out of New York in 2019; later traded from Dallas and Washington; re-signed with Golden State in June 2026.",
+"money": "Took a 2-yr/$40M deal with limited guarantees in 2026.",
+"winning": "Accepted a secondary role on title-winning 2024 Celtics; re-signed with contending Warriors.",
+"security": "2026 deal was short with limited guarantees.",
+"ego": "Met with Knicks front office voicing concerns about direction before 2019 trade.",
+"media": "Moderate public profile.",
+"temper": "Moderate technicals; rarely ejected."
+},
+"src": [
+"https://abc7news.com/post/kristaps-porzingis-agrees-2-year-40m-deal-warriors/19416524/",
+"https://bleacherreport.com/articles/25448609-new-rumors-kristaps-porzingis-warriors-contract-reveals-limited-guarantees-amid-lebron-james-buzz"
+],
+"checked": true
+},
+"Cam Spencer": {
+"traits": {
+"loyalty": 0.7,
+"security": 0.7
+},
+"evidence": {
+"loyalty": "Re-signed with Memphis in 2025 after his two-way/rookie season.",
+"security": "Converted to a 4-year deal with Memphis in July 2025."
+},
+"src": [
+"https://www.si.com/nba/former-college-national-champion-re-signs-grizzlies",
+"https://www.si.com/nba/cam-spencer-grizzlies-restructured-free-agency-deal"
+],
+"checked": true
+},
+"Isaiah Joe": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.35,
+"security": 0.7,
+"ego": 0.2
+},
+"evidence": {
+"loyalty": "Re-signed with OKC in 2024 after being claimed off waivers; traded to Detroit in June 2026.",
+"money": "Took a modest 4-yr/$48M deal with OKC in 2024.",
+"security": "Chose a 4-year deal in 2024.",
+"ego": "Accepted bench-shooter role on title-winning OKC."
+},
+"src": [
+"https://www.nba.com/news/isaiah-joe-trade-pistons-thunder",
+"https://www.nbcsports.com/nba/news/oklahoma-city-reportedly-trades-isaiah-joe-to-detroit-for-two-second-round-picks"
+],
+"checked": true
+},
+"Darius Garland": {
+"traits": {
+"loyalty": 0.55,
+"money": 0.7,
+"security": 0.85,
+"ego": 0.5,
+"media": 0.3
+},
+"evidence": {
+"loyalty": "Spent ~7 years with drafting team Cleveland before Feb 2026 trade to the Clippers; said afterward he 'got my joy back'.",
+"money": "Signed 5-yr rookie max extension (up to $231M) in 2022.",
+"security": "Took full 5-year rookie max extension in 2022.",
+"ego": "Post-trade comments suggested dissatisfaction with his Cleveland situation (2026).",
+"media": "Relatively low-profile."
+},
+"src": [
+"https://www.nba.com/news/james-harden-darius-garland-trade",
+"https://bleacherreport.com/articles/25433251-darius-garland-opens-trade-clippers-after-cavs-tenure-i-got-my-joy-back"
+],
+"checked": true
+},
+"Cason Wallace": {
+"traits": {
+"loyalty": 0.75,
+"security": 0.85,
+"ego": 0.2
+},
+"evidence": {
+"loyalty": "Extended with drafting team OKC in Oct 2026.",
+"security": "Signed 5-yr/$139M rookie extension in Oct 2026.",
+"ego": "Accepted bench/defensive role on title-winning Thunder."
+},
+"src": [
+"https://www.nba.com/news/thunder-extend-all-defensive-guard-cason-wallace",
+"https://www.nba.com/thunder/news/release-wallace-extension-261019"
+],
+"checked": true
+},
+"RJ Barrett": {
+"traits": {
+"loyalty": 0.6,
+"security": 0.8,
+"media": 0.3
+},
+"evidence": {
+"loyalty": "Extended with drafting team New York in 2022, then traded to hometown Toronto in Dec 2023 (not his request).",
+"security": "Signed 4-yr/$107M rookie extension early in Oct 2022.",
+"media": "Relatively low-profile public persona."
+},
+"src": [],
+"checked": false
+},
+"Christian Braun": {
+"traits": {
+"loyalty": 0.75,
+"security": 0.85,
+"ego": 0.25,
+"work": 0.8
+},
+"evidence": {
+"loyalty": "Extended with drafting team Denver in Oct 2025.",
+"security": "Signed a 5-yr/$125M rookie extension in Oct 2025.",
+"ego": "Accepted bench role on 2023 title team before moving into the starting lineup.",
+"work": "Reputation for high-effort, hustle play praised by Nuggets staff."
+},
+"src": [],
+"checked": false
+},
+"Fred VanVleet": {
+"traits": {
+"loyalty": 0.55,
+"money": 0.6,
+"winning": 0.5,
+"security": 0.3,
+"ego": 0.5,
+"media": 0.6,
+"work": 0.85,
+"coach": 0.75,
+"temper": 0.55,
+"lead": 0.9
+},
+"evidence": {
+"loyalty": "Undrafted, stayed in Toronto through 2023, left for Houston in 2023 FA; re-signed with Houston in 2025.",
+"money": "Left Toronto for Houston's 3-yr/$128.5M offer in 2023; later took 2-yr/$50M to stay (2025).",
+"winning": "Joined rebuilding Houston in 2023, then stayed as they became a contender.",
+"security": "Built 'Bet on Yourself' brand; repeatedly chose shorter deals/options over long security.",
+"ego": "Embraced lead-guard role but accepted pay cut in 2025.",
+"media": "Outspoken, including fined criticism of officials.",
+"work": "Undrafted-to-champion story built on work ethic.",
+"coach": "Praised by Ime Udoka as extension of the coaching staff.",
+"temper": "Multiple technicals and fines for criticizing officials.",
+"lead": "Widely cited as Houston's locker-room leader and mentor."
+},
+"src": [],
+"checked": false
+},
+"Ayo Dosunmu": {
+"traits": {
+"loyalty": 0.65,
+"money": 0.4,
+"security": 0.85
+},
+"evidence": {
+"loyalty": "Re-signed with hometown Chicago in 2023; after a mid-season trade to Minnesota he re-signed there in June 2026.",
+"money": "Took a modest 3-yr/$21M hometown deal with Chicago in 2023.",
+"security": "Signed a 5-yr/$112M deal with Minnesota in June 2026 before free agency."
+},
+"src": [
+"https://kstp.com/kstp-news/top-news/timberwolves-trade-julius-randle-re-sign-ayo-dosunmu-in-draft-eve-moves/"
+],
+"checked": true
+},
+"Devin Vassell": {
+"traits": {
+"loyalty": 0.8,
+"security": 0.85,
+"ego": 0.3
+},
+"evidence": {
+"loyalty": "Extended with drafting team San Antonio in 2023.",
+"security": "Signed a 5-yr/$135M rookie extension in Oct 2023.",
+"ego": "Accepted bench role in 2025-26 as Spurs added guards."
+},
+"src": [],
+"checked": false
+},
+"Nickeil Alexander-Walker": {
+"traits": {
+"loyalty": 0.35,
+"money": 0.6,
+"security": 0.65,
+"ego": 0.25
+},
+"evidence": {
+"loyalty": "Left Minnesota in 2025 free agency for Atlanta.",
+"money": "Took Atlanta's 4-yr/$62M sign-and-trade deal in 2025, larger than Minnesota could offer.",
+"security": "Chose a 4-year deal in 2025.",
+"ego": "Thrived as a low-usage defensive role player in Minnesota."
+},
+"src": [],
+"checked": false
+},
+"Tre Jones": {
+"traits": {
+"loyalty": 0.55,
+"money": 0.3,
+"ego": 0.25
+},
+"evidence": {
+"loyalty": "Re-signed with San Antonio in 2023; traded to Chicago in Feb 2025 and stayed.",
+"money": "Accepted modest contracts (2-yr/$19M in 2023).",
+"ego": "Accepted backup point guard role behind higher picks."
+},
+"src": [],
+"checked": false
+},
+"Luke Kornet": {
+"traits": {
+"loyalty": 0.35,
+"money": 0.6,
+"ego": 0.15,
+"coach": 0.8
+},
+"evidence": {
+"loyalty": "Left Boston in 2025 free agency for San Antonio.",
+"money": "Took San Antonio's 4-yr/$41M offer in 2025 over a smaller Celtics role/raise.",
+"ego": "Long accepted third-string/backup center roles.",
+"coach": "Praised by Joe Mazzulla for professionalism and accepting any role."
+},
+"src": [],
+"checked": false
+},
+"Daniel Gafford": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.35,
+"security": 0.75,
+"ego": 0.2
+},
+"evidence": {
+"loyalty": "Extended with Dallas after arriving via 2024 trade.",
+"money": "Signed a moderate 3-yr/$54M extension in Dec 2024.",
+"security": "Signed an early 3-year extension in Dec 2024.",
+"ego": "Accepted platoon center role with Lively."
+},
+"src": [],
+"checked": false
+},
+"Norman Powell": {
+"traits": {
+"loyalty": 0.4,
+"security": 0.8,
+"ego": 0.35,
+"work": 0.85
+},
+"evidence": {
+"loyalty": "Traded several times (TOR 2021, POR 2022, LAC→MIA 2025); not trade requests.",
+"security": "Signed 5-yr/$90M with Portland in 2021.",
+"ego": "Accepted sixth-man role with the Clippers 2022-24.",
+"work": "Well-known for work ethic and late-career scoring improvement."
+},
+"src": [],
+"checked": false
+},
+"Jaren Jackson Jr.": {
+"traits": {
+"loyalty": 0.75,
+"money": 0.6,
+"security": 0.85,
+"media": 0.35
+},
+"evidence": {
+"loyalty": "Extended twice with drafting team Memphis (2020, July 2025) before being traded to Utah (not his request).",
+"money": "Signed 5-yr/$240M renegotiate-and-extend in 2025.",
+"security": "Took long extensions early in 2020 and 2025.",
+"media": "Moderate profile, 2023 DPOY."
+},
+"src": [],
+"checked": false
+},
+"Collin Gillespie": {
+"traits": {
+"loyalty": 0.65,
+"security": 0.5
+},
+"evidence": {
+"loyalty": "Re-signed with Phoenix in June 2026 before reaching free agency.",
+"security": "Agreed to a new Suns deal rather than test free agency (2026); terms not confirmed here."
+},
+"src": [
+"https://www.si.com/nba/suns/onsi/whats-next-phoenix-suns-resigning-collin-gillespie-jordan-goodwin"
+],
+"checked": true
+},
+"Jakob Poeltl": {
+"traits": {
+"loyalty": 0.75,
+"money": 0.4,
+"security": 0.8,
+"ego": 0.25,
+"media": 0.25,
+"temper": 0.2
+},
+"evidence": {
+"loyalty": "Drafted by Toronto 2016, returned via 2023 trade, re-signed 2023 and extended again in 2025.",
+"money": "Took a 4-yr/$104M extension in July 2025 at the first chance rather than testing free agency.",
+"security": "Signed the 4-year $104M extension early in July 2025, locking in long guaranteed years.",
+"ego": "Long-time role-playing starting center with no public role complaints.",
+"media": "Low-profile player with little media presence.",
+"temper": "Few technicals or altercations over a decade-long career."
+},
+"src": [
+"https://www.espn.com/nba/story/_/id/45629696/sources-raptors-c-jakob-poeltl-agree-4-yr-104m-extension",
+"https://www.hoopsrumors.com/2025/07/raptors-jakob-poeltl-agrees-to-new-four-year-contract.html"
+],
+"checked": true
+},
+"Toumani Camara": {
+"traits": {
+"loyalty": 0.65,
+"money": 0.4,
+"security": 0.8,
+"ego": 0.2,
+"work": 0.85,
+"coach": 0.75
+},
+"evidence": {
+"loyalty": "Extended with Portland in Oct 2025 after arriving in the 2023 Lillard trade.",
+"money": "Took a 4-yr/$82M extension in Oct 2025 instead of waiting for free agency.",
+"security": "Signed a 4-year $82M extension before the 2025-26 season.",
+"ego": "Built a role as a defensive stopper after being a 2023 second-round pick.",
+"work": "Second-round pick who earned All-Defensive honors in 2024-25 through effort-based defense.",
+"coach": "Praised by Portland staff for embracing a defensive role; no reported clashes."
+},
+"src": [
+"https://www.nba.com/news/blazers-toumani-camara-agree-on-4-year-extension",
+"https://bleacherreport.com/articles/25262357-toumani-camara-blazers-agree-82m-contract-after-earning-nba-all-defensive-honors"
+],
+"checked": true
+},
+"Reed Sheppard": {
+"traits": {
+"ego": 0.3
+},
+"evidence": {
+"ego": "As the No. 3 pick in 2024 he accepted a limited reserve role in his rookie season."
+},
+"src": [
+"https://www.basketball-reference.com/players/s/sheppre01.html"
+],
+"checked": true
+},
+"Julian Champagnie": {
+"traits": {
+"loyalty": 0.7,
+"money": 0.35,
+"security": 0.6,
+"ego": 0.2,
+"work": 0.7
+},
+"evidence": {
+"loyalty": "Re-signed with San Antonio, the team that gave him his shot, in June 2026 after the Finals run.",
+"money": "Re-signed for a modest 3-yr/$45M in June 2026 without shopping in free agency.",
+"security": "Took a 3-year deal in 2026 rather than a short prove-it contract.",
+"ego": "Undrafted in 2022, accepted a role-player 3-and-D job on the Spurs.",
+"work": "Went from undrafted two-way player to Finals starter by 2026."
+},
+"src": [
+"https://www.foxsports.com/articles/nba/spurs-sign-starting-forward-julian-champagnie-to-a-3year-45-million-contract-after-finals-run",
+"https://www.nba.com/spurs/news/spurs-re-sign-julian-champagnie"
+],
+"checked": true
+},
+"Donte DiVincenzo": {
+"traits": {
+"loyalty": 0.35,
+"money": 0.45,
+"winning": 0.65,
+"security": 0.4,
+"ego": 0.3,
+"media": 0.5,
+"work": 0.7,
+"coach": 0.6,
+"temper": 0.45
+},
+"evidence": {
+"loyalty": "Left Milwaukee/Sacramento and then Golden State in free agency (2022, 2023) before being traded to Minnesota in 2024.",
+"money": "Took a small 2-yr/$9.3M deal with champion Golden State in 2022, then a 4-yr/$47M with New York in 2023.",
+"winning": "Chose the defending-champion Warriors on a modest deal in 2022 free agency.",
+"security": "Declined his Warriors player option in 2023 to bet on himself in free agency.",
+"ego": "Has accepted bench and starting roles interchangeably on four teams.",
+"media": "Popular 'Big Ragu' persona with a visible fan following in New York and Minnesota.",
+"work": "Rebuilt himself into a high-volume shooter after early-career injuries.",
+"coach": "No public clashes with coaches across four teams.",
+"temper": "Plays with an edge and draws occasional technicals and scuffles."
+},
+"src": [
+"https://www.nbcsports.com/fantasy/basketball/player-news/2026-06-25/report-t-wolves-wont-trade-donte-divincenzo",
+"https://www.basketball-reference.com/players/d/divindo01.html"
+],
+"checked": true
+},
+"Saddiq Bey": {
+"traits": {
+"loyalty": 0.5,
+"money": 0.45,
+"security": 0.65,
+"ego": 0.3
+},
+"evidence": {
+"loyalty": "Has played for four teams but extended with New Orleans in Sept 2026.",
+"money": "Signed a mid-level 3-yr/$55.5M extension with New Orleans in Sept 2026.",
+"security": "Took a 3-year extension in Sept 2026 instead of entering free agency.",
+"ego": "Has moved between starting and bench roles without public complaints."
+},
+"src": [
+"https://www.nba.com/news/saddiq-bey-extension-pelicans",
+"https://www.nbcsports.com/nba/news/saddiq-bey-new-orleans-agree-to-three-year-55-5-million-contract-extension"
+],
+"checked": true
+},
+"Wendell Carter Jr.": {
+"traits": {
+"loyalty": 0.7,
+"money": 0.3,
+"security": 0.85,
+"ego": 0.25,
+"media": 0.3,
+"coach": 0.65,
+"temper": 0.3
+},
+"evidence": {
+"loyalty": "Has stayed in Orlando since the 2021 trade and signed a long extension there.",
+"money": "Signed a team-friendly 4-yr/$50M rookie extension with Orlando in 2021.",
+"security": "Took an early 4-year extension in Oct 2021 and later a further 3-yr/$59M extension with Orlando.",
+"ego": "Accepted a complementary role next to Banchero and Wagner.",
+"media": "Keeps a modest public profile.",
+"coach": "Long tenure under Jamahl Mosley without reported friction.",
+"temper": "Few technicals or ejections in his career."
+},
+"src": [
+"https://www.nba.com/news/orlando-magic-sign-wendell-carter-jr-to-contract-extension",
+"https://nbcsports.com/nba/news/orlando-magic-center-wendell-carter-jr-agree-to-three-year-59-million-extension"
+],
+"checked": true
+},
+"Ja Morant": {
+"traits": {
+"loyalty": 0.5,
+"money": 0.6,
+"security": 0.8,
+"ego": 0.85,
+"media": 0.85,
+"coach": 0.25,
+"temper": 0.65
+},
+"evidence": {
+"loyalty": "Signed his max extension with drafting team Memphis in 2022 but was traded to Portland in 2026 after friction.",
+"money": "Signed the full 5-year rookie max extension in 2022.",
+"security": "Locked in a 5-year max extension in July 2022 at the first opportunity.",
+"ego": "Franchise-star alpha guard who publicly challenged his coaches over his role in 2025.",
+"media": "Two-time All-Star with a Nike signature shoe and a large social-media following.",
+"coach": "Suspended one game by Memphis in Nov 2025 for conduct detrimental after comments aimed at coach Tuomas Iisalo and staff.",
+"temper": "Frequent technicals and on-court gesture fines; team suspension in 2025 after a heated exchange."
+},
+"src": [
+"https://www.nbcsports.com/nba/news/grizzlies-suspend-ja-morant-for-one-game-after-his-postgame-comments-challenging-coaches",
+"https://www.cbssports.com/nba/news/ja-morant-grizzlies-suspension-coaching-staff-clash",
+"https://www.nba.com/news/blazers-grizzlies-ja-morant-trade"
+],
+"checked": true
+},
+"Brandon Ingram": {
+"traits": {
+"loyalty": 0.35,
+"money": 0.75,
+"winning": 0.3,
+"security": 0.6,
+"ego": 0.6,
+"media": 0.25,
+"temper": 0.2
+},
+"evidence": {
+"loyalty": "Extension talks with New Orleans broke down in 2024 and his camp helped look for a trade; traded to Toronto 2025, then to the Clippers 2026.",
+"money": "Sought a max-level extension from New Orleans in 2024 and turned down lesser terms.",
+"winning": "Took a big extension with a rebuilding Toronto team in 2025.",
+"security": "Signed a 3-yr/$120M extension right after the 2025 trade to Toronto.",
+"ego": "Seeks a lead-scorer role and max-level pay as a former All-Star.",
+"media": "Quiet, private star with a low media profile.",
+"temper": "Rarely picks up technicals or gets into altercations."
+},
+"src": [
+"https://nbcsports.com/nba/news/brandon-ingrams-camp-reportedly-helping-look-for-trade-to-team-willing-to-pay-max",
+"https://www.si.com/nba/brandon-ingram-trade-pelicans-next-team",
+"https://www.nbcsports.com/fantasy/basketball/player-news/2026-09-14/shams-lac-tor-agree-to-ingram-leonard-trade"
+],
+"checked": true
+},
+"Santi Aldama": {
+"traits": {
+"loyalty": 0.55,
+"money": 0.45,
+"security": 0.6,
+"ego": 0.25,
+"media": 0.3
+},
+"evidence": {
+"loyalty": "Re-signed with Memphis in 2025 restricted free agency, then traded to Dallas in July 2026.",
+"money": "Re-signed for a mid-range 3-yr/$52.5M in 2025.",
+"security": "Took a 3-year deal in 2025 rather than a qualifying offer.",
+"ego": "Has filled bench-big and stretch-four roles without complaint.",
+"media": "Low-profile player."
+},
+"src": [
+"https://www.nba.com/news/mavericks-grizzlies-santi-aldama-trade",
+"https://nba.com/mavs/news/mavericks-acquire-santi-aldama-tarik-biberovic-and-marcus-sasser"
+],
+"checked": true
+},
+"Ajay Mitchell": {
+"traits": {
+"loyalty": 0.65,
+"money": 0.3,
+"security": 0.7,
+"ego": 0.2
+},
+"evidence": {
+"loyalty": "Has stayed with Oklahoma City since being drafted in 2024 and signed a new deal there in 2025.",
+"money": "Signed a team-friendly 3-year deal (~$8.7M) with OKC in June 2025.",
+"security": "Converted to a multi-year guaranteed contract in 2025.",
+"ego": "Accepted a bench guard role on a title team."
+},
+"src": [
+"https://www.hoopsrumors.com/2025/06/thunder-ajay-mitchell-agree-to-three-year-deal.html",
+"https://www.nba.com/thunder/news/ajay-mitchell-250706"
+],
+"checked": true
+},
+"Paul Reed": {
+"traits": {
+"loyalty": 0.5,
+"money": 0.35,
+"ego": 0.2,
+"media": 0.45
+},
+"evidence": {
+"loyalty": "Re-signed with Detroit in 2025 after landing there in 2024.",
+"money": "Re-signed with Detroit for a modest 2-yr/$11M in 2025.",
+"ego": "Has accepted a backup-center role throughout his career.",
+"media": "Known by his 'BBall Paul' nickname and energetic persona."
+},
+"src": [
+"https://basketball.realgm.com/wiretap/281144/Paul-Reed-Pistons-Agree-To-Two-Year-$11M-Deal",
+"https://www.yardbarker.com/nba/articles/pistons_guarantee_paul_reeds_202627_salary/s1_14822_44250364"
+],
+"checked": true
+},
+"Cameron Johnson": {
+"traits": {
+"loyalty": 0.5,
+"money": 0.5,
+"security": 0.7,
+"ego": 0.3,
+"media": 0.3,
+"temper": 0.2
+},
+"evidence": {
+"loyalty": "Re-signed with Brooklyn after the 2023 trade, then traded to Denver in 2025.",
+"money": "Re-signed with Brooklyn for 4-yr/$94.5M in 2023 restricted free agency.",
+"security": "Took a 4-year deal in 2023 instead of a shorter contract.",
+"ego": "Has filled a complementary shooter role on several teams.",
+"media": "Keeps a low media profile.",
+"temper": "Very few technicals or altercations."
+},
+"src": [
+"https://www.nba.com/news/nuggets-trade-michael-porter-jr-nets-cameron-johnson",
+"https://www.nba.com/nuggets/news/nuggets-acquire-cameron-johnson-from-brooklyn-nets-in-exchange-for-michael-porter-jr"
+],
+"checked": true
+},
+"Jrue Holiday": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.4,
+"winning": 0.75,
+"security": 0.75,
+"ego": 0.2,
+"media": 0.4,
+"work": 0.85,
+"coach": 0.85,
+"temper": 0.15,
+"lead": 0.9
+},
+"evidence": {
+"loyalty": "Long stints in Philadelphia, New Orleans and Milwaukee; traded mostly by team decisions (2020, 2023, 2025).",
+"money": "Signed a 4-yr/$135M extension with Boston in 2024 rather than seeking a bigger free-agent payday.",
+"winning": "Won titles with Milwaukee (2021) and Boston (2024) and re-upped with the contending Celtics in 2024.",
+"security": "Took a 4-year extension in April 2024 instead of free agency.",
+"ego": "Accepted a secondary role next to stars in Milwaukee and Boston.",
+"media": "Respected but not a spotlight-seeking star.",
+"work": "Long-standing reputation for conditioning and defensive effort.",
+"coach": "Widely described as coachable and selfless by coaches.",
+"temper": "Won NBA Sportsmanship award twice; rarely gets technicals.",
+"lead": "Won the Twyman-Stokes NBA Teammate of the Year award three times (2020, 2022, 2023)."
+},
+"src": [
+"https://www.espn.com/nba/story/_/id/37603363/jrue-holiday-wins-teammate-year-award-third",
+"https://abc7.com/post/celtics-jrue-holiday-wins-nbas-sportsmanship-award-2nd-time/16294853/",
+"https://www.nba.com/news/celtics-blazers-trade-jrue-holiday-anfernee-simons"
+],
+"checked": true
+},
+"Nic Claxton": {
+"traits": {
+"loyalty": 0.65,
+"money": 0.5,
+"security": 0.7,
+"ego": 0.3,
+"media": 0.35
+},
+"evidence": {
+"loyalty": "Re-signed with drafting team Brooklyn in 2024 free agency; traded to Chicago in June 2026.",
+"money": "Re-signed with Brooklyn for 4-yr/$97M in 2024, below some outside estimates.",
+"security": "Took a 4-year deal in 2024 free agency.",
+"ego": "Has accepted a defensive-center role without demanding offense.",
+"media": "Moderate media presence."
+},
+"src": [
+"https://www.nbcsports.com/fantasy/basketball/player-news/2026-06-22/report-bulls-acquire-nic-claxton-from-brooklyn",
+"https://heavy.com/sports/nba/chicago-bulls/owe-nic-claxton-40-million-after-trade/"
+],
+"checked": true
+},
+"Brandon Miller": {
+"traits": {
+"loyalty": 0.65,
+"money": 0.6,
+"security": 0.85
+},
+"evidence": {
+"loyalty": "Extended with drafting team Charlotte in Oct 2026.",
+"money": "Signed a 5-yr/$209M rookie extension in Oct 2026.",
+"security": "Took the full 5-year rookie extension at the first opportunity in 2026."
+},
+"src": [
+"https://www.nba.com/news/hornets-secure-brandon-miller-with-5-year-contract-extension",
+"https://bleacherreport.com/articles/25424721-brandon-miller-hornets-agree-209m-rookie-contract-extension-full-details-revealed"
+],
+"checked": true
+},
+"Grayson Allen": {
+"traits": {
+"loyalty": 0.4,
+"money": 0.45,
+"security": 0.75,
+"ego": 0.25,
+"media": 0.3,
+"work": 0.65,
+"coach": 0.6,
+"temper": 0.8
+},
+"evidence": {
+"loyalty": "Played for five teams; extended with Phoenix in 2024 before being traded to Charlotte in 2026.",
+"money": "Signed a 4-yr/$70M extension with Phoenix in 2024.",
+"security": "Took a 4-year extension in 2024 rather than free agency.",
+"ego": "Accepts a spot-up shooting role in every stop.",
+"media": "Low media profile.",
+"work": "Improved into one of the league's best 3-point shooters (led NBA in 3P% in 2023-24).",
+"coach": "No reported clashes with coaches.",
+"temper": "Reputation for physical/dirty plays; suspended one game by the NBA in 2021 for a flagrant-2 on Alex Caruso."
+},
+"src": [
+"https://www.nbcsports.com/nba/news/charlotte-reportedly-trades-miles-bridges-picks-to-phoenix-suns-for-grayson-allen-royce-oneale-pick",
+"https://www.basketball-reference.com/players/a/allengr01.html"
+],
+"checked": true
+},
+"Day'Ron Sharpe": {
+"traits": {
+"loyalty": 0.75,
+"money": 0.35,
+"ego": 0.2
+},
+"evidence": {
+"loyalty": "Has spent his whole career with Brooklyn and re-signed there in 2025.",
+"money": "Re-signed with Brooklyn for a modest 2-yr/$12M in 2025.",
+"ego": "Has accepted a backup-center role."
+},
+"src": [
+"https://www.nba.com/nets/news/brooklyn-nets-re-sign-dayron-sharpe",
+"https://www.si.com/nba/nets/news/day-ron-sharpe-calls-brooklyn-home-after-re-signing-with-nets"
+],
+"checked": true
+},
+"Kevin Porter Jr.": {
+"traits": {
+"loyalty": 0.25,
+"money": 0.6,
+"security": 0.6,
+"ego": 0.6,
+"coach": 0.25,
+"temper": 0.6
+},
+"evidence": {
+"loyalty": "Has played for Cleveland, Houston, the Clippers, Milwaukee and Orlando by 2026.",
+"money": "Picked up his Milwaukee option in 2026 to secure the salary.",
+"security": "Exercised his 2026-27 player option with Milwaukee instead of free agency.",
+"ego": "Has had public blowups over role/shot selection, including a 2022 halftime argument.",
+"coach": "Left the arena at halftime after a heated exchange with Rockets assistant John Lucas II in Jan 2022 and was suspended one game by the team.",
+"temper": "Team-issued suspension in 2022 after the halftime outburst."
+},
+"src": [
+"https://africa.espn.com/nba/story/_/id/32976704/houston-rockets-kevin-porter-jr-leaves-arena-half-confrontation",
+"https://www.si.com/nba/2022/01/03/rockets-suspend-christian-wood-kevin-porter-jr-one-game",
+"https://www.nba.com/news/magic-sign-kevin-porter-jr"
+],
+"checked": true
+},
+"Darius Acuff Jr.": {
+"traits": {
+"media": 0.3
+},
+"evidence": {
+"media": "NBA.com's 2026 Summer League profile described his quiet, low-key confidence."
+},
+"src": [
+"https://www.nba.com/news/darius-acuff-jr-quiet-confidence-2026-nba-summer-league"
+],
+"checked": true
+},
+"Robert Williams": {
+"traits": {
+"loyalty": 0.65,
+"money": 0.4,
+"security": 0.8,
+"ego": 0.15,
+"media": 0.3,
+"temper": 0.2
+},
+"evidence": {
+"loyalty": "Re-signed with Portland in June 2026 rather than returning to Boston.",
+"money": "Signed a 4-yr/$48M early extension with Boston in 2020 and a 3-yr/$44M with Portland in 2026.",
+"security": "Signed an early rookie extension in Dec 2020 and another multi-year deal in 2026.",
+"ego": "Has accepted bench and backup-center roles.",
+"media": "Low-profile player.",
+"temper": "Few technicals or altercations."
+},
+"src": [
+"https://www.nbcsports.com/fantasy/basketball/player-news/2026-06-30/report-por-robert-williams-agree-to-3-year-deal",
+"https://heavy.com/sports/nba/boston-celtics/robert-williams-portland-deal-celtics-hopes/"
+],
+"checked": true
+},
+"Sandro Mamukelashvili": {
+"traits": {
+"loyalty": 0.3,
+"money": 0.55,
+"security": 0.7,
+"ego": 0.2,
+"media": 0.55
+},
+"evidence": {
+"loyalty": "Has played for Milwaukee, San Antonio, Toronto and the Lakers; left Toronto in 2026 free agency.",
+"money": "Signed a 4-yr/$52M deal with the Lakers in July 2026 free agency.",
+"security": "Chose a 4-year guaranteed deal in 2026.",
+"ego": "Has accepted end-of-bench and backup roles for most of his career.",
+"media": "Outgoing presence; his post after signing with the Lakers went viral in 2026."
+},
+"src": [
+"https://www.nba.com/lakers/news/lakers-sign-forward-sandro-mamukelashvili",
+"https://heavy.com/sports/nba/los-angeles-lakers/sandro-mamukelashvili-sends-out-viral-post-after-signing/"
+],
+"checked": true
+},
+"Zach LaVine": {
+"traits": {
+"loyalty": 0.3,
+"money": 0.85,
+"winning": 0.2,
+"security": 0.8,
+"ego": 0.65,
+"media": 0.6,
+"temper": 0.3
+},
+"evidence": {
+"loyalty": "Signed a Sacramento offer sheet in 2018 RFA and was later traded from Chicago to Sacramento in 2025 amid trade talk.",
+"money": "Signed a 5-yr/$215M max with Chicago in 2022 and picked up his $49M option in 2026.",
+"winning": "Chose the max in Chicago in 2022 and a money opt-in with a non-contending Kings team in 2026.",
+"security": "Opted into his $49M 2026-27 player option instead of free agency.",
+"ego": "Has operated as a high-usage lead scorer through his career.",
+"media": "Two-time Slam Dunk champion with a high public profile.",
+"temper": "Few ejections or altercations."
+},
+"src": [
+"https://africa.espn.com/nba/story/_/id/49215534/kings-zach-lavine-picks-49m-option-agent-says",
+"https://bleacherreport.com/articles/25292987-zach-lavine-opts-49m-contract-amid-trade-rumors-update-kings-salary-cap-free-agency"
+],
+"checked": true
+},
+"Sam Hauser": {
+"traits": {
+"loyalty": 0.75,
+"money": 0.3,
+"security": 0.8,
+"ego": 0.15,
+"media": 0.25,
+"temper": 0.1
+},
+"evidence": {
+"loyalty": "Undrafted in 2021, has spent his whole career in Boston and extended there in 2024.",
+"money": "Signed a modest 4-yr/$45M extension in July 2024.",
+"security": "Took a 4-year extension in 2024 instead of free agency.",
+"ego": "Accepted a bench shooting specialist role on a title team.",
+"media": "Low media profile.",
+"temper": "Almost no technicals in his career."
+},
+"src": [
+"https://www.espn.com/nba/story/_/id/40609606/celtics-sam-hauser-agrees-4-year-45-million-extension",
+"https://www.nba.com/celtics/news/celtics-sign-hauser-to-extension"
+],
+"checked": true
+},
+"Naz Reid": {
+"traits": {
+"loyalty": 0.7,
+"money": 0.45,
+"security": 0.75,
+"ego": 0.3,
+"media": 0.5
+},
+"evidence": {
+"loyalty": "Undrafted in 2019, stayed in Minnesota through re-signings in 2023 and 2025 until traded to Charlotte in June 2026.",
+"money": "Re-signed with Minnesota in 2025 for 5-yr/$125M after opting out, rather than chasing other teams.",
+"security": "Took a 5-year deal in 2025.",
+"ego": "Embraced a bench role and won Sixth Man of the Year in 2024.",
+"media": "Fan-favorite personality with a visible following in Minnesota."
+},
+"src": [
+"https://africa.espn.com/nba/story/_/id/49175343/hornets-trade-ball-timberwolves-reid-picks",
+"https://www.nbcsports.com/fantasy/basketball/player-news/2026-06-25/shams-naz-reid-headed-to-hornets-in-lamelo-trade"
+],
+"checked": true
+},
+"Andrew Wiggins": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.5,
+"security": 0.85,
+"ego": 0.25,
+"media": 0.15,
+"work": 0.45,
+"temper": 0.15
+},
+"evidence": {
+"loyalty": "Signed long extensions with Minnesota (2017) and Golden State (2022), and re-upped with Miami in 2026.",
+"money": "Opted in and extended with Miami for 3-yr/$64M in June 2026 rather than test free agency.",
+"security": "Opted into his $30M option and added a 3-year extension in 2026.",
+"ego": "Accepted a secondary two-way role on Golden State's 2022 title team.",
+"media": "Famously private and low-key with the media.",
+"work": "Faced long-running criticism over effort/motor early in his career before his Golden State turnaround.",
+"temper": "Very few technicals or altercations."
+},
+"src": [
+"https://www.thescore.com/nba/news/3554797/report-wiggins-signing-new-3-year-64-m-deal-with-heat",
+"https://www.nbcsports.com/fantasy/basketball/player-news/2026-06-29/report-heat-andrew-wiggins-agree-to-3-year-deal"
+],
+"checked": true
+},
+"Goga Bitadze": {
+"traits": {
+"loyalty": 0.65,
+"money": 0.3,
+"security": 0.55,
+"ego": 0.15
+},
+"evidence": {
+"loyalty": "Has re-signed with Orlando since joining in 2023.",
+"money": "Re-signed with Orlando on modest backup-center deals.",
+"security": "Has taken multi-year deals with Orlando.",
+"ego": "Has accepted a third-string/backup center role."
+},
+"src": [
+"https://eurohoops.net/en/nba-news/1462832/goga-bitadze-orlando-magic-nba",
+"https://en.wikipedia.org/wiki/Goga_Bitadze"
+],
+"checked": true
+},
+"Nikola Vučević": {
+"traits": {
+"loyalty": 0.65,
+"money": 0.25,
+"security": 0.3,
+"ego": 0.4,
+"media": 0.4
+},
+"evidence": {
+"loyalty": "Spent nine seasons in Orlando, then returned there in July 2026 after his Chicago stint.",
+"money": "Returned to Orlando on a cheap one-year deal in July 2026.",
+"security": "Took a one-year contract at age 35 in 2026.",
+"ego": "Has been a featured big but accepted a reduced role on his return to Orlando.",
+"media": "Outspoken at times in interviews but not a spotlight seeker."
+},
+"src": [
+"https://www.nba.com/news/nikola-vucevic-returning-to-magic-on-1-year-deal",
+"https://heavy.com/sports/nba/orlando-magic/sign-franchise-icon-free-agent-deal/"
+],
+"checked": true
+},
+"Jaxson Hayes": {
+"traits": {
+"loyalty": 0.35,
+"money": 0.35,
+"security": 0.45,
+"ego": 0.15
+},
+"evidence": {
+"loyalty": "Left the Lakers for Utah in July 2026 free agency after three seasons in LA.",
+"money": "Signed a small 2-yr/$12M deal with Utah in 2026.",
+"security": "Took a two-year deal in 2026.",
+"ego": "Has accepted a backup-center role."
+},
+"src": [
+"https://kutv.com/sports/nba/utah-jazz-sign-former-laker-center-jaxson-hayes-to-two-year-12-million-deal",
+"https://www.deseret.com/sports/2026/07/01/utah-jazz-signing-center-jaxson-hayes-former-lakers/"
+],
+"checked": true
+},
+"Tari Eason": {
+"traits": {
+"loyalty": 0.65,
+"money": 0.5,
+"security": 0.75,
+"ego": 0.25
+},
+"evidence": {
+"loyalty": "Re-signed with drafting team Houston in 2026 restricted free agency.",
+"money": "Did not take a rookie extension in 2025, then signed a 5-yr/$81.5M deal in 2026.",
+"security": "Took a 5-year deal with Houston in 2026.",
+"ego": "Has accepted an energy bench role behind starters."
+},
+"src": [
+"https://www.tsn.ca/nba/article/report-eason-returning-to-rockets-on-five-year-815m-deal-n1-49253596/",
+"https://www.nba.com/news/tari-eason-free-agency-2026"
+],
+"checked": true
+},
+"Tobias Harris": {
+"traits": {
+"loyalty": 0.25,
+"money": 0.55,
+"winning": 0.6,
+"security": 0.45,
+"ego": 0.3,
+"media": 0.4,
+"temper": 0.15,
+"lead": 0.6
+},
+"evidence": {
+"loyalty": "Has played for seven teams; left Philadelphia (2024) and Detroit (2026) in free agency.",
+"money": "Signed a 5-yr/$180M deal with Philadelphia in 2019 and a 2-yr/$52M with Detroit in 2024.",
+"winning": "Joined the Finals-runner-up Spurs on a smaller 2-yr/$31M deal in July 2026.",
+"security": "Has taken two-year deals in 2024 and 2026.",
+"ego": "Accepted a complementary role next to young stars in Detroit and San Antonio.",
+"media": "Engaged with media and community work.",
+"temper": "Very few technicals or ejections.",
+"lead": "Described as a veteran leader for Detroit's young core in 2024-26."
+},
+"src": [
+"https://www.espn.com/nba/story/_/id/49240686/sources-spurs-land-2-year-31m-deal-tobias-harris",
+"https://bleacherreport.com/articles/25429816-tobias-harris-reportedly-lands-spurs-contract-leaves-pistons-amid-nba-free-agency-rumors"
+],
+"checked": true
+},
+"Yaxel Lendeborg": {
+"traits": {
+"work": 0.75
+},
+"evidence": {
+"work": "Worked his way from junior college to the No. 11 pick in the 2026 draft."
+},
+"src": [
+"https://www.nbcbayarea.com/nba/golden-state-warriors/yaxel-lendeborg-journey-junior-college/4145210/",
+"https://www.nbcsports.com/fantasy/basketball/player-news/2026-06-23/golden-state-drafts-yaxel-lendeborg-with-11th-pick"
+],
+"checked": true
+},
+"Paul George": {
+"traits": {
+"loyalty": 0.15,
+"money": 0.7,
+"winning": 0.45,
+"security": 0.75,
+"ego": 0.65,
+"media": 0.9,
+"coach": 0.55,
+"temper": 0.35
+},
+"evidence": {
+"loyalty": "Pushed his way out of Indiana (2017) and Oklahoma City (2019), then left the Clippers in 2024 free agency.",
+"money": "Left the Clippers in 2024 for a 4-yr/$212M max with Philadelphia.",
+"winning": "Has chased contender pairings (OKC, Clippers) but left LA for the max in 2024.",
+"security": "Left the Clippers in 2024 after they would not guarantee a fourth year.",
+"ego": "Nine-time All-Star who has demanded star treatment and moves.",
+"media": "Hosts the 'Podcast P with Paul George' show.",
+"coach": "No major public coach clashes despite many team changes.",
+"temper": "Moderate technical-foul totals as a star wing."
+},
+"src": [
+"https://nba.com/celtics/news/press-release-20260706-celtics-acquire-nine-time-nba-all-star-paul-george-and-future-draft-picks",
+"https://whyy.org/articles/jaylen-brown-philadelphia-76ers-paul-george/"
+],
+"checked": true
+},
+"Duncan Robinson": {
+"traits": {
+"loyalty": 0.6,
+"money": 0.5,
+"security": 0.7,
+"ego": 0.2,
+"media": 0.5,
+"work": 0.8,
+"temper": 0.15
+},
+"evidence": {
+"loyalty": "Spent seven seasons with Miami after going undrafted, then moved home to Detroit via 2025 sign-and-trade.",
+"money": "Signed a 5-yr/$90M deal with Miami in 2021 and a 3-yr/$48M with Detroit in 2025.",
+"security": "Took multi-year deals in 2021 and 2025.",
+"ego": "Accepted falling out of Miami's rotation in 2022-23 and worked back into a role.",
+"media": "Has hosted his own podcast and engages with media.",
+"work": "Went from Division III and undrafted to one of the NBA's top shooters.",
+"temper": "Rarely picks up technicals."
+},
+"src": [
+"https://africa.espn.com/nba/story/_/id/45633260/sources-pistons-duncan-robinson-agree-3-year-48m-deal",
+"https://www.si.com/college/michigan/basketball/former-michigan-sharpshooter-headed-home-after-signing-with-detroit-pistons"
+],
+"checked": true
+},
+"Coby White": {
+"traits": {
+"loyalty": 0.55,
+"money": 0.5,
+"security": 0.55,
+"ego": 0.4,
+"media": 0.35,
+"work": 0.75,
+"temper": 0.2
+},
+"evidence": {
+"loyalty": "Spent seven seasons with Chicago, then re-signed with Charlotte in June 2026.",
+"money": "Re-signed with Charlotte for 3-yr/$74M in June 2026.",
+"security": "Chose a three-year term in 2026.",
+"ego": "Moved between bench and lead-guard roles in Chicago.",
+"media": "Moderate public profile.",
+"work": "Finished second in Most Improved Player voting in 2024 after a major leap.",
+"temper": "Few technicals or altercations."
+},
+"src": [
+"https://www.nba.com/hornets/news/charlotte-hornets-re-sign-coby-white",
+"https://thescore.com/nba/news/3555772"
+],
+"checked": true
+},
+"Bones Hyland": {
+"traits": {
+"loyalty": 0.4,
+"money": 0.3,
+"security": 0.25,
+"ego": 0.6,
+"media": 0.6
+},
+"evidence": {
+"loyalty": "Has been with Denver, the Clippers and Minnesota; re-signed with Minnesota in 2026.",
+"money": "Re-signed with Minnesota on a one-year deal after a 2025 two-way contract.",
+"security": "Has taken one-year and two-way deals in 2025-26.",
+"ego": "Was reported frustrated with his role in Denver before the 2023 trade.",
+"media": "Outspoken, active presence on social media."
+},
+"src": [
+"https://www.nba.com/timberwolves/news/timberwolves-re-sign-bones-hyland",
+"https://www.foxsports.com/articles/nba/timberwolves-sign-bones-hyland-to-2way-contract-and-give-jaylen-clark-a-new-deal"
+],
+"checked": true
+},
+"Alex Caruso": {
+"traits": {
+"loyalty": 0.55,
+"money": 0.45,
+"winning": 0.6,
+"security": 0.8,
+"ego": 0.1,
+"media": 0.5,
+"work": 0.85,
+"coach": 0.8,
+"temper": 0.35,
+"lead": 0.65
+},
+"evidence": {
+"loyalty": "Left the Lakers for Chicago in 2021 free agency, later traded to OKC (2024) where he extended.",
+"money": "Took Chicago's 4-yr/$37M offer in 2021 when the Lakers offered less.",
+"winning": "Won titles with the Lakers (2020) and Thunder (2025) and extended with contender OKC.",
+"security": "Signed a 4-yr/$81M extension with OKC in Dec 2024.",
+"ego": "Undrafted 2016 player who embraces a bench defensive role.",
+"media": "Cult-hero fan following ('Carushow') with moderate media presence.",
+"work": "Two-time All-Defensive player known for effort and hustle.",
+"coach": "Praised by coaches as a selfless, coachable role player.",
+"temper": "Plays physically and draws occasional technicals.",
+"lead": "Veteran voice on OKC's young title team."
+},
+"src": [
+"https://www.basketball-reference.com/players/c/carusal01.html"
+],
+"checked": true
+},
+"Mitchell Robinson": {
+"traits": {
+"loyalty": 0.4,
+"money": 0.6,
+"winning": 0.3,
+"security": 0.6,
+"ego": 0.3,
+"media": 0.3
+},
+"evidence": {
+"loyalty": "Left the champion Knicks for rival Boston in July 2026 after eight seasons in New York.",
+"money": "Signed a 3-yr/$47.4M deal with Boston in 2026 free agency.",
+"winning": "Left the reigning-champion Knicks for Boston in 2026.",
+"security": "Took a 3-year guaranteed deal in 2026.",
+"ego": "Has accepted a defensive/rebounding center role without offensive demands.",
+"media": "Low-key media profile."
+},
+"src": [
+"https://abc7ny.com/post/nba-free-agency-mitchell-robinson-return-new-york-knicks-signs-boston-celtics-sources-tell-espn/19429069/",
+"https://abc7ny.com/post/sources-mitchell-robinson-celtics-agree-3-year-474m-deal/19429053/"
+],
+"checked": true
+},
+"Jalen Suggs": {
+"traits": {
+"loyalty": 0.75,
+"money": 0.6,
+"security": 0.85,
+"ego": 0.35,
+"work": 0.8
+},
+"evidence": {
+"loyalty": "Extended with drafting team Orlando in 2024.",
+"money": "Signed a 5-yr/$150.5M rookie extension in July 2024.",
+"security": "Took a 5-year extension at the first opportunity in 2024.",
+"ego": "Embraced a defense-first role beside Banchero and Wagner.",
+"work": "Known for defensive intensity; All-Defensive second team in 2023-24."
+},
+"src": [
+"https://www.basketball-reference.com/players/s/suggsja01.html"
+],
+"checked": true
+},
+"John Collins": {
+"traits": {
+"loyalty": 0.35,
+"money": 0.65,
+"security": 0.55,
+"ego": 0.5,
+"media": 0.4,
+"temper": 0.2
+},
+"evidence": {
+"loyalty": "Has moved from Atlanta to Utah (2023) to the Clippers (2025) to Detroit in 2026 free agency.",
+"money": "Declined an Atlanta rookie extension in 2020 to seek a bigger deal, then signed 5-yr/$125M in 2021.",
+"security": "Took a 3-yr/$51M deal with Detroit in 2026.",
+"ego": "Was reported unhappy with his shrinking role in Atlanta before the 2023 trade.",
+"media": "Moderate media and social presence.",
+"temper": "Few technicals or altercations."
+},
+"src": [
+"https://www.thescore.com/nba/news/3561011/report-pistons-signing-john-collins-to-3-year-51-m-deal",
+"https://abc7.com/post/sources-pistons-land-potential-starting-pf-john-collins/19428305/"
+],
+"checked": true
+},
+"Aaron Gordon": {
+"traits": {
+"loyalty": 0.5,
+"money": 0.45,
+"winning": 0.6,
+"security": 0.7,
+"ego": 0.25,
+"media": 0.5,
+"work": 0.8,
+"coach": 0.7
+},
+"evidence": {
+"loyalty": "Asked out of Orlando in 2021 after seven seasons, then extended long-term with Denver.",
+"money": "Signed a 4-yr/$87.5M extension with Denver in 2021.",
+"winning": "Moved from rebuilding Orlando to contender Denver in 2021 and won the 2023 title.",
+"security": "Took an early 4-year extension with Denver in 2021.",
+"ego": "Accepted a lower-usage role next to Jokic and Murray in Denver.",
+"media": "Well known from dunk contests with a solid public profile.",
+"work": "Reputation for elite conditioning and physical preparation.",
+"coach": "Thrived in a defined role under Michael Malone with no reported clashes."
+},
+"src": [
+"https://www.basketball-reference.com/players/g/gordoaa01.html"
+],
+"checked": true
+},
+"Keldon Johnson": {
+"traits": {
+"loyalty": 0.85,
+"money": 0.4,
+"security": 0.85,
+"ego": 0.2,
+"media": 0.4,
+"work": 0.7
+},
+"evidence": {
+"loyalty": "Has spent his entire career (since 2019) with San Antonio.",
+"money": "Signed a 4-yr/$80M rookie extension with the Spurs in 2022.",
+"security": "Took the 4-year extension at the first opportunity in 2022.",
+"ego": "Moved from starter to bench sparkplug without complaint as the Spurs added Wembanyama and others.",
+"media": "Moderate, upbeat media presence.",
+"work": "Known for high-energy play and consistent effort."
+},
+"src": [],
+"checked": false
+},
+"Miles McBride": {
+"traits": {
+"loyalty": 0.8,
+"money": 0.2,
+"security": 0.8,
+"ego": 0.15,
+"work": 0.7,
+"temper": 0.2
+},
+"evidence": {
+"loyalty": "Has spent his whole career with the Knicks since the 2021 draft.",
+"money": "Signed a team-friendly 3-yr/$13M extension with New York in Dec 2023.",
+"security": "Took an early, small multi-year extension in 2023.",
+"ego": "Has accepted a backup guard role.",
+"work": "Second-round pick who earned rotation minutes through defense.",
+"temper": "Few technicals."
+},
+"src": [
+"https://www.basketball-reference.com/players/m/mcbrimi01.html"
+],
+"checked": true
+},
+"Davion Mitchell": {
+"traits": {
+"loyalty": 0.4,
+"ego": 0.15,
+"work": 0.8
+},
+"evidence": {
+"loyalty": "Traded from Sacramento (2024) and Toronto (2025) before landing in Miami.",
+"ego": "Has embraced a defensive stopper role off the bench.",
+"work": "Nicknamed 'Off Night' for relentless on-ball defense."
+},
+"src": [
+"https://www.basketball-reference.com/players/m/mitchda01.html"
+],
+"checked": true
+},
+"Anfernee Simons": {
+"traits": {
+"loyalty": 0.5,
+"security": 0.7,
+"ego": 0.45,
+"media": 0.3
+},
+"evidence": {
+"loyalty": "Spent seven seasons in Portland before being traded to Boston in 2025.",
+"security": "Signed a 4-yr/$100M deal with Portland in 2021.",
+"ego": "Has shifted between sixth-man and lead-scorer roles.",
+"media": "Relatively low-key media profile."
+},
+"src": [
+"https://www.nba.com/news/celtics-blazers-trade-jrue-holiday-anfernee-simons",
+"https://www.basketball-reference.com/players/s/simonan01.html"
+],
+"checked": true
+},
+"Ryan Kalkbrenner": {
+"traits": {
+"work": 0.7
+},
+"evidence": {
+"work": "Spent five college seasons at Creighton and won four Big East Defensive Player of the Year awards."
+},
+"src": [],
+"checked": false
+},
+"Quentin Grimes": {
+"traits": {
+"loyalty": 0.3,
+"money": 0.55,
+"security": 0.2,
+"ego": 0.45
+},
+"evidence": {
+"loyalty": "Has moved from New York (2024 trade) to Dallas, Philadelphia and the Lakers in 2026 free agency.",
+"money": "Signed his one-year qualifying offer with Philadelphia in 2025 to reach unrestricted free agency.",
+"security": "Bet on himself with a one-year qualifying offer in 2025 instead of a long-term deal.",
+"ego": "Was reported unhappy with his reduced role in New York before the 2024 trade."
+},
+"src": [
+"https://www.thescore.com/nba/news/3561117",
+"https://www.basketball-reference.com/players/g/grimequ01.html"
+],
+"checked": true
+},
+"Jalen Smith": {
+"traits": {
+"loyalty": 0.3,
+"security": 0.6,
+"ego": 0.2
+},
+"evidence": {
+"loyalty": "Has played for Phoenix, Indiana and Chicago, joining the Bulls in 2024 free agency.",
+"security": "Signed a 3-year deal with Chicago in 2024.",
+"ego": "Has accepted a backup-big role."
+},
+"src": [],
+"checked": false
+}
+}
+}

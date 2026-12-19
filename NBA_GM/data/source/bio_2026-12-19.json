@@ -1,0 +1,5650 @@
+{
+"meta": {
+"built": "2026-12-19",
+"by": "data/tools/build_bio.py"
+},
+"roster": {
+"Payton Pritchard": {
+"bd": "1998-01-28",
+"ht": 185,
+"wt": 88,
+"ws": 193.0,
+"wsS": "meas",
+"wsE": "2016 Nike Hoop Summit (USA team), DraftExpress measurements",
+"wsU": "https://www.draftexpress.com/article/2016-Nike-Hoop-Summit-USA-Junior-National-Select-Team-Measurements-5428/"
+},
+"Sam Hauser": {
+"bd": "1997-12-08",
+"ht": 201,
+"wt": 98,
+"ws": 206.4,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 200.0,
+"reach": 259.1
+},
+"Baylor Scheierman": {
+"bd": "2000-09-26",
+"ht": 198,
+"wt": 93,
+"ws": 203.8,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 198.8,
+"reach": 260.4
+},
+"Luka Garza": {
+"bd": "1998-12-27",
+"ht": 208,
+"wt": 110,
+"ws": 217.2,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 208.3,
+"reach": 273.1
+},
+"Hugo González": {
+"bd": "2006-02-05",
+"ht": 198,
+"wt": 91,
+"ws": 210.2,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 198.8,
+"reach": 257.8
+},
+"Derrick White": {
+"bd": "1994-07-02",
+"ht": 193,
+"wt": 86,
+"ws": 201.9,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 191.1,
+"reach": 257.8
+},
+"Neemias Queta": {
+"bd": "1999-07-13",
+"ht": 213,
+"wt": 112,
+"ws": 223.5,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 211.5,
+"reach": 285.8
+},
+"Jayson Tatum": {
+"bd": "1998-03-03",
+"ht": 203,
+"wt": 95,
+"ws": 210.8,
+"wsS": "meas",
+"wsE": "2016 Nike Hoop Summit (USA team), DraftExpress measurements",
+"wsU": "https://www.draftexpress.com/article/2016-Nike-Hoop-Summit-USA-Junior-National-Select-Team-Measurements-5428/"
+},
+"Jordan Walsh": {
+"bd": "2004-03-03",
+"ht": 198,
+"wt": 93,
+"ws": 217.8,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 197.5,
+"reach": 271.8
+},
+"Paul George": {
+"bd": "1990-05-02",
+"ht": 203,
+"wt": 104,
+"ws": 211.5,
+"wsS": "cmb",
+"wsY": 2010,
+"hb": 202.6,
+"reach": 271.8
+},
+"Mitchell Robinson": {
+"bd": "1998-04-01",
+"ht": 213,
+"wt": 109,
+"ws": 223.5,
+"wsS": "meas",
+"wsE": "June 2017 USA Basketball U19 tryouts, per NBADraft.net",
+"wsU": "https://www.nbadraft.net/?p=78390"
+},
+"Ron Harper Jr.": {
+"bd": "2000-04-12",
+"ht": 196,
+"wt": 106,
+"ws": 216.5,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 193.0,
+"reach": 268.0
+},
+"Chris Cenac Jr.": {
+"bd": "2007-02-01",
+"ht": 211,
+"wt": 109
+},
+"Mike Conley": {
+"bd": "1987-10-11",
+"ht": 185,
+"wt": 79,
+"ws": 197.5,
+"wsS": "cmb",
+"wsY": 2007,
+"hb": 180.3,
+"reach": 240.0
+},
+"Devin Carter": {
+"bd": "2002-03-18",
+"ht": 188,
+"wt": 88,
+"ws": 205.1,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 188.6,
+"reach": 248.9
+},
+"Dillon Mitchell": {
+"bd": "2003-10-03",
+"ht": 203,
+"wt": 93,
+"ws": 209.6,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 200.0,
+"reach": 265.4
+},
+"Amari Williams": {
+"bd": "2002-01-28",
+"ht": 211,
+"wt": 113
+},
+"Julius Randle": {
+"bd": "1994-11-29",
+"ht": 206,
+"wt": 113,
+"ws": 213.4,
+"wsS": "cmb",
+"wsY": 2014,
+"hb": 202.6,
+"reach": 268.0
+},
+"Day'Ron Sharpe": {
+"bd": "2001-11-06",
+"ht": 208,
+"wt": 120
+},
+"Noah Clowney": {
+"bd": "2004-07-14",
+"ht": 208,
+"wt": 95
+},
+"Michael Porter Jr.": {
+"bd": "1998-06-29",
+"ht": 208,
+"wt": 99,
+"ws": 214.0,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 207.0,
+"reach": 275.6
+},
+"Keon Ellis": {
+"bd": "2000-01-08",
+"ht": 193,
+"wt": 79,
+"ws": 204.5,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 191.8,
+"reach": 259.1
+},
+"Mikel Brown Jr.": {
+"bd": "2006-04-03",
+"ht": 196,
+"wt": 86
+},
+"Moritz Wagner": {
+"bd": "1997-04-26",
+"ht": 211,
+"wt": 111,
+"ws": 213.4,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 209.6,
+"reach": 274.3
+},
+"Danny Wolf": {
+"bd": "2004-05-05",
+"ht": 211,
+"wt": 113,
+"ws": 219.1,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 209.6,
+"reach": 276.9
+},
+"Egor Dëmin": {
+"bd": "2006-03-03",
+"ht": 203,
+"wt": 91,
+"ws": 208.9,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 203.8,
+"reach": 268.0
+},
+"Chaney Johnson": {
+"bd": "2002-06-20",
+"ht": 201,
+"wt": 100
+},
+"Nolan Traoré": {
+"bd": "2006-05-28",
+"ht": 190,
+"wt": 84,
+"ws": 203.2,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 190.5,
+"reach": 257.8
+},
+"Josh Minott": {
+"bd": "2002-11-25",
+"ht": 203,
+"wt": 93
+},
+"Terance Mann": {
+"bd": "1996-10-18",
+"ht": 198,
+"wt": 98,
+"ws": 202.6,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 194.9,
+"reach": 256.5
+},
+"Grant Nelson": {
+"bd": "2002-03-18",
+"ht": 213,
+"wt": 98,
+"ws": 213.4,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 208.3,
+"reach": 276.9
+},
+"Drake Powell": {
+"bd": "2005-09-08",
+"ht": 196,
+"wt": 88,
+"ws": 213.4,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 196.2,
+"reach": 261.6
+},
+"Ben Saraf": {
+"bd": "2006-04-14",
+"ht": 198,
+"wt": 91,
+"ws": 205.0,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 198.1,
+"reach": 254.0
+},
+"Joshua Jefferson": {
+"bd": "2003-11-21",
+"ht": 206,
+"wt": 109,
+"ws": 210.2,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 202.6,
+"reach": 265.4
+},
+"Tyler Bilodeau": {
+"bd": "2004-04-17",
+"ht": 206,
+"wt": 104,
+"ws": 215.3,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 201.3,
+"reach": 271.8
+},
+"Jalen Brunson": {
+"bd": "1996-08-31",
+"ht": 188,
+"wt": 86,
+"ws": 193.0,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 185.4,
+"reach": 243.8
+},
+"Landry Shamet": {
+"bd": "1997-03-13",
+"ht": 196,
+"wt": 86,
+"ws": 200.0,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 193.0,
+"reach": 254.0
+},
+"Mikal Bridges": {
+"bd": "1996-08-30",
+"ht": 198,
+"wt": 95,
+"ws": 214.6,
+"wsS": "meas",
+"wsE": "2013 Kevin Durant Skills Academy, per NBADraft.net profile",
+"wsU": "https://www.nbadraft.net/players/mikal-bridges"
+},
+"Karl-Anthony Towns": {
+"bd": "1995-11-15",
+"ht": 213,
+"wt": 112,
+"ws": 222.2,
+"wsS": "meas",
+"wsE": "2014 Nike Hoop Summit, DraftExpress measurements",
+"wsU": "https://www.draftexpress.com/article/2014-Nike-Hoop-Summit-International-Measurements-4437/"
+},
+"Miles McBride": {
+"bd": "2000-09-08",
+"ht": 188,
+"wt": 88,
+"ws": 205.1,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 185.4,
+"reach": 252.7
+},
+"Tyler Kolek": {
+"bd": "2001-03-27",
+"ht": 188,
+"wt": 88,
+"ws": 189.9,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 186.1,
+"reach": 241.3
+},
+"OG Anunoby": {
+"bd": "1997-07-17",
+"ht": 201,
+"wt": 109,
+"ws": 219.1,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 198.8,
+"reach": 273.1
+},
+"Andre Drummond": {
+"bd": "1993-08-10",
+"ht": 211,
+"wt": 127,
+"ws": 229.2,
+"wsS": "cmb",
+"wsY": 2012,
+"hb": 207.6,
+"reach": 278.1
+},
+"Josh Hart": {
+"bd": "1995-03-06",
+"ht": 196,
+"wt": 98,
+"ws": 203.8,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 192.4,
+"reach": 256.5
+},
+"Jose Alvarado": {
+"bd": "1998-04-12",
+"ht": 183,
+"wt": 81
+},
+"Jordan Clarkson": {
+"bd": "1992-06-07",
+"ht": 196,
+"wt": 88,
+"ws": 203.2,
+"wsS": "cmb",
+"wsY": 2014,
+"hb": 191.1,
+"reach": 248.9
+},
+"James Wiseman": {
+"bd": "2001-03-31",
+"ht": 211,
+"wt": 109
+},
+"Mohamed Diawara": {
+"bd": "2005-04-29",
+"ht": 206,
+"wt": 102
+},
+"Pacôme Dadiet": {
+"bd": "2005-07-27",
+"ht": 206,
+"wt": 95,
+"ws": 205.7,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 202.6,
+"reach": 273.1
+},
+"Dalton Knecht": {
+"bd": "2001-04-19",
+"ht": 198,
+"wt": 98,
+"ws": 205.7,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 196.2,
+"reach": 262.9
+},
+"Tyler Nickel": {
+"bd": "2003-09-05",
+"ht": 201,
+"wt": 100,
+"ws": 204.5,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 198.1,
+"reach": 260.4
+},
+"Jaden Akins": {
+"bd": "2003-02-25",
+"ht": 193,
+"wt": 88
+},
+"Anfernee Simons": {
+"bd": "1999-06-08",
+"ht": 190,
+"wt": 91,
+"ws": 206.4,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 188.6,
+"reach": 252.7
+},
+"Kentavious Caldwell-Pope": {
+"bd": "1993-02-18",
+"ht": 196,
+"wt": 93,
+"ws": 203.2,
+"wsS": "cmb",
+"wsY": 2013,
+"hb": 194.3,
+"reach": 255.3
+},
+"Tyrese Maxey": {
+"bd": "2000-11-04",
+"ht": 188,
+"wt": 91,
+"ws": 198.1,
+"wsS": "rep",
+"wsE": "NBADraft.net 2019 Hoop Summit recap scout note \"nearly 6'6\" wingspan\"; Sportskeeda attributes 6'6\" to the 2020 (team-site) NBA Draft Combine",
+"wsU": "https://www.nbadraft.net/?p=369315"
+},
+"VJ Edgecombe": {
+"bd": "2005-07-30",
+"ht": 193,
+"wt": 86,
+"ws": 201.9,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 193.0,
+"reach": 257.8
+},
+"Jabari Walker": {
+"bd": "2002-07-30",
+"ht": 201,
+"wt": 108,
+"ws": 210.2,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 200.0,
+"reach": 266.7
+},
+"LeBron James": {
+"bd": "1984-12-30",
+"ht": 206,
+"wt": 113,
+"ws": 214.0,
+"wsS": "cmb",
+"wsY": 2003,
+"hb": 201.3,
+"reach": 269.9
+},
+"Labaron Philon Jr.": {
+"bd": "2005-11-24",
+"ht": 193,
+"wt": 80,
+"ws": 198.8,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 189.2,
+"reach": 252.7
+},
+"Jaylen Brown": {
+"bd": "1996-10-24",
+"ht": 198,
+"wt": 101,
+"ws": 212.7,
+"wsS": "cmb",
+"wsY": 2016,
+"hb": 196.2,
+"reach": 260.4
+},
+"Joel Embiid": {
+"bd": "1994-03-16",
+"ht": 213,
+"wt": 122,
+"ws": 228.0,
+"wsS": "meas",
+"wsE": "2014 pre-draft workout measurements (skipped combine) acquired by ESPN's Chad Ford, per theScore",
+"wsU": "https://www.thescore.com/nba/news/508577"
+},
+"Dean Wade": {
+"bd": "1996-11-20",
+"ht": 206,
+"wt": 103
+},
+"Adem Bona": {
+"bd": "2003-03-28",
+"ht": 208,
+"wt": 107,
+"ws": 222.9,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 203.8,
+"reach": 274.3
+},
+"Justin Edwards": {
+"bd": "2003-12-16",
+"ht": 201,
+"wt": 98,
+"ws": 208.3,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 198.1,
+"reach": 260.4
+},
+"Tacko Fall": {
+"bd": "1995-12-10",
+"ht": 229,
+"wt": 141,
+"ws": 249.6,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 226.7,
+"reach": 311.1
+},
+"Dominick Barlow": {
+"bd": "2003-05-26",
+"ht": 206,
+"wt": 102,
+"ws": 221.0,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 205.1,
+"reach": 275.6
+},
+"Rayan Rupert": {
+"bd": "2004-05-31",
+"ht": 201,
+"wt": 93,
+"ws": 218.4,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 198.1,
+"reach": 269.2
+},
+"Caleb Love": {
+"bd": "2001-09-27",
+"ht": 190,
+"wt": 96
+},
+"Ariel Hukporti": {
+"bd": "2002-04-12",
+"ht": 213,
+"wt": 112,
+"ws": 219.7,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 210.2,
+"reach": 281.9
+},
+"Ja'Kobe Walter": {
+"bd": "2004-09-04",
+"ht": 193,
+"wt": 82,
+"ws": 208.3,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 193.7,
+"reach": 260.4
+},
+"Jamison Battle": {
+"bd": "2001-05-10",
+"ht": 201,
+"wt": 100
+},
+"Jamal Shead": {
+"bd": "2002-06-24",
+"ht": 185,
+"wt": 91,
+"ws": 190.5,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 183.5,
+"reach": 243.8
+},
+"Allen Graves": {
+"bd": "2006-07-28",
+"ht": 206,
+"wt": 102,
+"ws": 213.4,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 202.6,
+"reach": 270.5
+},
+"Jakob Poeltl": {
+"bd": "1995-10-15",
+"ht": 213,
+"wt": 115,
+"ws": 220.3,
+"wsS": "cmb",
+"wsY": 2016,
+"hb": 214.0,
+"reach": 283.2
+},
+"Alijah Martin": {
+"bd": "2001-12-26",
+"ht": 188,
+"wt": 95,
+"ws": 201.9,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 186.7,
+"reach": 252.7
+},
+"Immanuel Quickley": {
+"bd": "1999-06-17",
+"ht": 188,
+"wt": 86,
+"ws": 203.8,
+"wsS": "cmb",
+"wsY": 2020,
+"hb": 188.0,
+"reach": 251.5
+},
+"Collin Murray-Boyles": {
+"bd": "2005-06-10",
+"ht": 201,
+"wt": 111,
+"ws": 215.3,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 199.4,
+"reach": 269.2
+},
+"Scottie Barnes": {
+"bd": "2001-08-01",
+"ht": 203,
+"wt": 108,
+"ws": 220.3,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 200.7,
+"reach": 274.3
+},
+"Trayce Jackson-Davis": {
+"bd": "2000-02-22",
+"ht": 206,
+"wt": 111,
+"ws": 215.9,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 203.8,
+"reach": 269.2
+},
+"RJ Barrett": {
+"bd": "2000-06-14",
+"ht": 198,
+"wt": 97,
+"ws": 208.3,
+"wsS": "meas",
+"wsE": "2017 Nike Hoop Summit (World team), DraftExpress measurements",
+"wsU": "https://www.draftexpress.com/article/2017-nike-hoop-summit-world-select-team-measurements-5854/"
+},
+"Kyle Anderson": {
+"bd": "1993-09-20",
+"ht": 203,
+"wt": 104,
+"ws": 220.3,
+"wsS": "cmb",
+"wsY": 2014,
+"hb": 201.9,
+"reach": 273.1
+},
+"Jaden Bradley": {
+"bd": "2003-09-14",
+"ht": 190,
+"wt": 91,
+"ws": 198.8,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 189.2,
+"reach": 243.8
+},
+"Malachi Smith": {
+"bd": "1999-12-06",
+"ht": 193,
+"wt": 93
+},
+"Kawhi Leonard": {
+"bd": "1991-06-29",
+"ht": 198,
+"wt": 102,
+"ws": 221.0,
+"wsS": "cmb",
+"wsY": 2011,
+"hb": 198.1,
+"reach": 269.2
+},
+"Nate Bittle": {
+"bd": "2003-06-03",
+"ht": 213,
+"wt": 115
+},
+"Kevin McCullar Jr.": {
+"bd": "2001-03-15",
+"ht": 198,
+"wt": 95,
+"ws": 205.7,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 196.2,
+"reach": 261.6
+},
+"Matas Buzelis": {
+"bd": "2004-10-13",
+"ht": 203,
+"wt": 89,
+"ws": 208.3,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 205.1,
+"reach": 268.0
+},
+"Tre Jones": {
+"bd": "2000-01-08",
+"ht": 185,
+"wt": 86,
+"ws": 193.0,
+"wsS": "meas",
+"wsE": "USA Basketball October minicamp (2017), per NBADraft.net 2018 Hoop Summit preview",
+"wsU": "https://www.nbadraft.net/?p=90342"
+},
+"Isaac Okoro": {
+"bd": "2001-01-26",
+"ht": 193,
+"wt": 102
+},
+"Josh Giddey": {
+"bd": "2002-10-10",
+"ht": 201,
+"wt": 97,
+"ws": 203.2,
+"wsS": "rep",
+"wsE": "NBA.com 2021 draft profile (Synergy): \"Listed at 6'8 ... an even wingspan\" (no number given)",
+"wsU": "https://www.nba.com/draft/2021/prospects/josh-giddey"
+},
+"Noa Essengue": {
+"bd": "2006-12-18",
+"ht": 203,
+"wt": 88,
+"ws": 215.9,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 208.3,
+"reach": 279.4
+},
+"Buddy Hield": {
+"bd": "1992-12-17",
+"ht": 193,
+"wt": 100,
+"ws": 206.4,
+"wsS": "cmb",
+"wsY": 2016,
+"hb": 192.4,
+"reach": 256.5
+},
+"Jalen Smith": {
+"bd": "2000-03-16",
+"ht": 203,
+"wt": 111,
+"ws": 219.1,
+"wsS": "cmb",
+"wsY": 2020,
+"hb": 206.4,
+"reach": 279.4
+},
+"Patrick Williams": {
+"bd": "2001-08-26",
+"ht": 198,
+"wt": 107
+},
+"Norman Powell": {
+"bd": "1993-05-25",
+"ht": 190,
+"wt": 98,
+"ws": 210.2,
+"wsS": "cmb",
+"wsY": 2015,
+"hb": 190.5,
+"reach": 260.4
+},
+"Jordan Hawkins": {
+"bd": "2002-04-29",
+"ht": 196,
+"wt": 86,
+"ws": 200.0,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 193.7,
+"reach": 257.8
+},
+"Leonard Miller": {
+"bd": "2003-11-26",
+"ht": 208,
+"wt": 100,
+"ws": 218.4,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 206.4,
+"reach": 270.5
+},
+"Zach Collins": {
+"bd": "1997-11-19",
+"ht": 206,
+"wt": 109,
+"ws": 215.9,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 208.9,
+"reach": 281.9
+},
+"Nic Claxton": {
+"bd": "1999-04-17",
+"ht": 211,
+"wt": 98,
+"ws": 218.4,
+"wsS": "rep",
+"wsE": "theScore 2019 draft bio (\"Wingspan: 7-foot-2\"; measurement source not stated)",
+"wsU": "https://thescore.com/nba/news/1785230"
+},
+"Caleb Wilson": {
+"bd": "2006-07-18",
+"ht": 208,
+"wt": 98,
+"ws": 214.0,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 206.4,
+"reach": 274.3
+},
+"Jaylin Sellers": {
+"bd": "2003-06-03",
+"ht": 196,
+"wt": 93
+},
+"Dailyn Swain": {
+"bd": "2005-07-15",
+"ht": 201,
+"wt": 100,
+"ws": 208.3,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 199.4,
+"reach": 265.4
+},
+"Tobe Awaka": {
+"bd": "2004-01-30",
+"ht": 203,
+"wt": 113,
+"ws": 219.1,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 203.2,
+"reach": 266.7
+},
+"Donovan Mitchell": {
+"bd": "1996-09-07",
+"ht": 188,
+"wt": 98,
+"ws": 208.3,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 186.1,
+"reach": 246.4
+},
+"Tyrese Proctor": {
+"bd": "2004-04-01",
+"ht": 193,
+"wt": 84,
+"ws": 201.3,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 193.7,
+"reach": 255.3
+},
+"Mario Hezonja": {
+"bd": "1995-02-25",
+"ht": 203,
+"wt": 100
+},
+"James Harden": {
+"bd": "1989-08-26",
+"ht": 196,
+"wt": 100,
+"ws": 210.2,
+"wsS": "cmb",
+"wsY": 2009,
+"hb": 193.0,
+"reach": 262.9
+},
+"Jarrett Allen": {
+"bd": "1998-04-21",
+"ht": 206,
+"wt": 110,
+"ws": 226.7,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 205.7,
+"reach": 278.1
+},
+"Meleek Thomas": {
+"bd": "2006-08-06",
+"ht": 196,
+"wt": 84,
+"ws": 200.0,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 190.5,
+"reach": 254.0
+},
+"Peyton Watson": {
+"bd": "2002-09-11",
+"ht": 203,
+"wt": 91,
+"ws": 214.6,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 200.0,
+"reach": 273.1
+},
+"Sam Merrill": {
+"bd": "1996-05-15",
+"ht": 193,
+"wt": 93
+},
+"Thomas Bryant": {
+"bd": "1997-07-31",
+"ht": 206,
+"wt": 112,
+"ws": 228.6,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 207.0,
+"reach": 285.8
+},
+"Craig Porter Jr.": {
+"bd": "2000-02-26",
+"ht": 185,
+"wt": 82
+},
+"Jaylon Tyson": {
+"bd": "2002-12-02",
+"ht": 198,
+"wt": 98,
+"ws": 203.2,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 196.8,
+"reach": 260.4
+},
+"Evan Mobley": {
+"bd": "2001-06-18",
+"ht": 211,
+"wt": 98,
+"ws": 223.5,
+"wsS": "rep",
+"wsE": "NBADraft.net scouting report (\"a 7'4 wingspan\"), event not stated",
+"wsU": "https://www.nbadraft.net/players/evan-mobley"
+},
+"Norchad Omier": {
+"bd": "2001-08-28",
+"ht": 201,
+"wt": 112
+},
+"Zack Austin": {
+"bd": "2001-08-11",
+"ht": 196,
+"wt": 98
+},
+"Khalifa Diop": {
+"bd": "2002-01-15",
+"ht": 211,
+"wt": 105
+},
+"Ernest Udeh Jr.": {
+"bd": "2004-01-08",
+"ht": 211,
+"wt": 121
+},
+"Nae'Qwan Tomlin": {
+"bd": "2000-12-10",
+"ht": 203,
+"wt": 95,
+"ws": 219.7,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 203.8,
+"reach": 276.9
+},
+"Daniss Jenkins": {
+"bd": "2001-08-17",
+"ht": 193,
+"wt": 75
+},
+"John Collins": {
+"bd": "1997-09-23",
+"ht": 206,
+"wt": 103,
+"ws": 211.5,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 203.8,
+"reach": 270.5
+},
+"Javonte Green": {
+"bd": "1993-07-23",
+"ht": 196,
+"wt": 93
+},
+"Paul Reed": {
+"bd": "1999-06-14",
+"ht": 206,
+"wt": 95,
+"ws": 218.4,
+"wsS": "cmb",
+"wsY": 2020,
+"hb": 204.5,
+"reach": 278.1
+},
+"Ausar Thompson": {
+"bd": "2003-01-30",
+"ht": 201,
+"wt": 93,
+"ws": 213.4,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 197.5,
+"reach": 264.2
+},
+"Kevin Huerter": {
+"bd": "1998-08-27",
+"ht": 198,
+"wt": 86,
+"ws": 201.9,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 198.8,
+"reach": 257.8
+},
+"Ron Holland": {
+"bd": "2005-07-07",
+"ht": 203,
+"wt": 93,
+"ws": 210.2,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 199.4,
+"reach": 264.2
+},
+"Cade Cunningham": {
+"bd": "2001-09-25",
+"ht": 198,
+"wt": 100,
+"ws": 214.0,
+"wsS": "rep",
+"wsE": "NBADraft.net scouting report (\"7'0.25 wingspan\"), event not stated",
+"wsU": "https://www.nbadraft.net/players/cade-cunningham"
+},
+"Duncan Robinson": {
+"bd": "1994-04-22",
+"ht": 201,
+"wt": 98
+},
+"Isaiah Joe": {
+"bd": "1999-07-02",
+"ht": 193,
+"wt": 75,
+"ws": 201.9,
+"wsS": "cmb",
+"wsY": 2020,
+"hb": 190.5,
+"reach": 256.5
+},
+"Tolu Smith": {
+"bd": "2000-07-26",
+"ht": 211,
+"wt": 115
+},
+"Chaz Lanier": {
+"bd": "2001-12-19",
+"ht": 190,
+"wt": 93,
+"ws": 205.7,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 192.4,
+"reach": 257.8
+},
+"Elijah Harkless": {
+"bd": "2000-02-03",
+"ht": 190,
+"wt": 88
+},
+"Isaac Jones": {
+"bd": "2000-07-11",
+"ht": 203,
+"wt": 111,
+"ws": 221.0,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 202.6,
+"reach": 274.3
+},
+"Ebuka Okorie": {
+"bd": "2007-04-10",
+"ht": 188,
+"wt": 84,
+"ws": 202.6,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 186.1,
+"reach": 248.9
+},
+"Taurean Prince": {
+"bd": "1994-03-22",
+"ht": 198,
+"wt": 99,
+"ws": 212.1,
+"wsS": "cmb",
+"wsY": 2016,
+"hb": 199.4,
+"reach": 259.1
+},
+"Jalen Duren": {
+"bd": "2003-11-18",
+"ht": 208,
+"wt": 113,
+"ws": 226.1,
+"wsS": "rep",
+"wsE": "NBADraft.net scouting report (\"7'5 wingspan\"), event not stated",
+"wsU": "https://www.nbadraft.net/players/jalen-duren"
+},
+"Ugonna Onyenso": {
+"bd": "2003-09-25",
+"ht": 211,
+"wt": 108,
+"ws": 225.4,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 210.8,
+"reach": 287.0
+},
+"Pascal Siakam": {
+"bd": "1994-04-02",
+"ht": 203,
+"wt": 111,
+"ws": 221.6,
+"wsS": "cmb",
+"wsY": 2016,
+"hb": 203.8,
+"reach": 273.1
+},
+"Quenton Jackson": {
+"bd": "1998-09-15",
+"ht": 193,
+"wt": 78
+},
+"Larry Nance Jr.": {
+"bd": "1993-01-01",
+"ht": 198,
+"wt": 111,
+"ws": 217.2,
+"wsS": "cmb",
+"wsY": 2015,
+"hb": 201.9,
+"reach": 274.3
+},
+"Kelly Oubre Jr.": {
+"bd": "1995-12-09",
+"ht": 203,
+"wt": 95,
+"ws": 219.1,
+"wsS": "cmb",
+"wsY": 2015,
+"hb": 197.5,
+"reach": 260.4
+},
+"Obi Toppin": {
+"bd": "1998-03-04",
+"ht": 206,
+"wt": 100,
+"ws": 218.4,
+"wsS": "rep",
+"wsE": "Wizards 2020 NBA Draft Profile on NBA.com (\"7'2\"\"; measurement source not stated)",
+"wsU": "https://www.nba.com/wizards/2020-nba-draft-profile-obi-toppin"
+},
+"Aaron Nesmith": {
+"bd": "1999-10-16",
+"ht": 196,
+"wt": 98
+},
+"Jarace Walker": {
+"bd": "2003-09-04",
+"ht": 201,
+"wt": 107,
+"ws": 219.7,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 199.4,
+"reach": 265.4
+},
+"Jalen Slawson": {
+"bd": "1999-10-22",
+"ht": 201,
+"wt": 98,
+"ws": 212.7,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 199.4,
+"reach": 269.2
+},
+"Andrew Nembhard": {
+"bd": "2000-01-16",
+"ht": 193,
+"wt": 87,
+"ws": 197.5,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 190.5,
+"reach": 251.5
+},
+"Ivica Zubac": {
+"bd": "1997-03-18",
+"ht": 213,
+"wt": 109,
+"ws": 223.5,
+"wsS": "rep",
+"wsE": "NBADraft.net scouting report (\"Good wingspan (7-4 feet)\"), event not stated",
+"wsU": "https://www.nbadraft.net/players/ivica-zubac"
+},
+"Jay Huff": {
+"bd": "1998-08-25",
+"ht": 216,
+"wt": 109
+},
+"Braden Smith": {
+"bd": "2003-07-25",
+"ht": 183,
+"wt": 77,
+"ws": 191.1,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 178.4,
+"reach": 237.5
+},
+"T.J. McConnell": {
+"bd": "1992-03-25",
+"ht": 185,
+"wt": 86,
+"ws": 188.0,
+"wsS": "cmb",
+"wsY": 2015,
+"hb": 184.2,
+"reach": 245.1
+},
+"Kobe Brown": {
+"bd": "2000-01-01",
+"ht": 201,
+"wt": 113,
+"ws": 215.3,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 199.4,
+"reach": 270.5
+},
+"Tyrese Haliburton": {
+"bd": "2000-02-29",
+"ht": 196,
+"wt": 84
+},
+"Ben Sheppard": {
+"bd": "2001-07-16",
+"ht": 198,
+"wt": 86,
+"ws": 202.6,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 196.2,
+"reach": 254.0
+},
+"Johnny Furphy": {
+"bd": "2004-12-08",
+"ht": 203,
+"wt": 91,
+"ws": 203.2,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 201.9,
+"reach": 265.4
+},
+"Brayden Burries": {
+"bd": "2005-09-18",
+"ht": 193,
+"wt": 93,
+"ws": 198.1,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 192.4,
+"reach": 250.2
+},
+"Kel'el Ware": {
+"bd": "2004-04-20",
+"ht": 213,
+"wt": 104,
+"ws": 224.8,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 212.7,
+"reach": 285.8
+},
+"A.J. Green": {
+"bd": "1999-09-27",
+"ht": 193,
+"wt": 86
+},
+"Tyler Herro": {
+"bd": "2000-01-20",
+"ht": 196,
+"wt": 88,
+"ws": 191.1,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 194.3,
+"reach": 255.3
+},
+"Jaime Jaquez Jr.": {
+"bd": "2001-02-18",
+"ht": 198,
+"wt": 102,
+"ws": 207.0,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 198.1,
+"reach": 252.7
+},
+"Kyle Kuzma": {
+"bd": "1995-07-24",
+"ht": 203,
+"wt": 100,
+"ws": 214.0,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 203.2,
+"reach": 273.1
+},
+"Ryan Rollins": {
+"bd": "2002-07-03",
+"ht": 190,
+"wt": 82,
+"ws": 207.6,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 188.0,
+"reach": 255.3
+},
+"Nate Ament": {
+"bd": "2006-12-10",
+"ht": 208,
+"wt": 94
+},
+"Myles Turner": {
+"bd": "1996-03-24",
+"ht": 211,
+"wt": 113,
+"ws": 223.5,
+"wsS": "cmb",
+"wsY": 2015,
+"hb": 207.6,
+"reach": 284.5
+},
+"Kasparas Jakučionis": {
+"bd": "2006-05-29",
+"ht": 196,
+"wt": 91,
+"ws": 202.6,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 194.9,
+"reach": 252.7
+},
+"Ousmane Dieng": {
+"bd": "2003-05-21",
+"ht": 206,
+"wt": 84
+},
+"Jericho Sims": {
+"bd": "1998-10-20",
+"ht": 208,
+"wt": 113,
+"ws": 221.6,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 205.7,
+"reach": 269.2
+},
+"Gary Trent Jr.": {
+"bd": "1999-01-18",
+"ht": 196,
+"wt": 93,
+"ws": 205.1,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 193.7,
+"reach": 248.9
+},
+"Caris LeVert": {
+"bd": "1994-08-25",
+"ht": 201,
+"wt": 93,
+"ws": 208.3,
+"wsS": "cmb",
+"wsY": 2016,
+"hb": 197.5,
+"reach": 256.5
+},
+"Pete Nance": {
+"bd": "2000-02-19",
+"ht": 206,
+"wt": 102
+},
+"Bogoljub Markovic": {
+"bd": "2005-07-12",
+"ht": 211,
+"wt": 95,
+"ws": 212.1,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 209.6,
+"reach": 279.4
+},
+"Kam Jones": {
+"bd": "2002-02-25",
+"ht": 193,
+"wt": 91,
+"ws": 198.1,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 191.1,
+"reach": 255.3
+},
+"Cormac Ryan": {
+"bd": "1998-10-26",
+"ht": 196,
+"wt": 93
+},
+"Nickeil Alexander-Walker": {
+"bd": "1998-09-02",
+"ht": 196,
+"wt": 93,
+"ws": 207.0,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 193.7,
+"reach": 259.1
+},
+"Aaron Wiggins": {
+"bd": "1999-01-02",
+"ht": 196,
+"wt": 86,
+"ws": 207.6,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 194.3,
+"reach": 261.6
+},
+"Onyeka Okongwu": {
+"bd": "2000-12-11",
+"ht": 208,
+"wt": 109,
+"ws": 218.4,
+"wsS": "rep",
+"wsE": "NBADraft.net (\"a reported 7'2 wingspan\")",
+"wsU": "https://www.nbadraft.net/players/onyeka-okongwu"
+},
+"Luguentz Dort": {
+"bd": "1999-04-19",
+"ht": 193,
+"wt": 100,
+"ws": 204.5,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 189.9,
+"reach": 252.7
+},
+"Dyson Daniels": {
+"bd": "2003-03-17",
+"ht": 201,
+"wt": 90,
+"ws": 209.6,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 198.1,
+"reach": 266.7
+},
+"Jalen Johnson": {
+"bd": "2001-12-18",
+"ht": 203,
+"wt": 99,
+"ws": 214.0,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 202.6,
+"reach": 269.2
+},
+"Kingston Flemings": {
+"bd": "2007-01-03",
+"ht": 193,
+"wt": 86,
+"ws": 191.8,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 189.2,
+"reach": 250.2
+},
+"Zuby Ejiofor": {
+"bd": "2004-04-20",
+"ht": 206,
+"wt": 109,
+"ws": 218.4,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 201.9,
+"reach": 271.8
+},
+"CJ McCollum": {
+"bd": "1991-09-19",
+"ht": 190,
+"wt": 86,
+"ws": 198.8,
+"wsS": "cmb",
+"wsY": 2013,
+"hb": 188.6,
+"reach": 245.1
+},
+"Corey Kispert": {
+"bd": "1999-03-03",
+"ht": 198,
+"wt": 102,
+"ws": 200.7,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 198.1,
+"reach": 259.1
+},
+"Jock Landale": {
+"bd": "1995-10-25",
+"ht": 211,
+"wt": 116
+},
+"Dorian Finney-Smith": {
+"bd": "1993-05-04",
+"ht": 201,
+"wt": 100,
+"ws": 212.7,
+"wsS": "cmb",
+"wsY": 2016,
+"hb": 199.4,
+"reach": 268.0
+},
+"RayJ Dennis": {
+"bd": "2001-03-30",
+"ht": 185,
+"wt": 82
+},
+"Asa Newell": {
+"bd": "2005-10-05",
+"ht": 208,
+"wt": 100,
+"ws": 211.5,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 205.7,
+"reach": 273.1
+},
+"Rafael Castro": {
+"bd": "2003-03-30",
+"ht": 211,
+"wt": 102,
+"ws": 216.5,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 205.7,
+"reach": 278.1
+},
+"Jalen Wilson": {
+"bd": "2000-11-04",
+"ht": 198,
+"wt": 100,
+"ws": 203.2,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 196.8,
+"reach": 252.7
+},
+"Henri Veesaar": {
+"bd": "2004-03-28",
+"ht": 213,
+"wt": 103,
+"ws": 218.4,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 211.5,
+"reach": 281.9
+},
+"Mouhamed Gueye": {
+"bd": "2002-11-09",
+"ht": 211,
+"wt": 95,
+"ws": 221.6,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 208.9,
+"reach": 280.7
+},
+"Naz Reid": {
+"bd": "1999-08-26",
+"ht": 206,
+"wt": 120,
+"ws": 221.6,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 205.1,
+"reach": 276.9
+},
+"Sion James": {
+"bd": "2002-12-04",
+"ht": 196,
+"wt": 100,
+"ws": 199.4,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 194.3,
+"reach": 254.0
+},
+"Christian Anderson Jr.": {
+"bd": "2006-04-02",
+"ht": 183,
+"wt": 75,
+"ws": 198.8,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 185.4,
+"reach": 245.1
+},
+"Ryan Kalkbrenner": {
+"bd": "2002-01-17",
+"ht": 216,
+"wt": 116,
+"ws": 228.6,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 215.9,
+"reach": 284.5
+},
+"Brandon Miller": {
+"bd": "2002-11-22",
+"ht": 201,
+"wt": 91,
+"ws": 215.9,
+"wsS": "rep",
+"wsE": "Hornets team site (NBA.com), June 2023: \"his height and 7-1 wingspan\" (no measurement source)",
+"wsU": "https://www.nba.com/hornets/news/brandon-millers-versatility-makes-for-coveted-addition-to-hornets-roster"
+},
+"Royce O'Neale": {
+"bd": "1993-06-05",
+"ht": 198,
+"wt": 103
+},
+"Tidjane Salaün": {
+"bd": "2005-08-10",
+"ht": 208,
+"wt": 94,
+"ws": 217.2,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 205.1,
+"reach": 279.4
+},
+"Moussa Diabaté": {
+"bd": "2002-01-21",
+"ht": 208,
+"wt": 95,
+"ws": 219.7,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 206.4,
+"reach": 278.1
+},
+"Grayson Allen": {
+"bd": "1995-10-08",
+"ht": 190,
+"wt": 90,
+"ws": 201.3,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 190.5,
+"reach": 246.4
+},
+"Coby White": {
+"bd": "2000-02-16",
+"ht": 193,
+"wt": 95,
+"ws": 195.6,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 191.8,
+"reach": 247.7
+},
+"Liam McNeeley": {
+"bd": "2005-10-10",
+"ht": 201,
+"wt": 95,
+"ws": 204.5,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 200.0,
+"reach": 252.7
+},
+"Dennis Schröder": {
+"bd": "1993-09-15",
+"ht": 185,
+"wt": 79,
+"ws": 202.6,
+"wsS": "cmb",
+"wsY": 2013,
+"hb": 185.4,
+"reach": 248.9
+},
+"Hannes Steinbach": {
+"bd": "2006-05-01",
+"ht": 211,
+"wt": 112,
+"ws": 219.1,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 208.9,
+"reach": 274.3
+},
+"Grant Williams": {
+"bd": "1998-11-30",
+"ht": 201,
+"wt": 107,
+"ws": 207.6,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 197.5,
+"reach": 265.4
+},
+"PJ Hall": {
+"bd": "2002-02-21",
+"ht": 203,
+"wt": 111,
+"ws": 217.2,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 203.8,
+"reach": 262.9
+},
+"Kon Knueppel": {
+"bd": "2005-08-03",
+"ht": 198,
+"wt": 98,
+"ws": 198.8,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 195.6,
+"reach": 257.8
+},
+"Michael Ajayi": {
+"bd": "2003-05-23",
+"ht": 201,
+"wt": 107,
+"ws": 215.3,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 197.5,
+"reach": 270.5
+},
+"Kylan Boswell": {
+"bd": "2005-04-18",
+"ht": 188,
+"wt": 103,
+"ws": 200.7,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 186.1,
+"reach": 241.3
+},
+"Bam Adebayo": {
+"bd": "1997-07-18",
+"ht": 206,
+"wt": 118,
+"ws": 220.3,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 205.1,
+"reach": 274.3
+},
+"Davion Mitchell": {
+"bd": "1998-09-05",
+"ht": 183,
+"wt": 91,
+"ws": 193.7,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 182.9,
+"reach": 245.1
+},
+"Andrew Wiggins": {
+"bd": "1995-02-23",
+"ht": 198,
+"wt": 95,
+"ws": 210.8,
+"wsS": "meas",
+"wsE": "2012 Nike Hoop Summit, DraftExpress scouting report (\"Measuring 6-7, with a 6-11 wingspan\")",
+"wsU": "https://www.draftexpress.com/amp/article/Nike-Hoop-Summit-Scouting-Reports-Wing-Players-3888/"
+},
+"Bobby Portis": {
+"bd": "1995-02-10",
+"ht": 206,
+"wt": 113,
+"ws": 218.4,
+"wsS": "cmb",
+"wsY": 2015,
+"hb": 207.0,
+"reach": 275.6
+},
+"Giannis Antetokounmpo": {
+"bd": "1994-12-06",
+"ht": 211,
+"wt": 113,
+"ws": 221.0,
+"wsS": "meas",
+"wsE": "adidas EuroCamp (pre-draft): \"measured 6'9\" with a reported 7'3\" wingspan\", NBC Sports Dec 2013",
+"wsU": "https://www.nbcsports.com/nba/news/bucks-rookie-giannis-antetokounmpo-is-still-physically-growing"
+},
+"Klay Thompson": {
+"bd": "1990-02-08",
+"ht": 196,
+"wt": 91,
+"ws": 205.7,
+"wsS": "cmb",
+"wsY": 2011,
+"hb": 197.5,
+"reach": 262.9
+},
+"Ryan Conwell": {
+"bd": "2004-06-15",
+"ht": 193,
+"wt": 98,
+"ws": 200.7,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 188.0,
+"reach": 245.1
+},
+"Pelle Larsson": {
+"bd": "2001-02-23",
+"ht": 196,
+"wt": 98,
+"ws": 201.9,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 196.2,
+"reach": 259.1
+},
+"Myron Gardner": {
+"bd": "2001-05-21",
+"ht": 196,
+"wt": 102
+},
+"Tim Hardaway Jr.": {
+"bd": "1992-03-16",
+"ht": 196,
+"wt": 93,
+"ws": 200.7,
+"wsS": "cmb",
+"wsY": 2013,
+"hb": 194.3,
+"reach": 256.5
+},
+"Nikola Jović": {
+"bd": "2003-06-09",
+"ht": 208,
+"wt": 111,
+"ws": 214.0,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 207.0,
+"reach": 275.6
+},
+"Simone Fontecchio": {
+"bd": "1995-12-09",
+"ht": 201,
+"wt": 91
+},
+"Dru Smith": {
+"bd": "1997-12-30",
+"ht": 188,
+"wt": 91
+},
+"Nick Richards": {
+"bd": "1997-11-29",
+"ht": 211,
+"wt": 116,
+"ws": 219.1,
+"wsS": "cmb",
+"wsY": 2020,
+"hb": 209.6,
+"reach": 279.4
+},
+"Tre Donaldson": {
+"bd": "2003-12-11",
+"ht": 190,
+"wt": 91
+},
+"Keshad Johnson": {
+"bd": "2001-06-23",
+"ht": 198,
+"wt": 104,
+"ws": 208.9,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 198.8,
+"reach": 261.6
+},
+"Vladislav Goldin": {
+"bd": "2001-05-12",
+"ht": 213,
+"wt": 116,
+"ws": 226.7,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 213.4,
+"reach": 281.9
+},
+"Jahmir Young": {
+"bd": "2000-10-07",
+"ht": 183,
+"wt": 84
+},
+"Franz Wagner": {
+"bd": "2001-08-27",
+"ht": 208,
+"wt": 100
+},
+"Wendell Carter Jr.": {
+"bd": "1999-04-16",
+"ht": 208,
+"wt": 122,
+"ws": 224.8,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 205.1,
+"reach": 276.9
+},
+"Desmond Bane": {
+"bd": "1998-06-25",
+"ht": 198,
+"wt": 98,
+"ws": 193.0,
+"wsS": "meas",
+"wsE": "June 2017 USA Basketball U19 tryouts, per NBADraft.net profile (also cites 6'4.25\" pre-draft)",
+"wsU": "https://www.nbadraft.net/players/desmond-bane"
+},
+"Tristan Da Silva": {
+"bd": "2001-05-15",
+"ht": 203,
+"wt": 98,
+"ws": 208.9,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 203.8,
+"reach": 265.4
+},
+"Goga Bitadze": {
+"bd": "1999-07-20",
+"ht": 211,
+"wt": 113,
+"ws": 218.4,
+"wsS": "rep",
+"wsE": "Bleacher Report 2019 draft scouting report (\"7'2\"\", linked to a DraftExpress/DXContent post; measurement conditions not stated)",
+"wsU": "https://bleacherreport.com/articles/2839627-goga-bitadzes-2019-nba-draft-scouting-report-analysis-of-pacers-pick"
+},
+"Nikola Vučević": {
+"bd": "1990-10-24",
+"ht": 206,
+"wt": 120,
+"ws": 224.8,
+"wsS": "cmb",
+"wsY": 2011,
+"hb": 208.9,
+"reach": 285.8
+},
+"Anthony Black": {
+"bd": "2004-01-20",
+"ht": 201,
+"wt": 91,
+"ws": 201.9,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 197.5,
+"reach": 260.4
+},
+"Jamal Cain": {
+"bd": "1999-03-20",
+"ht": 201,
+"wt": 87
+},
+"Jevon Carter": {
+"bd": "1995-09-14",
+"ht": 183,
+"wt": 86,
+"ws": 193.7,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 183.5,
+"reach": 241.3
+},
+"Jase Richardson": {
+"bd": "2005-10-16",
+"ht": 185,
+"wt": 82,
+"ws": 198.1,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 184.2,
+"reach": 250.2
+},
+"Jalen Suggs": {
+"bd": "2001-06-03",
+"ht": 196,
+"wt": 93,
+"ws": 195.6,
+"wsS": "meas",
+"wsE": "Measured mid-2018 (6'3 barefoot, 6'5 wingspan, 8'3 standing reach), event not named, per NBADraft.net",
+"wsU": "https://www.nbadraft.net/players/jalen-suggs"
+},
+"Alex Morales": {
+"bd": "1997-11-21",
+"ht": 198,
+"wt": 88
+},
+"Colin Castleton": {
+"bd": "2000-05-25",
+"ht": 208,
+"wt": 113
+},
+"Paolo Banchero": {
+"bd": "2002-11-12",
+"ht": 208,
+"wt": 113,
+"ws": 214.6,
+"wsS": "rep",
+"wsE": "NBADraft.net scouting reports (\"7'0.5 wingspan\"), event not stated",
+"wsU": "https://www.nbadraft.net/players/paolo-banchero"
+},
+"Kevin Porter Jr.": {
+"bd": "2000-05-04",
+"ht": 196,
+"wt": 92,
+"ws": 205.7,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 193.0,
+"reach": 261.6
+},
+"Izaiyah Nelson": {
+"bd": "2003-10-01",
+"ht": 208,
+"wt": 99,
+"ws": 219.7,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 203.8,
+"reach": 274.3
+},
+"Jonathan Isaac": {
+"bd": "1997-10-03",
+"ht": 208,
+"wt": 104
+},
+"Noah Penda": {
+"bd": "2005-01-07",
+"ht": 201,
+"wt": 98,
+"ws": 212.1,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 201.3,
+"reach": 270.5
+},
+"Kyshawn George": {
+"bd": "2003-12-12",
+"ht": 203,
+"wt": 91,
+"ws": 208.9,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 200.7,
+"reach": 266.7
+},
+"Trae Young": {
+"bd": "1998-09-19",
+"ht": 188,
+"wt": 74,
+"ws": 190.5,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 184.2,
+"reach": 242.6
+},
+"Deandre Ayton": {
+"bd": "1998-07-23",
+"ht": 213,
+"wt": 114,
+"ws": 227.3,
+"wsS": "meas",
+"wsE": "2016 Nike Hoop Summit (World team), DraftExpress measurements",
+"wsU": "https://www.draftexpress.com/article/2016-Nike-Hoop-Summit-International-Measurements-5423/"
+},
+"Alex Sarr": {
+"bd": "2005-04-26",
+"ht": 213,
+"wt": 93,
+"ws": 224.2,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 212.7,
+"reach": 279.4
+},
+"Bilal Coulibaly": {
+"bd": "2004-07-26",
+"ht": 201,
+"wt": 88
+},
+"Tre Johnson": {
+"bd": "2006-03-07",
+"ht": 196,
+"wt": 86,
+"ws": 208.9,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 194.9,
+"reach": 256.5
+},
+"Anthony Davis": {
+"bd": "1993-03-11",
+"ht": 208,
+"wt": 115,
+"ws": 227.3,
+"wsS": "cmb",
+"wsY": 2012,
+"hb": 206.4,
+"reach": 274.3
+},
+"Bub Carrington": {
+"bd": "2005-07-21",
+"ht": 193,
+"wt": 86
+},
+"Will Riley": {
+"bd": "2006-02-10",
+"ht": 206,
+"wt": 82,
+"ws": 205.1,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 203.8,
+"reach": 264.2
+},
+"AJ Dybantsa": {
+"bd": "2007-01-29",
+"ht": 206,
+"wt": 95,
+"ws": 214.0,
+"wsS": "meas",
+"wsE": "2026 NBA Draft Combine measurements, reported by SI 2026-05-12",
+"wsU": "https://www.si.com/nba/draft/newsfeed/nba-draft-prospect-measurements-reported-as-combine-wears-on"
+},
+"Khris Middleton": {
+"bd": "1991-08-12",
+"ht": 201,
+"wt": 101,
+"ws": 210.2,
+"wsS": "cmb",
+"wsY": 2012,
+"hb": 200.0,
+"reach": 261.6
+},
+"Tre Mann": {
+"bd": "2001-02-03",
+"ht": 193,
+"wt": 81,
+"ws": 193.0,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 191.1,
+"reach": 250.2
+},
+"Anthony Gill": {
+"bd": "1992-10-17",
+"ht": 201,
+"wt": 104
+},
+"Justin Champagnie": {
+"bd": "2001-06-29",
+"ht": 198,
+"wt": 93,
+"ws": 207.0,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 197.5,
+"reach": 264.2
+},
+"Felix Okpara": {
+"bd": "2004-04-20",
+"ht": 211,
+"wt": 107,
+"ws": 218.4,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 208.3,
+"reach": 284.5
+},
+"Reece Beekman": {
+"bd": "2001-10-08",
+"ht": 190,
+"wt": 86,
+"ws": 199.4,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 186.1,
+"reach": 254.0
+},
+"Jamir Watkins": {
+"bd": "2001-07-06",
+"ht": 198,
+"wt": 95,
+"ws": 211.5,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 195.6,
+"reach": 260.4
+},
+"Tristan Vukcevic": {
+"bd": "2003-03-11",
+"ht": 213,
+"wt": 100,
+"ws": 219.7,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 211.5,
+"reach": 281.9
+},
+"Nikola Jokić": {
+"bd": "1995-02-19",
+"ht": 211,
+"wt": 129,
+"ws": 221.0,
+"wsS": "meas",
+"wsE": "2014 Nike Hoop Summit (World team), DraftExpress measurements",
+"wsU": "https://www.draftexpress.com/article/2014-Nike-Hoop-Summit-International-Measurements-4437/"
+},
+"Marvin Bagley III": {
+"bd": "1999-03-14",
+"ht": 208,
+"wt": 107
+},
+"Trevon Brazile": {
+"bd": "2003-01-07",
+"ht": 208,
+"wt": 100,
+"ws": 222.9,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 207.0,
+"reach": 276.9
+},
+"Jamal Murray": {
+"bd": "1997-02-23",
+"ht": 193,
+"wt": 98,
+"ws": 200.7,
+"wsS": "meas",
+"wsE": "2015 Nike Hoop Summit (World team), DraftExpress measurements (6'8\" at 2014 Hoop Summit)",
+"wsU": "https://www.draftexpress.com/amp/article/2015-Nike-Hoop-Summit-International-Measurements-4871/"
+},
+"Christian Braun": {
+"bd": "2001-04-17",
+"ht": 198,
+"wt": 100,
+"ws": 199.4,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 196.8,
+"reach": 252.7
+},
+"Aaron Gordon": {
+"bd": "1995-09-16",
+"ht": 203,
+"wt": 107,
+"ws": 212.7,
+"wsS": "cmb",
+"wsY": 2014,
+"hb": 201.9,
+"reach": 266.7
+},
+"DeMar DeRozan": {
+"bd": "1989-08-07",
+"ht": 198,
+"wt": 100,
+"ws": 205.7,
+"wsS": "cmb",
+"wsY": 2009,
+"hb": 196.8,
+"reach": 260.4
+},
+"Cameron Johnson": {
+"bd": "1996-03-03",
+"ht": 203,
+"wt": 95,
+"ws": 208.3,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 200.7,
+"reach": 261.6
+},
+"Tyus Jones": {
+"bd": "1996-05-10",
+"ht": 183,
+"wt": 89,
+"ws": 195.6,
+"wsS": "cmb",
+"wsY": 2015,
+"hb": 184.2,
+"reach": 246.4
+},
+"Spencer Jones": {
+"bd": "2001-06-14",
+"ht": 201,
+"wt": 102
+},
+"Bryce Hopkins": {
+"bd": "2002-09-07",
+"ht": 201,
+"wt": 102,
+"ws": 209.6,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 198.1,
+"reach": 266.7
+},
+"Ryan Nembhard": {
+"bd": "2003-03-10",
+"ht": 180,
+"wt": 82,
+"ws": 188.6,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 180.3,
+"reach": 238.8
+},
+"Alpha Diallo": {
+"bd": "1997-06-29",
+"ht": 201,
+"wt": 95
+},
+"DaRon Holmes": {
+"bd": "2002-08-15",
+"ht": 206,
+"wt": 102,
+"ws": 215.9,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 205.1,
+"reach": 274.3
+},
+"Zeke Nnaji": {
+"bd": "2001-01-09",
+"ht": 208,
+"wt": 109,
+"ws": 218.4,
+"wsS": "cmb",
+"wsY": 2020,
+"hb": 206.4,
+"reach": 268.0
+},
+"Julian Strawther": {
+"bd": "2002-04-18",
+"ht": 198,
+"wt": 93,
+"ws": 206.4,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 198.1,
+"reach": 266.7
+},
+"Cam Whitmore": {
+"bd": "2004-07-08",
+"ht": 198,
+"wt": 104,
+"ws": 204.5,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 197.5,
+"reach": 262.9
+},
+"Ayo Dosunmu": {
+"bd": "2000-01-17",
+"ht": 193,
+"wt": 91,
+"ws": 208.9,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 191.8,
+"reach": 259.1
+},
+"Jaden McDaniels": {
+"bd": "2000-09-29",
+"ht": 206,
+"wt": 84,
+"ws": 212.1,
+"wsS": "meas",
+"wsE": "Measured at Washington before 2019-20 season, per NBADraft.net profile",
+"wsU": "https://www.nbadraft.net/players/jaden-mcdaniels"
+},
+"Bones Hyland": {
+"bd": "2000-09-14",
+"ht": 188,
+"wt": 77,
+"ws": 206.4,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 188.0,
+"reach": 257.8
+},
+"Trey Lyles": {
+"bd": "1995-11-05",
+"ht": 206,
+"wt": 106,
+"ws": 217.2,
+"wsS": "cmb",
+"wsY": 2015,
+"hb": 205.7,
+"reach": 274.3
+},
+"Joan Beringer": {
+"bd": "2006-11-11",
+"ht": 211,
+"wt": 104,
+"ws": 224.8,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 210.8,
+"reach": 281.9
+},
+"Jonathan Kuminga": {
+"bd": "2002-10-06",
+"ht": 201,
+"wt": 102,
+"ws": 210.8,
+"wsS": "rep",
+"wsE": "NBA.com 2021 draft profile (Synergy): \"Listed at 6-foot-8 ... a 6-foot-11 wingspan\"",
+"wsU": "https://www.nba.com/draft/2021/prospects/jonathan-kuminga"
+},
+"Rudy Gobert": {
+"bd": "1992-06-26",
+"ht": 216,
+"wt": 117,
+"ws": 235.0,
+"wsS": "cmb",
+"wsY": 2013,
+"hb": 214.6,
+"reach": 292.1
+},
+"Terrence Shannon Jr.": {
+"bd": "2000-07-30",
+"ht": 198,
+"wt": 98,
+"ws": 205.1,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 197.5,
+"reach": 254.0
+},
+"LaMelo Ball": {
+"bd": "2001-08-22",
+"ht": 201,
+"wt": 82,
+"ws": 198.1,
+"wsS": "rep",
+"wsE": "NBADraft.net tweet: \"supposedly measured 6-6 in shoes with a 6-6 wingspan\" during 2020 pre-draft workouts (unofficial), via USA Today Lonzo Wire",
+"wsU": "https://www.inkl.com/news/report-lamelo-ball-wingspan-height-both-measured-at-6-6-during-predraft-workouts"
+},
+"Jaylen Clark": {
+"bd": "2001-10-13",
+"ht": 196,
+"wt": 93,
+"ws": 205.7,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 193.0,
+"reach": 257.8
+},
+"Cody Williams": {
+"bd": "2004-11-20",
+"ht": 203,
+"wt": 86,
+"ws": 215.9,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 199.4,
+"reach": 261.6
+},
+"Zyon Pullin": {
+"bd": "2001-03-03",
+"ht": 193,
+"wt": 93
+},
+"Isaiah Evans": {
+"bd": "2005-12-06",
+"ht": 198,
+"wt": 79,
+"ws": 205.1,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 196.8,
+"reach": 265.4
+},
+"Anthony Edwards": {
+"bd": "2001-08-05",
+"ht": 193,
+"wt": 102,
+"ws": 205.7,
+"wsS": "rep",
+"wsE": "NBADraft.net scouting report (\"6'9 wingspan and 8'4 standing reach\"), event not stated",
+"wsU": "https://www.nbadraft.net/players/anthony-edwards"
+},
+"Johni Broome": {
+"bd": "2002-07-19",
+"ht": 206,
+"wt": 111,
+"ws": 214.0,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 206.4,
+"reach": 275.6
+},
+"Rocco Zikarsky": {
+"bd": "2006-07-11",
+"ht": 221,
+"wt": 103,
+"ws": 225.4,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 221.0,
+"reach": 290.8
+},
+"Donte DiVincenzo": {
+"bd": "1997-01-31",
+"ht": 193,
+"wt": 92,
+"ws": 198.1,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 191.8,
+"reach": 247.7
+},
+"Jared McCain": {
+"bd": "2004-02-20",
+"ht": 190,
+"wt": 88,
+"ws": 191.8,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 188.0,
+"reach": 248.9
+},
+"Kenrich Williams": {
+"bd": "1994-12-02",
+"ht": 201,
+"wt": 95,
+"ws": 201.3,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 198.1,
+"reach": 262.9
+},
+"Bennett Stirtz": {
+"bd": "2003-10-03",
+"ht": 193,
+"wt": 82,
+"ws": 198.1,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 189.2,
+"reach": 250.2
+},
+"Isaiah Hartenstein": {
+"bd": "1998-05-05",
+"ht": 213,
+"wt": 113,
+"ws": 219.1,
+"wsS": "meas",
+"wsE": "2017 Nike Hoop Summit (World team), DraftExpress measurements",
+"wsU": "https://www.draftexpress.com/article/2017-nike-hoop-summit-world-select-team-measurements-5854/"
+},
+"Shai Gilgeous-Alexander": {
+"bd": "1998-07-12",
+"ht": 198,
+"wt": 88,
+"ws": 212.1,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 194.3,
+"reach": 264.2
+},
+"Ajay Mitchell": {
+"bd": "2002-06-25",
+"ht": 193,
+"wt": 86,
+"ws": 198.8,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 191.1,
+"reach": 256.5
+},
+"Aday Mara": {
+"bd": "2005-04-07",
+"ht": 218,
+"wt": 116,
+"ws": 228.6,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 221.0,
+"reach": 297.2
+},
+"Alex Caruso": {
+"bd": "1994-02-28",
+"ht": 196,
+"wt": 84
+},
+"Micah Peavy": {
+"bd": "2001-07-16",
+"ht": 201,
+"wt": 98,
+"ws": 201.3,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 198.8,
+"reach": 256.5
+},
+"Brooks Barnhizer": {
+"bd": "2002-03-02",
+"ht": 196,
+"wt": 104
+},
+"Nique Clifford": {
+"bd": "2002-02-09",
+"ht": 196,
+"wt": 95,
+"ws": 203.2,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 196.2,
+"reach": 260.4
+},
+"Josh Dix": {
+"bd": "2004-06-29",
+"ht": 198,
+"wt": 93
+},
+"Jaylin Williams": {
+"bd": "2002-06-29",
+"ht": 206,
+"wt": 109,
+"ws": 215.9,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 205.1,
+"reach": 275.6
+},
+"Jalen Williams": {
+"bd": "2001-04-14",
+"ht": 196,
+"wt": 96,
+"ws": 219.1,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 194.3,
+"reach": 268.0
+},
+"Chet Holmgren": {
+"bd": "2002-05-01",
+"ht": 216,
+"wt": 94,
+"ws": 228.6,
+"wsS": "rep",
+"wsE": "NBADraft.net profile (\"7-6 wingspan\"; another report there says 7'3.5\"), event not stated",
+"wsU": "https://www.nbadraft.net/players/chet-holmgren"
+},
+"Cason Wallace": {
+"bd": "2003-11-07",
+"ht": 190,
+"wt": 88,
+"ws": 204.5,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 189.2,
+"reach": 256.5
+},
+"Nikola Topić": {
+"bd": "2005-08-10",
+"ht": 198,
+"wt": 91,
+"ws": 196.8,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 197.5,
+"reach": 259.1
+},
+"Thomas Sorber": {
+"bd": "2005-12-25",
+"ht": 206,
+"wt": 113,
+"ws": 228.6,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 206.4,
+"reach": 276.9
+},
+"Jrue Holiday": {
+"bd": "1990-06-12",
+"ht": 193,
+"wt": 100,
+"ws": 200.7,
+"wsS": "cmb",
+"wsY": 2009,
+"hb": 191.1,
+"reach": 255.3
+},
+"Toumani Camara": {
+"bd": "2000-05-08",
+"ht": 201,
+"wt": 104,
+"ws": 214.6,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 200.7,
+"reach": 271.8
+},
+"Scoot Henderson": {
+"bd": "2004-02-03",
+"ht": 190,
+"wt": 94
+},
+"Donovan Clingan": {
+"bd": "2004-02-23",
+"ht": 218,
+"wt": 127,
+"ws": 230.5,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 217.8,
+"reach": 292.1
+},
+"Sidy Cissoko": {
+"bd": "2004-04-02",
+"ht": 198,
+"wt": 100,
+"ws": 207.6,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 196.8,
+"reach": 264.2
+},
+"Deni Avdija": {
+"bd": "2001-01-03",
+"ht": 203,
+"wt": 103,
+"ws": 205.7,
+"wsS": "rep",
+"wsE": "Wizards 2020 NBA Draft Profile on NBA.com (\"Wingspan: 6'9\"\"; summary of media analyses, measurement source not stated); RealGM also says 6'9\"",
+"wsU": "https://www.nba.com/wizards/2020-nba-draft-profile-deni-avdija"
+},
+"Damian Lillard": {
+"bd": "1990-07-15",
+"ht": 188,
+"wt": 91,
+"ws": 202.6,
+"wsS": "cmb",
+"wsY": 2012,
+"hb": 187.3,
+"reach": 242.6
+},
+"Robert Williams": {
+"bd": "1997-10-17",
+"ht": 206,
+"wt": 113,
+"ws": 223.5,
+"wsS": "meas",
+"wsE": "2015 Nike Basketball Academy, per NBADraft.net profile (other reports there: 7'5.5\")",
+"wsU": "https://www.nbadraft.net/players/robert-williams"
+},
+"Branden Carlson": {
+"bd": "1999-06-14",
+"ht": 213,
+"wt": 100
+},
+"Micah Potter": {
+"bd": "1998-04-06",
+"ht": 206,
+"wt": 112
+},
+"Jayson Kent": {
+"bd": "2002-02-03",
+"ht": 203,
+"wt": 98
+},
+"Yang Hansen": {
+"bd": "2005-06-26",
+"ht": 216,
+"wt": 122
+},
+"Ja Morant": {
+"bd": "1999-08-10",
+"ht": 188,
+"wt": 79,
+"ws": 200.7,
+"wsS": "rep",
+"wsE": "FanDuel Research draft profile (\"Wingspan: 6' 7\"\"; not stated where measured)",
+"wsU": "https://www.fanduel.com/theduel/posts/ja-morant-nba-draft-profile-prediction-age-and-scouting-report-01db3fpsg1c7"
+},
+"Chris Youngblood": {
+"bd": "2002-02-09",
+"ht": 193,
+"wt": 100
+},
+"Vít Krejčí": {
+"bd": "2000-06-19",
+"ht": 203,
+"wt": 88
+},
+"John Tonje": {
+"bd": "2001-04-23",
+"ht": 193,
+"wt": 99,
+"ws": 205.7,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 194.9,
+"reach": 260.4
+},
+"Shaedon Sharpe": {
+"bd": "2003-05-30",
+"ht": 196,
+"wt": 95,
+"ws": 212.1,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 193.7,
+"reach": 262.9
+},
+"Darryn Peterson": {
+"bd": "2007-01-17",
+"ht": 198,
+"wt": 93,
+"ws": 207.6,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 194.3,
+"reach": 261.6
+},
+"Ace Bailey": {
+"bd": "2006-08-13",
+"ht": 206,
+"wt": 91,
+"ws": 214.6,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 201.9,
+"reach": 271.8
+},
+"Brice Sensabaugh": {
+"bd": "2003-10-30",
+"ht": 198,
+"wt": 102
+},
+"Keyonte George": {
+"bd": "2003-11-08",
+"ht": 193,
+"wt": 84,
+"ws": 200.7,
+"wsS": "rep",
+"wsE": "Sportskeeda (\"6 foot 7 inch wingspan\", no source; skipped 2023 combine measurements)",
+"wsU": "https://sportskeeda.com/basketball/keyonte-georges-wingspan"
+},
+"Josh Okogie": {
+"bd": "1998-09-01",
+"ht": 193,
+"wt": 97,
+"ws": 213.4,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 190.5,
+"reach": 259.1
+},
+"Svi Mykhailiuk": {
+"bd": "1997-06-10",
+"ht": 201,
+"wt": 93,
+"ws": 195.6,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 199.4,
+"reach": 254.0
+},
+"Josh Green": {
+"bd": "2000-11-16",
+"ht": 198,
+"wt": 91,
+"ws": 207.6,
+"wsS": "cmb",
+"wsY": 2020,
+"hb": 194.3,
+"reach": 257.8
+},
+"Jaxson Hayes": {
+"bd": "2000-05-23",
+"ht": 213,
+"wt": 100,
+"ws": 222.2,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 208.9,
+"reach": 280.7
+},
+"Mo Bamba": {
+"bd": "1998-05-12",
+"ht": 213,
+"wt": 105
+},
+"Isaiah Collier": {
+"bd": "2004-10-08",
+"ht": 193,
+"wt": 95,
+"ws": 194.9,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 189.2,
+"reach": 247.7
+},
+"Kyle Filipowski": {
+"bd": "2003-11-07",
+"ht": 211,
+"wt": 113,
+"ws": 209.6,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 210.2,
+"reach": 271.8
+},
+"Lauri Markkanen": {
+"bd": "1997-05-22",
+"ht": 216,
+"wt": 109
+},
+"Jaren Jackson Jr.": {
+"bd": "1999-09-15",
+"ht": 208,
+"wt": 110,
+"ws": 226.7,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 207.6,
+"reach": 279.4
+},
+"Jusuf Nurkić": {
+"bd": "1994-08-23",
+"ht": 211,
+"wt": 132
+},
+"Cam Thomas": {
+"bd": "2001-10-13",
+"ht": 190,
+"wt": 95
+},
+"Harrison Ingram": {
+"bd": "2002-11-27",
+"ht": 196,
+"wt": 104,
+"ws": 214.0,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 196.2,
+"reach": 260.4
+},
+"Kobe Bufkin": {
+"bd": "2003-09-21",
+"ht": 193,
+"wt": 88,
+"ws": 202.6,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 193.7,
+"reach": 260.4
+},
+"Jonas Aidoo": {
+"bd": "2002-12-10",
+"ht": 211,
+"wt": 109
+},
+"Yaxel Lendeborg": {
+"bd": "2002-09-30",
+"ht": 206,
+"wt": 109,
+"ws": 221.6,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 205.1,
+"reach": 275.6
+},
+"De'Anthony Melton": {
+"bd": "1998-05-28",
+"ht": 188,
+"wt": 91,
+"ws": 204.5,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 188.6,
+"reach": 252.7
+},
+"Georges Niang": {
+"bd": "1993-06-17",
+"ht": 198,
+"wt": 104,
+"ws": 208.3,
+"wsS": "cmb",
+"wsY": 2016,
+"hb": 200.0,
+"reach": 261.6
+},
+"Will Richard": {
+"bd": "2002-12-24",
+"ht": 190,
+"wt": 95
+},
+"Brandin Podziemski": {
+"bd": "2003-02-25",
+"ht": 193,
+"wt": 93,
+"ws": 196.8,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 192.4,
+"reach": 245.1
+},
+"Charles Bassey": {
+"bd": "2000-10-28",
+"ht": 208,
+"wt": 104,
+"ws": 221.0,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 206.4,
+"reach": 273.1
+},
+"Gary Payton II": {
+"bd": "1992-12-01",
+"ht": 188,
+"wt": 88,
+"ws": 203.2,
+"wsS": "cmb",
+"wsY": 2016,
+"hb": 188.0,
+"reach": 252.7
+},
+"Gui Santos": {
+"bd": "2002-06-22",
+"ht": 201,
+"wt": 99
+},
+"Al Horford": {
+"bd": "1986-06-03",
+"ht": 203,
+"wt": 117,
+"ws": 215.3,
+"wsS": "cmb",
+"wsY": 2007,
+"hb": 203.2,
+"reach": 271.8
+},
+"Draymond Green": {
+"bd": "1990-03-04",
+"ht": 198,
+"wt": 107,
+"ws": 216.5,
+"wsS": "cmb",
+"wsY": 2012,
+"hb": 197.5,
+"reach": 266.7
+},
+"LJ Cryer": {
+"bd": "2001-10-09",
+"ht": 183,
+"wt": 92
+},
+"Brandon Williams": {
+"bd": "1999-11-22",
+"ht": 185,
+"wt": 86
+},
+"Graham Ike": {
+"bd": "2002-08-03",
+"ht": 206,
+"wt": 114
+},
+"Malevy Leons": {
+"bd": "1999-09-23",
+"ht": 206,
+"wt": 95
+},
+"Stephen Curry": {
+"bd": "1988-03-14",
+"ht": 188,
+"wt": 91,
+"ws": 191.8,
+"wsS": "cmb",
+"wsY": 2009,
+"hb": 188.0,
+"reach": 246.4
+},
+"Kristaps Porziņģis": {
+"bd": "1995-08-02",
+"ht": 218,
+"wt": 109,
+"ws": 228.6,
+"wsS": "meas",
+"wsE": "2015 pre-draft measurements released by Impact Basketball (unofficial), per theScore",
+"wsU": "https://www.thescore.com/ncaab/news/784508"
+},
+"Jimmy Butler": {
+"bd": "1989-09-14",
+"ht": 198,
+"wt": 104,
+"ws": 201.9,
+"wsS": "cmb",
+"wsY": 2011,
+"hb": 198.1,
+"reach": 257.8
+},
+"Moses Moody": {
+"bd": "2002-05-31",
+"ht": 196,
+"wt": 98,
+"ws": 215.3,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 194.3,
+"reach": 266.7
+},
+"Darius Garland": {
+"bd": "2000-01-26",
+"ht": 185,
+"wt": 87,
+"ws": 195.6,
+"wsS": "meas",
+"wsE": "USA Basketball October minicamp (2017), per NBADraft.net 2018 Hoop Summit preview",
+"wsU": "https://www.nbadraft.net/?p=90342"
+},
+"Brook Lopez": {
+"bd": "1988-04-01",
+"ht": 216,
+"wt": 128,
+"ws": 227.3,
+"wsS": "cmb",
+"wsY": 2008,
+"hb": 211.5,
+"reach": 287.0
+},
+"Keaton Wagler": {
+"bd": "2007-02-03",
+"ht": 198,
+"wt": 79,
+"ws": 198.8,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 195.6,
+"reach": 254.0
+},
+"Kris Dunn": {
+"bd": "1994-03-18",
+"ht": 190,
+"wt": 93,
+"ws": 207.0,
+"wsS": "cmb",
+"wsY": 2016,
+"hb": 190.5,
+"reach": 254.0
+},
+"Derrick Jones Jr.": {
+"bd": "1997-02-15",
+"ht": 198,
+"wt": 95,
+"ws": 210.8,
+"wsS": "meas",
+"wsE": "DraftExpress 2016 scouting report: \"measured at 6'6 with a 6'11 wingspan in 2014\" (event not named)",
+"wsU": "https://www.draftexpress.com/amp/article/Derrick-Jones-Updated-NBA-Draft-Scouting-Report-5489/"
+},
+"Isaiah Jackson": {
+"bd": "2002-01-10",
+"ht": 203,
+"wt": 93
+},
+"Kobe Sanders": {
+"bd": "2002-05-30",
+"ht": 203,
+"wt": 94,
+"ws": 203.8,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 200.7,
+"reach": 261.6
+},
+"Rui Hachimura": {
+"bd": "1998-02-08",
+"ht": 203,
+"wt": 104
+},
+"Gradey Dick": {
+"bd": "2003-11-20",
+"ht": 201,
+"wt": 91,
+"ws": 205.1,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 198.8,
+"reach": 256.5
+},
+"Baba Miller": {
+"bd": "2004-02-07",
+"ht": 211,
+"wt": 93,
+"ws": 217.8,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 209.6,
+"reach": 281.9
+},
+"Max Strus": {
+"bd": "1996-03-28",
+"ht": 196,
+"wt": 98
+},
+"Cam Christie": {
+"bd": "2005-07-24",
+"ht": 196,
+"wt": 86,
+"ws": 203.2,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 194.3,
+"reach": 257.8
+},
+"Nick Martinelli": {
+"bd": "2004-04-20",
+"ht": 201,
+"wt": 100,
+"ws": 208.3,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 199.4,
+"reach": 265.4
+},
+"Jalen Pickett": {
+"bd": "1999-10-22",
+"ht": 188,
+"wt": 92,
+"ws": 201.3,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 188.0,
+"reach": 250.2
+},
+"Brandon Ingram": {
+"bd": "1997-09-02",
+"ht": 203,
+"wt": 86,
+"ws": 221.0,
+"wsS": "meas",
+"wsE": "2015 Nike Hoop Summit (USA team), DraftExpress measurements",
+"wsU": "https://www.draftexpress.com/article/2015-Nike-Hoop-Summit-USA-Junior-National-Select-Team-Measurements-4890/"
+},
+"Yanic Konan Niederhäuser": {
+"bd": "2003-03-14",
+"ht": 211,
+"wt": 110,
+"ws": 221.6,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 211.5,
+"reach": 281.9
+},
+"Nicolas Batum": {
+"bd": "1988-12-14",
+"ht": 201,
+"wt": 104
+},
+"Jordan Miller": {
+"bd": "2000-01-23",
+"ht": 196,
+"wt": 88,
+"ws": 212.7,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 194.3,
+"reach": 262.9
+},
+"Bradley Beal": {
+"bd": "1993-06-28",
+"ht": 193,
+"wt": 94,
+"ws": 203.2,
+"wsS": "cmb",
+"wsY": 2012,
+"hb": 191.1,
+"reach": 254.0
+},
+"Sandro Mamukelashvili": {
+"bd": "1999-05-23",
+"ht": 206,
+"wt": 109,
+"ws": 216.5,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 205.7,
+"reach": 270.5
+},
+"Matisse Thybulle": {
+"bd": "1997-03-04",
+"ht": 196,
+"wt": 92
+},
+"Walker Kessler": {
+"bd": "2001-07-26",
+"ht": 218,
+"wt": 111,
+"ws": 224.2,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 214.0,
+"reach": 287.0
+},
+"Collin Sexton": {
+"bd": "1999-01-04",
+"ht": 190,
+"wt": 86,
+"ws": 201.3,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 184.2,
+"reach": 250.2
+},
+"Jake LaRavia": {
+"bd": "2001-11-03",
+"ht": 201,
+"wt": 107,
+"ws": 207.0,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 200.0,
+"reach": 264.2
+},
+"Luka Dončić": {
+"bd": "1999-02-28",
+"ht": 203,
+"wt": 104,
+"ws": 210.8,
+"wsS": "rep",
+"wsE": "CraftedNBA profile figure, no source cited (never measured pre-draft; treat with caution)",
+"wsU": "https://craftednba.com/players/luka-doncic"
+},
+"Quentin Grimes": {
+"bd": "2000-05-08",
+"ht": 196,
+"wt": 94,
+"ws": 203.2,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 193.0,
+"reach": 256.5
+},
+"Ziaire Williams": {
+"bd": "2001-09-12",
+"ht": 206,
+"wt": 84,
+"ws": 208.9,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 203.8,
+"reach": 270.5
+},
+"Jarred Vanderbilt": {
+"bd": "1999-04-03",
+"ht": 203,
+"wt": 97
+},
+"Austin Reaves": {
+"bd": "1998-05-29",
+"ht": 196,
+"wt": 89,
+"ws": 198.8,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 194.3,
+"reach": 256.5
+},
+"Cameron Carr": {
+"bd": "2004-11-21",
+"ht": 196,
+"wt": 79,
+"ws": 215.3,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 194.3,
+"reach": 264.2
+},
+"Jaden Hardy": {
+"bd": "2002-07-05",
+"ht": 190,
+"wt": 90
+},
+"Kevon Looney": {
+"bd": "1996-02-06",
+"ht": 206,
+"wt": 101,
+"ws": 222.2,
+"wsS": "cmb",
+"wsY": 2015,
+"hb": 203.2,
+"reach": 279.4
+},
+"Adou Thiero": {
+"bd": "2004-05-08",
+"ht": 201,
+"wt": 100,
+"ws": 213.4,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 198.8,
+"reach": 265.4
+},
+"Bronny James": {
+"bd": "2004-10-06",
+"ht": 188,
+"wt": 95,
+"ws": 201.3,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 186.7,
+"reach": 250.2
+},
+"Carson Cooper": {
+"bd": "2004-04-09",
+"ht": 211,
+"wt": 107
+},
+"Chris Mañon": {
+"bd": "2001-12-09",
+"ht": 193,
+"wt": 95
+},
+"Nick Smith Jr.": {
+"bd": "2004-04-18",
+"ht": 188,
+"wt": 84
+},
+"Arthur Kaluma": {
+"bd": "2002-03-01",
+"ht": 201,
+"wt": 102,
+"ws": 214.6,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 198.8,
+"reach": 262.9
+},
+"Devin Booker": {
+"bd": "1996-10-30",
+"ht": 196,
+"wt": 93,
+"ws": 203.8,
+"wsS": "cmb",
+"wsY": 2015,
+"hb": 194.3,
+"reach": 260.4
+},
+"Dillon Brooks": {
+"bd": "1996-01-22",
+"ht": 201,
+"wt": 102,
+"ws": 198.1,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 195.6,
+"reach": 255.3
+},
+"Miles Bridges": {
+"bd": "1998-03-21",
+"ht": 201,
+"wt": 102,
+"ws": 207.0,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 196.2,
+"reach": 262.9
+},
+"Collin Gillespie": {
+"bd": "1999-06-25",
+"ht": 185,
+"wt": 88,
+"ws": 193.0,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 186.7,
+"reach": 248.9
+},
+"Khaman Maluach": {
+"bd": "2006-09-14",
+"ht": 216,
+"wt": 113,
+"ws": 230.5,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 215.3,
+"reach": 289.6
+},
+"Ryan Dunn": {
+"bd": "2003-01-07",
+"ht": 201,
+"wt": 98,
+"ws": 217.2,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 198.8,
+"reach": 261.6
+},
+"Jalen Green": {
+"bd": "2002-02-09",
+"ht": 193,
+"wt": 84,
+"ws": 200.7,
+"wsS": "rep",
+"wsE": "NBA.com 2021 draft profile (Synergy): \"Listed at 6-foot-6 ... a 6-foot-7 wingspan\"",
+"wsU": "https://www.nba.com/draft/2021/prospects/jalen-green"
+},
+"Luke Kennard": {
+"bd": "1996-06-24",
+"ht": 196,
+"wt": 93,
+"ws": 196.2,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 194.3,
+"reach": 250.2
+},
+"Oso Ighodaro": {
+"bd": "2002-07-14",
+"ht": 211,
+"wt": 107,
+"ws": 210.8,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 207.0,
+"reach": 265.4
+},
+"Jordan Goodwin": {
+"bd": "1998-10-23",
+"ht": 190,
+"wt": 98,
+"ws": 208.3,
+"wsS": "rep",
+"wsE": "Per his agent Kevin Martin, Spurs Zone (News 4 San Antonio) workout profile",
+"wsU": "https://news4sanantonio.com/sports/spurs-zone/spurs-workout-profile-jordan-goodwin"
+},
+"Koa Peat": {
+"bd": "2007-01-20",
+"ht": 203,
+"wt": 107,
+"ws": 211.5,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 200.7,
+"reach": 264.2
+},
+"Jamaree Bouyea": {
+"bd": "1999-06-27",
+"ht": 188,
+"wt": 82
+},
+"Duop Reath": {
+"bd": "1996-06-26",
+"ht": 206,
+"wt": 111
+},
+"Rasheer Fleming": {
+"bd": "2004-07-10",
+"ht": 206,
+"wt": 109,
+"ws": 226.7,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 203.8,
+"reach": 276.9
+},
+"Pat Spencer": {
+"bd": "1996-07-04",
+"ht": 188,
+"wt": 93
+},
+"Mark Williams": {
+"bd": "2001-12-16",
+"ht": 216,
+"wt": 109,
+"ws": 229.9,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 213.4,
+"reach": 297.2
+},
+"Drew Timme": {
+"bd": "2000-09-09",
+"ht": 206,
+"wt": 107,
+"ws": 217.8,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 205.1,
+"reach": 275.6
+},
+"Darius Acuff Jr.": {
+"bd": "2006-11-16",
+"ht": 188,
+"wt": 86,
+"ws": 199.4,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 188.0,
+"reach": 250.2
+},
+"Emanuel Sharp": {
+"bd": "2004-03-07",
+"ht": 190,
+"wt": 96,
+"ws": 190.5,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 189.9,
+"reach": 250.2
+},
+"Domantas Sabonis": {
+"bd": "1996-05-03",
+"ht": 208,
+"wt": 109,
+"ws": 209.6,
+"wsS": "meas",
+"wsE": "2015 Nike Basketball Academy, per NBADraft.net profile",
+"wsU": "https://www.nbadraft.net/players/domantas-sabonis"
+},
+"De'Andre Hunter": {
+"bd": "1997-12-02",
+"ht": 201,
+"wt": 100
+},
+"Precious Achiuwa": {
+"bd": "1999-09-19",
+"ht": 203,
+"wt": 110,
+"ws": 215.3,
+"wsS": "cmb",
+"wsY": 2020,
+"hb": 201.9,
+"reach": 275.6
+},
+"Malik Monk": {
+"bd": "1998-02-04",
+"ht": 190,
+"wt": 91
+},
+"Leaky Black": {
+"bd": "1999-06-14",
+"ht": 198,
+"wt": 95
+},
+"Zach LaVine": {
+"bd": "1995-03-10",
+"ht": 196,
+"wt": 91,
+"ws": 203.8,
+"wsS": "cmb",
+"wsY": 2014,
+"hb": 194.3,
+"reach": 254.0
+},
+"Keegan Murray": {
+"bd": "2000-08-19",
+"ht": 203,
+"wt": 102
+},
+"Daeqwon Plowden": {
+"bd": "1998-08-29",
+"ht": 193,
+"wt": 98
+},
+"Alex Karaban": {
+"bd": "2002-11-11",
+"ht": 203,
+"wt": 100,
+"ws": 210.8,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 200.0,
+"reach": 265.4
+},
+"Jonathan Mogbo": {
+"bd": "2001-10-29",
+"ht": 206,
+"wt": 102,
+"ws": 218.4,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 198.8,
+"reach": 275.6
+},
+"Gabe Vincent": {
+"bd": "1996-06-14",
+"ht": 188,
+"wt": 91
+},
+"Mason Plumlee": {
+"bd": "1990-03-05",
+"ht": 213,
+"wt": 115,
+"ws": 210.8,
+"wsS": "cmb",
+"wsY": 2013,
+"hb": 211.5,
+"reach": 274.3
+},
+"Maxime Raynaud": {
+"bd": "2003-04-07",
+"ht": 216,
+"wt": 122,
+"ws": 216.5,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 214.0,
+"reach": 279.4
+},
+"Killian Hayes": {
+"bd": "2001-07-27",
+"ht": 193,
+"wt": 88
+},
+"Ben Simmons": {
+"bd": "1996-07-20",
+"ht": 208,
+"wt": 111
+},
+"Sean Pedulla": {
+"bd": "2002-10-10",
+"ht": 185,
+"wt": 88
+},
+"Zaccharie Risacher": {
+"bd": "2005-04-08",
+"ht": 203,
+"wt": 91,
+"ws": 207.0,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 204.5,
+"reach": 271.8
+},
+"Daniel Gafford": {
+"bd": "1998-10-01",
+"ht": 208,
+"wt": 120,
+"ws": 219.1,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 206.4,
+"reach": 279.4
+},
+"Cooper Flagg": {
+"bd": "2006-12-21",
+"ht": 206,
+"wt": 93,
+"ws": 213.4,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 202.6,
+"reach": 270.5
+},
+"Walter Clayton": {
+"bd": "2003-03-06",
+"ht": 193,
+"wt": 88,
+"ws": 193.0,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 188.0,
+"reach": 247.7
+},
+"Morez Johnson Jr.": {
+"bd": "2006-01-25",
+"ht": 206,
+"wt": 113,
+"ws": 222.2,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 205.7,
+"reach": 271.8
+},
+"P.J. Washington": {
+"bd": "1998-08-23",
+"ht": 201,
+"wt": 104,
+"ws": 219.1,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 199.4,
+"reach": 270.5
+},
+"Naji Marshall": {
+"bd": "1998-01-24",
+"ht": 198,
+"wt": 100,
+"ws": 215.3,
+"wsS": "cmb",
+"wsY": 2020,
+"hb": 197.5,
+"reach": 260.4
+},
+"Max Christie": {
+"bd": "2003-02-10",
+"ht": 196,
+"wt": 86,
+"ws": 205.1,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 193.7,
+"reach": 260.4
+},
+"Kyrie Irving": {
+"bd": "1992-03-23",
+"ht": 188,
+"wt": 88,
+"ws": 193.0,
+"wsS": "cmb",
+"wsY": 2011,
+"hb": 187.3,
+"reach": 251.5
+},
+"Caleb Martin": {
+"bd": "1995-09-28",
+"ht": 196,
+"wt": 93,
+"ws": 208.3,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 194.9,
+"reach": 257.8
+},
+"Marcus Sasser": {
+"bd": "2000-09-21",
+"ht": 185,
+"wt": 88,
+"ws": 200.7,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 186.1,
+"reach": 252.7
+},
+"Santi Aldama": {
+"bd": "2001-01-10",
+"ht": 213,
+"wt": 98,
+"ws": 208.3,
+"wsS": "rep",
+"wsE": "Prospective Insight scouting blog \"Measurables\" (no measurement source)",
+"wsU": "https://www.prospectiveinsight.com/post/scouting-santi-aldama"
+},
+"Moussa Cissé": {
+"bd": "2002-09-10",
+"ht": 211,
+"wt": 100
+},
+"Jett Howard": {
+"bd": "2003-09-14",
+"ht": 203,
+"wt": 98
+},
+"Tobi Lawal": {
+"bd": "2003-05-01",
+"ht": 203,
+"wt": 98,
+"ws": 209.6,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 201.3,
+"reach": 265.4
+},
+"Sergio de Larrea": {
+"bd": "2005-12-04",
+"ht": 196,
+"wt": 79,
+"ws": 205.7,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 198.1,
+"reach": null
+},
+"Tarik Biberovic": {
+"bd": "2001-01-28",
+"ht": 201,
+"wt": 99
+},
+"Dereck Lively II": {
+"bd": "2004-02-12",
+"ht": 216,
+"wt": 104,
+"ws": 231.1,
+"wsS": "rep",
+"wsE": "Duke official roster figure, per FanDuel Research 2023 draft profile (skipped 2023 combine measurements)",
+"wsU": "https://www.fanduel.com/theduel/posts/dereck-lively-ii-2023-nba-draft-profile-combine-results-measurements-scouting-report-01h1yj8bdz16"
+},
+"Kevin Durant": {
+"bd": "1988-09-29",
+"ht": 211,
+"wt": 109,
+"ws": 225.4,
+"wsS": "cmb",
+"wsY": 2007,
+"hb": 205.7,
+"reach": 279.4
+},
+"Jabari Smith Jr.": {
+"bd": "2003-05-13",
+"ht": 211,
+"wt": 100,
+"ws": 215.9,
+"wsS": "rep",
+"wsE": "Orlando Magic team site (NBA.com) 2022 draft strengths/weaknesses: \"his 7-foot-1 wingspan\"",
+"wsU": "https://www.nba.com/magic/news/2022-nba-draft-jabari-smith-jr-strengths-and-weaknesses-20220503"
+},
+"Tari Eason": {
+"bd": "2001-05-10",
+"ht": 203,
+"wt": 98,
+"ws": 218.4,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 200.0,
+"reach": 273.1
+},
+"Amen Thompson": {
+"bd": "2003-01-30",
+"ht": 201,
+"wt": 91,
+"ws": 213.4,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 197.5,
+"reach": 262.9
+},
+"Bogdan Bogdanović": {
+"bd": "1992-08-18",
+"ht": 196,
+"wt": 102
+},
+"Alperen Şengün": {
+"bd": "2002-07-25",
+"ht": 211,
+"wt": 110,
+"ws": 213.4,
+"wsS": "rep",
+"wsE": "Fadeaway World Rockets wingspan list (no source cited)",
+"wsU": "https://fadeawayworld.net/?p=142342"
+},
+"Reed Sheppard": {
+"bd": "2004-06-24",
+"ht": 188,
+"wt": 84,
+"ws": 191.1,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 187.3,
+"reach": 237.5
+},
+"Fred VanVleet": {
+"bd": "1994-02-25",
+"ht": 183,
+"wt": 89,
+"ws": 188.0,
+"wsS": "rep",
+"wsE": "NBC4 Washington shortest-wingspans list, July 2022 (\"6-foot-2\")",
+"wsU": "https://www.nbcwashington.com/news/local/who-has-the-longest-wingspan-in-the-nba/3093765/"
+},
+"Marcus Smart": {
+"bd": "1994-03-06",
+"ht": 190,
+"wt": 100,
+"ws": 206.4,
+"wsS": "cmb",
+"wsY": 2014,
+"hb": 188.0,
+"reach": 251.5
+},
+"Isaiah Crawford": {
+"bd": "2001-11-01",
+"ht": 198,
+"wt": 100
+},
+"Oscar Tshiebwe": {
+"bd": "1999-11-27",
+"ht": 203,
+"wt": 116,
+"ws": 222.2,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 201.3,
+"reach": 274.3
+},
+"Bruce Thornton": {
+"bd": "2003-09-14",
+"ht": 188,
+"wt": 98,
+"ws": 195.6,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 182.9,
+"reach": 245.1
+},
+"Jae'Sean Tate": {
+"bd": "1995-10-28",
+"ht": 193,
+"wt": 104
+},
+"Clint Capela": {
+"bd": "1994-05-18",
+"ht": 208,
+"wt": 116
+},
+"Steven Adams": {
+"bd": "1993-07-20",
+"ht": 211,
+"wt": 120,
+"ws": 224.8,
+"wsS": "cmb",
+"wsY": 2013,
+"hb": 210.2,
+"reach": 278.1
+},
+"Quadir Copeland": {
+"bd": "2003-09-04",
+"ht": 198,
+"wt": 100
+},
+"Julian Phillips": {
+"bd": "2003-11-05",
+"ht": 198,
+"wt": 91,
+"ws": 212.1,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 200.0,
+"reach": 259.1
+},
+"Cam Spencer": {
+"bd": "2000-04-06",
+"ht": 190,
+"wt": 93,
+"ws": 195.6,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 190.5,
+"reach": 250.2
+},
+"Jaylen Wells": {
+"bd": "2003-08-26",
+"ht": 201,
+"wt": 93,
+"ws": 201.3,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 199.4,
+"reach": 262.9
+},
+"Cedric Coward": {
+"bd": "2003-09-11",
+"ht": 196,
+"wt": 93,
+"ws": 219.1,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 196.2,
+"reach": 269.2
+},
+"Kris Murray": {
+"bd": "2000-08-19",
+"ht": 203,
+"wt": 99,
+"ws": 212.7,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 202.6,
+"reach": 269.2
+},
+"Ty Jerome": {
+"bd": "1997-07-08",
+"ht": 196,
+"wt": 88,
+"ws": 193.0,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 193.7,
+"reach": 248.9
+},
+"Taylor Hendricks": {
+"bd": "2003-11-22",
+"ht": 206,
+"wt": 98,
+"ws": 214.6,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 203.8,
+"reach": 271.8
+},
+"Isaiah Stewart": {
+"bd": "2001-05-22",
+"ht": 203,
+"wt": 113,
+"ws": 225.4,
+"wsS": "cmb",
+"wsY": 2020,
+"hb": 201.3,
+"reach": 275.6
+},
+"Zach Edey": {
+"bd": "2002-05-14",
+"ht": 221,
+"wt": 138,
+"ws": 240.7,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 222.9,
+"reach": 292.1
+},
+"Cameron Boozer": {
+"bd": "2007-07-18",
+"ht": 208,
+"wt": 113,
+"ws": 217.2,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 203.8,
+"reach": 274.3
+},
+"Olivier-Maxence Prosper": {
+"bd": "2002-07-03",
+"ht": 201,
+"wt": 104,
+"ws": 215.9,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 200.0,
+"reach": 264.2
+},
+"Jerami Grant": {
+"bd": "1994-03-12",
+"ht": 201,
+"wt": 97,
+"ws": 220.3,
+"wsS": "cmb",
+"wsY": 2014,
+"hb": 199.4,
+"reach": 271.8
+},
+"Javon Small": {
+"bd": "2002-12-19",
+"ht": 185,
+"wt": 86,
+"ws": 194.9,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 185.4,
+"reach": 243.8
+},
+"Quinten Post": {
+"bd": "2000-03-21",
+"ht": 213,
+"wt": 108,
+"ws": 219.7,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 213.4,
+"reach": 284.5
+},
+"GG Jackson II": {
+"bd": "2004-12-17",
+"ht": 206,
+"wt": 95,
+"ws": 212.1,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 203.8,
+"reach": 269.2
+},
+"Jahmai Mashack": {
+"bd": "2002-11-10",
+"ht": 193,
+"wt": 92
+},
+"Karim López": {
+"bd": "2007-04-12",
+"ht": 203,
+"wt": 95,
+"ws": 212.1,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 203.8,
+"reach": 268.0
+},
+"Scotty Pippen Jr.": {
+"bd": "2000-11-10",
+"ht": 188,
+"wt": 77,
+"ws": 197.5,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 182.9,
+"reach": 242.6
+},
+"Lawson Lovering": {
+"bd": "2003-05-09",
+"ht": 213,
+"wt": 111
+},
+"Richie Saunders": {
+"bd": "2001-09-19",
+"ht": 196,
+"wt": 93,
+"ws": 205.1,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 195.6,
+"reach": 260.4
+},
+"Jeremiah Fears": {
+"bd": "2006-10-14",
+"ht": 190,
+"wt": 86,
+"ws": 196.2,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 189.2,
+"reach": 250.2
+},
+"Saddiq Bey": {
+"bd": "1999-04-09",
+"ht": 203,
+"wt": 98,
+"ws": 210.8,
+"wsS": "rep",
+"wsE": "Wizards 2020 NBA Draft Profile on NBA.com (\"Wingspan: 6'11\"\"; measurement source not stated)",
+"wsU": "https://www.nba.com/wizards/2020-nba-draft-profile-saddiq-bey"
+},
+"Derik Queen": {
+"bd": "2004-12-27",
+"ht": 206,
+"wt": 113,
+"ws": 214.6,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 206.4,
+"reach": 278.1
+},
+"Herbert Jones": {
+"bd": "1998-10-06",
+"ht": 201,
+"wt": 93,
+"ws": 214.0,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 198.1,
+"reach": 269.2
+},
+"Zion Williamson": {
+"bd": "2000-07-06",
+"ht": 198,
+"wt": 129,
+"ws": 209.6,
+"wsS": "meas",
+"wsE": "USA Basketball October minicamp (2017), per NBADraft.net 2018 Hoop Summit preview",
+"wsU": "https://www.nbadraft.net/?p=90342"
+},
+"Karlo Matković": {
+"bd": "2001-03-30",
+"ht": 208,
+"wt": 105
+},
+"Jordan Poole": {
+"bd": "1999-06-19",
+"ht": 193,
+"wt": 88,
+"ws": 200.0,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 191.8,
+"reach": 252.7
+},
+"Trey Murphy III": {
+"bd": "2000-06-18",
+"ht": 203,
+"wt": 93,
+"ws": 213.4,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 201.9,
+"reach": 268.0
+},
+"Bennedict Mathurin": {
+"bd": "2002-06-19",
+"ht": 196,
+"wt": 95,
+"ws": 205.7,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 194.3,
+"reach": 264.2
+},
+"Bryce McGowens": {
+"bd": "2002-11-08",
+"ht": 198,
+"wt": 86,
+"ws": 205.1,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 196.2,
+"reach": 262.9
+},
+"Yves Missi": {
+"bd": "2004-05-14",
+"ht": 211,
+"wt": 107,
+"ws": 218.4,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 210.2,
+"reach": 278.1
+},
+"Trendon Watford": {
+"bd": "2000-11-09",
+"ht": 203,
+"wt": 111,
+"ws": 219.1,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 201.9,
+"reach": 266.7
+},
+"Dejounte Murray": {
+"bd": "1996-09-19",
+"ht": 193,
+"wt": 82
+},
+"Jaron Pierre Jr.": {
+"bd": "2002-07-12",
+"ht": 196,
+"wt": 95
+},
+"DeAndre Jordan": {
+"bd": "1988-07-21",
+"ht": 211,
+"wt": 120,
+"ws": 228.6,
+"wsS": "cmb",
+"wsY": 2008,
+"hb": 207.6,
+"reach": 288.3
+},
+"AJ Johnson": {
+"bd": "2004-12-01",
+"ht": 196,
+"wt": 73,
+"ws": 204.5,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 193.7,
+"reach": 259.1
+},
+"Julian Reese": {
+"bd": "2003-06-30",
+"ht": 206,
+"wt": 104
+},
+"Malik Dia": {
+"bd": "2004-02-04",
+"ht": 206,
+"wt": 119
+},
+"Julian Champagnie": {
+"bd": "2001-06-29",
+"ht": 201,
+"wt": 98,
+"ws": 208.3,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 199.4,
+"reach": 270.5
+},
+"Keldon Johnson": {
+"bd": "1999-10-11",
+"ht": 198,
+"wt": 100,
+"ws": 206.4,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 194.9,
+"reach": 264.2
+},
+"Luke Kornet": {
+"bd": "1995-07-15",
+"ht": 216,
+"wt": 113
+},
+"Stephon Castle": {
+"bd": "2004-11-01",
+"ht": 198,
+"wt": 98,
+"ws": 205.7,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 196.8,
+"reach": 259.1
+},
+"Carter Bryant": {
+"bd": "2005-11-26",
+"ht": 198,
+"wt": 100,
+"ws": 212.7,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 199.4,
+"reach": 269.2
+},
+"Victor Wembanyama": {
+"bd": "2004-01-04",
+"ht": 224,
+"wt": 107,
+"ws": 243.8,
+"wsS": "rep",
+"wsE": "\"eight-foot wingspan, according to ESPN\" (did not attend NBA combine; nothing official), SI 2023-06-22",
+"wsU": "https://www.si.com/nba/2023/06/22/victor-wembanyama-wingspan-height-projected-no-1-nba-draft-pick-san-antonio-spurs"
+},
+"Devin Vassell": {
+"bd": "2000-08-23",
+"ht": 196,
+"wt": 91,
+"ws": 208.3,
+"wsS": "rep",
+"wsE": "Wizards 2020 NBA Draft Profile on NBA.com (\"Wingspan: 6'10\"\"); Sportskeeda attributes 6'10\" to his 2020 combine measurements",
+"wsU": "https://www.nba.com/wizards/2020-nba-draft-profile-devin-vassell"
+},
+"Harrison Barnes": {
+"bd": "1992-05-30",
+"ht": 201,
+"wt": 102,
+"ws": 211.5,
+"wsS": "cmb",
+"wsY": 2012,
+"hb": 200.7,
+"reach": 257.8
+},
+"De'Aaron Fox": {
+"bd": "1997-12-20",
+"ht": 190,
+"wt": 84,
+"ws": 199.4,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 188.0,
+"reach": 254.0
+},
+"Dylan Harper": {
+"bd": "2006-03-02",
+"ht": 196,
+"wt": 98,
+"ws": 209.6,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 194.3,
+"reach": 259.1
+},
+"Jordan McLaughlin": {
+"bd": "1996-04-09",
+"ht": 180,
+"wt": 84
+},
+"Tarris Reed Jr.": {
+"bd": "2003-08-05",
+"ht": 211,
+"wt": 120,
+"ws": 224.2,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 207.6,
+"reach": 279.4
+},
+"David Jones García": {
+"bd": "2001-11-24",
+"ht": 193,
+"wt": 95
+},
+"Ja'Kobi Gillespie": {
+"bd": "2004-03-10",
+"ht": 185,
+"wt": 84,
+"ws": 193.0,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 182.2,
+"reach": 242.6
+},
+"Maliq Brown": {
+"bd": "2003-11-16",
+"ht": 206,
+"wt": 102,
+"ws": 215.3,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 203.2,
+"reach": 271.8
+},
+"Jayden Quaintance": {
+"bd": "2007-07-11",
+"ht": 208,
+"wt": 116,
+"ws": 226.7,
+"wsS": "cmb",
+"wsY": 2026,
+"hb": 205.7,
+"reach": 276.9
+},
+"Tobias Harris": {
+"bd": "1992-07-15",
+"ht": 203,
+"wt": 103,
+"ws": 210.8,
+"wsS": "cmb",
+"wsY": 2011,
+"hb": 199.4,
+"reach": 262.9
+}
+},
+"fa": {
+"Bruce Brown": {
+"bd": "1996-08-15",
+"ht": 193,
+"wt": 92,
+"bbr": "brownbr01",
+"ws": 205.7,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 191.8,
+"reach": 250.2
+},
+"Gary Harris": {
+"bd": "1994-09-14",
+"ht": 193,
+"wt": 95,
+"bbr": "harriga01",
+"ws": 200.0,
+"wsS": "cmb",
+"wsY": 2014,
+"hb": 189.2,
+"reach": 243.8
+},
+"Tony Bradley": {
+"bd": "1998-01-08",
+"ht": 208,
+"wt": 112,
+"bbr": "bradlto01",
+"ws": 226.1,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 206.4,
+"reach": 285.8
+},
+"Trey Alexander": {
+"bd": "2003-05-02",
+"ht": 196,
+"wt": 84,
+"bbr": "alexatr01",
+"ws": 209.6,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 191.1,
+"reach": 257.8
+},
+"Thanasis Antetokounmpo": {
+"bd": "1992-07-18",
+"ht": 201,
+"wt": 99,
+"bbr": "antetth01",
+"ws": 213.4,
+"wsS": "cmb",
+"wsY": 2014,
+"hb": 196.2,
+"reach": 265.4
+},
+"Christian Koloko": {
+"bd": "2000-06-20",
+"ht": 211,
+"wt": 102,
+"bbr": "kolokch01",
+"ws": 226.7,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 210.2,
+"reach": 287.0
+},
+"Amir Coffey": {
+"bd": "1997-06-17",
+"ht": 201,
+"wt": 95,
+"bbr": "coffeam01"
+},
+"TyTy Washington Jr.": {
+"bd": "2001-11-15",
+"ht": 190,
+"wt": 88,
+"bbr": "washity02",
+"ws": 203.2,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 188.6,
+"reach": 252.7
+},
+"Aaron Holiday": {
+"bd": "1996-09-30",
+"ht": 183,
+"wt": 84,
+"bbr": "holidaa01",
+"ws": 201.9,
+"wsS": "cmb",
+"wsY": 2018,
+"hb": 182.2,
+"reach": 246.4
+},
+"Chris Boucher": {
+"bd": "1993-01-11",
+"ht": 203,
+"wt": 91,
+"bbr": "bouchch01",
+"ws": 223.5,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 203.2,
+"reach": 280.7
+},
+"Ochai Agbaji": {
+"bd": "2000-04-20",
+"ht": 196,
+"wt": 98,
+"bbr": "agbajoc01",
+"ws": 208.9,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 194.3,
+"reach": 264.2
+},
+"Tyler Smith": {
+"bd": "2004-11-02",
+"ht": 206,
+"wt": 102,
+"bbr": "smithty02",
+"ws": 215.9,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 205.7,
+"reach": 266.7
+},
+"Drew Peterson": {
+"bd": "1999-11-09",
+"ht": 203,
+"wt": 93,
+"bbr": "peterdr01"
+},
+"Nate Williams": {
+"bd": "1999-02-12",
+"ht": 196,
+"wt": 93,
+"bbr": "willije02"
+},
+"Dalano Banton": {
+"bd": "1999-11-07",
+"ht": 203,
+"wt": 92,
+"bbr": "bantoda01"
+},
+"KJ Simpson": {
+"bd": "2002-08-08",
+"ht": 188,
+"wt": 86,
+"bbr": "simpskj01",
+"ws": 194.3,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 183.5,
+"reach": 237.5
+},
+"Tre Scott": {
+"bd": "1996-11-25",
+"ht": 203,
+"wt": 102,
+"bbr": "scotttr01"
+},
+"Blake Wesley": {
+"bd": "2003-03-16",
+"ht": 193,
+"wt": 86,
+"bbr": "weslebl01",
+"ws": 206.4,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 190.5,
+"reach": 261.6
+},
+"JD Davison": {
+"bd": "2002-10-03",
+"ht": 185,
+"wt": 88,
+"bbr": "davisjd01",
+"ws": 199.4,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 184.2,
+"reach": 252.7
+},
+"Wendell Moore Jr.": {
+"bd": "2001-09-18",
+"ht": 196,
+"wt": 98,
+"bbr": "moorewe01",
+"ws": 214.6,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 193.7,
+"reach": 256.5
+},
+"Sharife Cooper": {
+"bd": "2001-06-11",
+"ht": 183,
+"wt": 80,
+"bbr": "coopesh01"
+},
+"Vince Williams Jr.": {
+"bd": "2000-08-30",
+"ht": 193,
+"wt": 93,
+"bbr": "willivi01"
+},
+"Lindy Waters III": {
+"bd": "1997-07-28",
+"ht": 196,
+"wt": 95,
+"bbr": "waterli01"
+},
+"Pat Connaughton": {
+"bd": "1993-01-06",
+"ht": 196,
+"wt": 95,
+"bbr": "connapa01",
+"ws": 203.2,
+"wsS": "cmb",
+"wsY": 2015,
+"hb": 193.0,
+"reach": 243.8
+},
+"Garrison Mathews": {
+"bd": "1996-10-24",
+"ht": 196,
+"wt": 98,
+"bbr": "mathega01"
+},
+"Jeremiah Robinson-Earl": {
+"bd": "2000-11-03",
+"ht": 206,
+"wt": 109,
+"bbr": "robinje02",
+"ws": 207.6,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 202.6,
+"reach": 268.0
+},
+"Jonas Valančiūnas": {
+"bd": "1992-05-06",
+"ht": 211,
+"wt": 120,
+"bbr": "valanjo01"
+},
+"A.J. Lawson": {
+"bd": "2000-07-15",
+"ht": 198,
+"wt": 81,
+"bbr": "lawsoaj01",
+"ws": 200.0,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 196.8,
+"reach": 252.7
+},
+"Xavier Tillman Sr.": {
+"bd": "1999-01-12",
+"ht": 203,
+"wt": 111,
+"bbr": "tillmxa01",
+"ws": 218.4,
+"wsS": "cmb",
+"wsY": 2020,
+"hb": 201.9,
+"reach": 269.2
+},
+"Toby Okani": {
+"bd": "2001-10-05",
+"ht": 203,
+"wt": 95,
+"bbr": "okanito01"
+},
+"Seth Curry": {
+"bd": "1990-08-23",
+"ht": 185,
+"wt": 84,
+"bbr": "curryse01",
+"ws": 193.0,
+"wsS": "cmb",
+"wsY": 2013,
+"hb": 185.4,
+"reach": 247.7
+},
+"Isaiah Livers": {
+"bd": "1998-07-28",
+"ht": 198,
+"wt": 105,
+"bbr": "liveris01",
+"ws": 206.4,
+"wsS": "cmb",
+"wsY": 2021,
+"hb": 197.5,
+"reach": 265.4
+},
+"Monte Morris": {
+"bd": "1995-06-27",
+"ht": 188,
+"wt": 83,
+"bbr": "morrimo01",
+"ws": 193.0,
+"wsS": "cmb",
+"wsY": 2017,
+"hb": 186.1,
+"reach": 245.1
+},
+"Haywood Highsmith": {
+"bd": "1996-12-09",
+"ht": 196,
+"wt": 100,
+"bbr": "highsha01"
+},
+"Maxi Kleber": {
+"bd": "1992-01-29",
+"ht": 208,
+"wt": 109,
+"bbr": "klebima01"
+},
+"Kennedy Chandler": {
+"bd": "2002-09-16",
+"ht": 183,
+"wt": 77,
+"bbr": "chandke01",
+"ws": 196.2,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 181.6,
+"reach": 246.4
+},
+"Antonio Reeves": {
+"bd": "2000-11-20",
+"ht": 196,
+"wt": 93,
+"bbr": "reevean01",
+"ws": 203.8,
+"wsS": "cmb",
+"wsY": 2024,
+"hb": 194.3,
+"reach": 255.3
+},
+"Trey Jemison": {
+"bd": "1999-11-28",
+"ht": 208,
+"wt": 122,
+"bbr": "jemistr01"
+},
+"David Roddy": {
+"bd": "2001-03-27",
+"ht": 196,
+"wt": 116,
+"bbr": "roddyda01",
+"ws": 212.1,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 194.3,
+"reach": 266.7
+},
+"Tyson Etienne": {
+"bd": "1999-09-17",
+"ht": 183,
+"wt": 91,
+"bbr": "etienty01"
+},
+"Cameron Payne": {
+"bd": "1994-08-08",
+"ht": 188,
+"wt": 83,
+"bbr": "payneca01",
+"ws": 201.3,
+"wsS": "cmb",
+"wsY": 2015,
+"hb": 184.8,
+"reach": 247.7
+},
+"Caleb Houstan": {
+"bd": "2003-01-09",
+"ht": 203,
+"wt": 93,
+"bbr": "houstca01"
+},
+"Dalen Terry": {
+"bd": "2002-07-12",
+"ht": 198,
+"wt": 95,
+"bbr": "terryda01",
+"ws": 215.3,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 198.1,
+"reach": 269.2
+},
+"Nigel Hayes-Davis": {
+"bd": "1994-12-16",
+"ht": 201,
+"wt": 115,
+"bbr": "hayesni01"
+},
+"Tyler Burton": {
+"bd": "2000-02-11",
+"ht": 201,
+"wt": 98,
+"bbr": "burtoty01"
+},
+"Andersson Garcia": {
+"bd": "2000-08-23",
+"ht": 201,
+"wt": 100,
+"bbr": "garcian01"
+},
+"Cole Anthony": {
+"bd": "2000-05-15",
+"ht": 188,
+"wt": 84,
+"bbr": "anthoco01"
+},
+"Lucas Williamson": {
+"bd": "1999-01-28",
+"ht": 193,
+"wt": 93,
+"bbr": "willilu01"
+},
+"John Poulakidas": {
+"bd": "2003-04-04",
+"ht": 198,
+"wt": 93,
+"bbr": "poulajo01"
+},
+"Dwight Powell": {
+"bd": "1991-07-20",
+"ht": 208,
+"wt": 109,
+"bbr": "poweldw01",
+"ws": 214.6,
+"wsS": "cmb",
+"wsY": 2014,
+"hb": 207.0,
+"reach": 266.7
+},
+"Yuki Kawamura": {
+"bd": "2001-05-02",
+"ht": 170,
+"wt": 72,
+"bbr": "kawamyu01"
+},
+"Johnny Juzang": {
+"bd": "2001-03-17",
+"ht": 201,
+"wt": 103,
+"bbr": "juzanjo01",
+"ws": 210.8,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 196.2,
+"reach": 260.4
+},
+"Drew Eubanks": {
+"bd": "1997-02-01",
+"ht": 208,
+"wt": 111,
+"bbr": "eubandr01"
+},
+"Patrick Baldwin Jr.": {
+"bd": "2002-11-18",
+"ht": 213,
+"wt": 100,
+"bbr": "baldwpa01",
+"ws": 217.8,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 206.4,
+"reach": 280.7
+},
+"D'Angelo Russell": {
+"bd": "1996-02-23",
+"ht": 190,
+"wt": 88,
+"bbr": "russeda01",
+"ws": 207.6,
+"wsS": "cmb",
+"wsY": 2015,
+"hb": 191.1,
+"reach": 259.1
+},
+"Doug McDermott": {
+"bd": "1992-01-03",
+"ht": 201,
+"wt": 102,
+"bbr": "mcderdo01",
+"ws": 206.4,
+"wsS": "cmb",
+"wsY": 2014,
+"hb": 198.8,
+"reach": 261.6
+},
+"DeJon Jarreau": {
+"bd": "1998-01-23",
+"ht": 196,
+"wt": 84,
+"bbr": "jarrede01"
+},
+"DaQuan Jeffries": {
+"bd": "1997-08-30",
+"ht": 196,
+"wt": 101,
+"bbr": "jeffrda01",
+"ws": 211.5,
+"wsS": "cmb",
+"wsY": 2019,
+"hb": 193.0,
+"reach": 264.2
+},
+"Keaton Wallace": {
+"bd": "1999-02-26",
+"ht": 190,
+"wt": 84,
+"bbr": "wallake01"
+},
+"Jaden Ivey": {
+"bd": "2002-02-13",
+"ht": 190,
+"wt": 88,
+"bbr": "iveyja01"
+},
+"Bismack Biyombo": {
+"bd": "1992-08-28",
+"ht": 203,
+"wt": 116,
+"bbr": "biyombi01"
+},
+"Luke Travers": {
+"bd": "2001-09-03",
+"ht": 198,
+"wt": 94,
+"bbr": "travelu01"
+},
+"Bez Mbeng": {
+"bd": "2003-05-02",
+"ht": 193,
+"wt": 91,
+"bbr": "mbengbe01"
+},
+"Tyrese Martin": {
+"bd": "1999-03-07",
+"ht": 198,
+"wt": 98,
+"bbr": "martity01"
+},
+"Dariq Whitehead": {
+"bd": "2004-08-01",
+"ht": 198,
+"wt": 100,
+"bbr": "whiteda01",
+"ws": 208.9,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 197.5,
+"reach": 262.9
+},
+"Ethan Thompson": {
+"bd": "1999-05-04",
+"ht": 193,
+"wt": 88,
+"bbr": "thompet01"
+},
+"Lachlan Olbrich": {
+"bd": "2003-12-30",
+"ht": 203,
+"wt": 107,
+"bbr": "olbrila01",
+"ws": 211.5,
+"wsS": "cmb",
+"wsY": 2025,
+"hb": 205.1,
+"reach": 273.1
+},
+"Jeremy Sochan": {
+"bd": "2003-05-20",
+"ht": 203,
+"wt": 104,
+"bbr": "sochaje01"
+},
+"Dylan Cardwell": {
+"bd": "2001-12-16",
+"ht": 208,
+"wt": 116,
+"bbr": "cardwdy01"
+},
+"Lonzo Ball": {
+"bd": "1997-10-27",
+"ht": 196,
+"wt": 86,
+"bbr": "balllo01"
+},
+"Andre Jackson Jr.": {
+"bd": "2001-11-13",
+"ht": 198,
+"wt": 95,
+"bbr": "jacksan01",
+"ws": 207.6,
+"wsS": "cmb",
+"wsY": 2023,
+"hb": 196.8,
+"reach": 261.6
+},
+"E.J. Liddell": {
+"bd": "2000-12-18",
+"ht": 198,
+"wt": 109,
+"bbr": "liddeej01",
+"ws": 212.7,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 196.8,
+"reach": 262.9
+},
+"Rob Dillingham": {
+"bd": "2005-01-04",
+"ht": 188,
+"wt": 79,
+"bbr": "dilliro01"
+},
+"Blake Hinson": {
+"bd": "1999-12-26",
+"ht": 203,
+"wt": 104,
+"bbr": "hinsobl01"
+},
+"Taelon Peter": {
+"bd": "2002-02-27",
+"ht": 190,
+"wt": 84,
+"bbr": "peterta01"
+},
+"Adama-Alpha Bal": {
+"bd": "2003-12-18",
+"ht": 201,
+"wt": 86,
+"bbr": "balad01"
+},
+"Malaki Branham": {
+"bd": "2003-05-12",
+"ht": 193,
+"wt": 82,
+"bbr": "branhma01",
+"ws": 208.3,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 193.0,
+"reach": 260.4
+},
+"MarJon Beauchamp": {
+"bd": "2000-10-12",
+"ht": 201,
+"wt": 90,
+"bbr": "beaucma01",
+"ws": 215.3,
+"wsS": "cmb",
+"wsY": 2022,
+"hb": 196.2,
+"reach": 269.2
+},
+"John Konchar": {
+"bd": "1996-03-22",
+"ht": 196,
+"wt": 95,
+"bbr": "konchjo01"
+},
+"Kelly Olynyk": {
+"bd": "1991-04-19",
+"ht": 213,
+"wt": 109,
+"bbr": "olynyke01",
+"ws": 207.6,
+"wsS": "cmb",
+"wsY": 2013,
+"hb": 210.2,
+"reach": 274.3
+},
+"Guerschon Yabusele": {
+"bd": "1995-12-17",
+"ht": 201,
+"wt": 120,
+"bbr": "yabusgu01"
+},
+"Hunter Tyson": {
+"bd": "2000-06-13",
+"ht": 203,
+"wt": 98,
+"bbr": "tysonhu01"
+}
+},
+"d27": {
+"Tyran Stokes": {
+"bd": "2007-10-12",
+"ht": 203
+},
+"Quentin Coleman": {
+"bd": "2008-07-28",
+"ht": 193
+},
+"Caleb Holt": {
+"bd": "2007-11-25",
+"ht": 196
+},
+"Stefan Joksimovic": {
+"bd": "2008-11-16",
+"ht": 201
+},
+"Motiejus Krivas": {
+"bd": "2004-12-01",
+"ht": 218
+},
+"Jordan Smith Jr.": {
+"bd": "2007-09-11",
+"ht": 188
+},
+"Ivan Kharchenkov": {
+"bd": "2006-09-20",
+"ht": 201
+},
+"Alijah Arenas": {
+"bd": "2007-03-16",
+"ht": 201
+},
+"Bruce Branch III": {
+"bd": "2008-10-24",
+"ht": 203
+},
+"Amari Allen": {
+"bd": "2006-01-26",
+"ht": 198,
+"ws": 203.2,
+"wsS": "cmb",
+"wsE": "2026 NBA Draft Combine (bare height 6-5.25)",
+"wsU": "https://www.nbadraft.net/2026-nba-draft-combine-measurements/",
+"bf": 196.2
+},
+"Patrick Ngongba II": {
+"bd": "2006-02-13",
+"ht": 211
+},
+"Thomas Haugh": {
+"bd": "2003-07-07",
+"ht": 206
+},
+"Braylon Mullins": {
+"bd": "2006-04-18",
+"ht": 198
+},
+"Billy Richmond III": {
+"bd": "2006-04-11",
+"ht": 201,
+"ws": 203.2,
+"wsS": "cmb",
+"wsE": "2026 NBA Draft Combine (bare height 6-5.75)",
+"wsU": "https://www.nbadraft.net/2026-nba-draft-combine-measurements/",
+"bf": 197.5
+},
+"Malachi Moreno": {
+"bd": "2006-10-24",
+"ht": 213,
+"ws": 217.2,
+"wsS": "cmb",
+"wsE": "2026 NBA Draft Combine (bare height 6-11.25)",
+"wsU": "https://www.nbadraft.net/2026-nba-draft-combine-measurements/",
+"bf": 211.5
+},
+"Luigi Suigo": {
+"bd": "2007-01-29",
+"ht": 221,
+"ws": 227.3,
+"wsS": "cmb",
+"wsE": "2026 NBA Draft Combine (bare height 7-2.75)",
+"wsU": "https://www.nbadraft.net/2026-nba-draft-combine-measurements/",
+"bf": 220.3
+},
+"Tounde Yessoufou": {
+"bd": "2006-05-15",
+"ht": 196,
+"ws": 208.3,
+"wsS": "cmb",
+"wsE": "2026 NBA Draft Combine (bare height 6-4.25)",
+"wsU": "https://www.nbadraft.net/2026-nba-draft-combine-measurements/",
+"bf": 193.7
+},
+"Davis Fogle": {
+"bd": "2006-06-06",
+"ht": 201
+},
+"Colben Landrew": {
+"bd": "2008-02-27",
+"ht": 198
+},
+"Hugo Yimga-Moukouri": {
+"bd": "2008-07-03",
+"ht": 203
+},
+"Jason Crowe Jr.": {
+"bd": "2008-07-18",
+"ht": 193
+},
+"Jordan Scott": {
+"bd": "2007-02-06",
+"ht": 203
+},
+"Obinna Ekezie Jr.": {
+"bd": "2008-05-08",
+"ht": 218
+},
+"David Mirkovic": {
+"bd": "2006-01-06",
+"ht": 206,
+"ws": 210.8,
+"wsS": "meas",
+"wsE": "2025 Nike Hoop Summit World team measurements via NBADraft.net preview (height 6-8)",
+"wsU": "https://www.nbadraft.net/?p=1267587"
+},
+"Andrej Stojakovic": {
+"bd": "2004-08-17",
+"ht": 201,
+"ws": 203.8,
+"wsS": "cmb",
+"wsE": "2026 NBA Draft Combine (bare height 6-5.5)",
+"wsU": "https://www.nbadraft.net/2026-nba-draft-combine-measurements/",
+"bf": 196.8
+},
+"Tyler Tanner": {
+"bd": "2006-02-01",
+"ht": 183,
+"ws": 193.7,
+"wsS": "cmb",
+"wsE": "2026 NBA Draft Combine (bare height 5-10.75)",
+"wsU": "https://www.nbadraft.net/2026-nba-draft-combine-measurements/",
+"bf": 179.7
+},
+"Brandon McCoy Jr.": {
+"bd": "2007-11-13",
+"ht": 196
+},
+"Matas Vokietaitis": {
+"bd": "2004-11-05",
+"ht": 213
+},
+"Miles Sadler": {
+"bd": "2007-07-04",
+"ht": 183,
+"ws": 185.4,
+"wsS": "meas",
+"wsE": "2026 Nike Hoop Summit World team measurements via NBADraft.net (height 6-0)",
+"wsU": "https://www.nbadraft.net/?p=1271379"
+},
+"Pryce Sandfort": {
+"bd": "2004-06-23",
+"ht": 201
+},
+"Dylan Mingo": {
+"bd": "2008-10-06",
+"ht": 196
+},
+"Adonis Ratliff": {
+"bd": "2007-03-01",
+"ht": 211
+},
+"Alex Condon": {
+"bd": "2004-07-25",
+"ht": 213
+},
+"Dash Daniels": {
+"bd": "2007-12-18",
+"ht": 196,
+"ws": 204.5,
+"wsS": "meas",
+"wsE": "2025 Nike Hoop Summit World team measurements via NBADraft.net preview (height 6-5)",
+"wsU": "https://www.nbadraft.net/?p=1267587"
+},
+"Caleb Gaskins": {
+"bd": "2008-08-13",
+"ht": 203
+},
+"Michael Ruzic": {
+"bd": "2006-10-04",
+"ht": 213
+},
+"Jeremy Fears Jr.": {
+"bd": "2005-04-19",
+"ht": 188,
+"ws": 193.0,
+"wsS": "cmb",
+"wsE": "2026 NBA Draft Combine (bare height 6-0)",
+"wsU": "https://www.nbadraft.net/2026-nba-draft-combine-measurements/",
+"bf": 182.9
+},
+"Austin Goosby": {
+"bd": "2007-11-17",
+"ht": 196
+},
+"Shelton Henderson": {
+"bd": "2006-11-17",
+"ht": 198
+},
+"Toni Bryant": {
+"bd": "2006-11-07",
+"ht": 208
+},
+"Cheickh Niang": {
+"bd": "2008-09-16",
+"ht": 193
+},
+"Christian Collins": {
+"bd": "2007-09-11",
+"ht": 206
+},
+"Mercy Miller": {
+"bd": "2005-09-13",
+"ht": 193
+},
+"Maximo Adams": {
+"bd": "2008-01-21",
+"ht": 201
+},
+"Na'jai Hines": {
+"bd": "2007-03-27",
+"ht": 211
+},
+"Jake Hall": {
+"bd": null,
+"ht": 193
+},
+"Miikka Muurinen": {
+"bd": "2007-03-04",
+"ht": 213,
+"ws": 219.7,
+"wsS": "meas",
+"wsE": "2026 Nike Hoop Summit World team measurements via NBADraft.net (height 7-0)",
+"wsU": "https://www.nbadraft.net/?p=1271379"
+},
+"Paulius Murauskas": {
+"bd": "2004-02-14",
+"ht": 203
+},
+"Rueben Chinyelu": {
+"bd": "2003-09-30",
+"ht": 208,
+"ws": 232.4,
+"wsS": "cmb",
+"wsE": "2026 NBA Draft Combine (bare height 6-9.25)",
+"wsU": "https://www.nbadraft.net/2026-nba-draft-combine-measurements/",
+"bf": 206.4
+},
+"Silas Demary Jr.": {
+"bd": "2004-06-29",
+"ht": 193
+},
+"Joseph Tugler": {
+"bd": "2005-05-16",
+"ht": 203
+},
+"Tim Ibukunoluwa": {
+"bd": "2007-11-14",
+"ht": 203
+},
+"Daniel Jacobsen": {
+"bd": "2006-04-25",
+"ht": 224
+},
+"Brady Koehler": {
+"bd": "2006-08-28",
+"ht": 208
+},
+"Sayon Keita": {
+"bd": "2008-03-01",
+"ht": 216
+},
+"Milan Momcilovic": {
+"bd": "2004-09-22",
+"ht": 206,
+"ws": 206.4,
+"wsS": "cmb",
+"wsE": "2026 NBA Draft Combine (bare height 6-8)",
+"wsU": "https://www.nbadraft.net/2026-nba-draft-combine-measurements/",
+"bf": 203.2
+},
+"Miles Byrd": {
+"bd": "2004-09-08",
+"ht": 198
+},
+"Paul McNeil Jr.": {
+"bd": "2006-04-19",
+"ht": 198
+},
+"Matt Able": {
+"bd": "2007-07-12",
+"ht": 196,
+"ws": 203.8,
+"wsS": "cmb",
+"wsE": "2026 NBA Draft Combine (bare height 6-3.75)",
+"wsU": "https://www.nbadraft.net/2026-nba-draft-combine-measurements/",
+"bf": 192.4
+},
+"Collin Chandler": {
+"bd": "2004-02-09",
+"ht": 198
+}
+}
+}

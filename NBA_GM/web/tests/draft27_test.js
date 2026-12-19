@@ -8,7 +8,7 @@ const { chromium } = require('playwright'); const path = require('path');
     const out = [], NW = [], s0 = say; say = function (t, ...a) { NW.push(t); return s0(t, ...a); }; const ok = (id, c, n) => out.push([id, !!c, n || '']), vs = c => c.map(p => p.board).sort((a, b) => b - a).map(v => v.toFixed(9)).join();
     // D1 실제 클래스: 상위 60명 = 합의 순위 그대로 · 실명·나이·포지션 · p.real 없음(현역 코드 경로 차단) · 빅보드 값 집합 불변 · 주 난수 미사용
     previewLeague(4242, 'real'); const c = G.scout, top = c.slice(0, D27.length);
-    const order = top.every((p, i) => p.name === D27[i][0] && p.age === D27[i][7] && p.gpos === D27[i][1] && p.pros && p.pros.mk === i + 1 && !p.real && !!p.overseas === !!D27[i][6]);
+    const order = top.every((p, i) => p.name === D27[i][0] && p.age === (REALDATA.d27 && REALDATA.d27[D27[i][0]] && REALDATA.d27[D27[i][0]].bd ? clamp(bioAgeOn(REALDATA.d27[D27[i][0]].bd, 2027, 2, 1), 18, 24) : D27[i][7]) && p.gpos === D27[i][1] && p.pros && p.pros.mk === i + 1 && !p.real && !!p.overseas === !!D27[i][6]);
     const jok = c.find(p => p.name === 'Stefan Joksimovic'), dash = c.find(p => /Dash Daniels/.test(p.name));
     ok('D1', order && jok && jok.cty === '슬로베니아' && regOf(jok) === '유럽' && dash && regOf(dash) === '아시아·기타' && typeof D27_SRC === 'string' && /ESPN/.test(D27_SRC), `상위 ${D27.length}명 순서·실명 ${order}`);
     { const s0 = RNG.s; G.year = 0; const a = makeClass(0), s1 = RNG.s; RNG.s = s0; const b2 = realClass27(makeClass(0)), s2 = RNG.s;

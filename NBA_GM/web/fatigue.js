@@ -56,7 +56,7 @@ function poMinsAdj(S, t, act, mins) {   /* 박스: 경기 중 부상 선수는 �
 function fatPre(S, s, sid, g) {   /* 경기 전: 탈락 위기·경기 중 부상(해시) */
   S.poElim = {}; if (s.wb === 3) S.poElim[s.a] = 1; if (s.wa === 3) S.poElim[s.b] = 1; S.poHurt = {}; S.poThru = {};
   for (const t of [s.a, s.b]) { const R = promoteTargets(activeOf(S, t).sort((x, y) => y.est - x.est), t, poGMPG(t)).slice(0, 10), Mm = poMins(S, t, R);
-    R.forEach((p, i) => { if (!Mm[i]) return; const pr = INJ_P * PO_INJ_K * Mm[i] / 30 * (typeof stfInjMul === 'function' ? stfInjMul(S, p, t) : 1) * (typeof facInjRate === 'function' && G.user != null ? facInjRate(t) : 1) * fatInjMul(fatOf(S, p.id));
+    R.forEach((p, i) => { if (!Mm[i]) return; const pr = INJ_P * PO_INJ_K * Mm[i] / 30 * (typeof stfInjMul === 'function' ? stfInjMul(S, p, t) : 1) * (typeof facInjRate === 'function' && G.user != null ? facInjRate(t) : 1) * fatInjMul(fatOf(S, p.id)) * (typeof bioInjMul === 'function' ? bioInjMul(p) : 1);
       if (hrand(hsalt(), 'poinj', G.year, s.round, sid, g, p.id) < pr) S.poHurt[p.id] = .25 + .5 * hrand(hsalt(), 'poinjf', G.year, s.round, sid, g, p.id); }); }
 }
 function fatPost(S, s, sid, g, x, bx) {   /* 경기 뒤: 피로 누적·휴식 1일, 부상 확정, 결장 경기 차감, 합의된 출전 조정 기간 차감 */
