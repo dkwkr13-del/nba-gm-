@@ -20,7 +20,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // G3 선수 카드: OVR·세부 능력치가 등급(범위)로만 나온다
     { const L = Object.values(G.teams).flat().filter((p, i) => i % 7 === 0).slice(0, 40); let bad = [], cells = 0;
       for (const p of L) { const h = playerModal(p.id), d = document.createElement('div'); d.innerHTML = h;
-        const m = h.match(/OVR 평가<\/span><b><b>([^<]*)<\/b>/); if (!m || !GR.test(m[1])) bad.push(p.name + ' OVR ' + (m && m[1]));
+        const m = h.match(/<span class="pk">OVR <b class="[^"]*">([^<]*)<\/b>/);   /* 2026-12-19 선수 카드 머리 줄 */ if (!m || !GR.test(m[1])) bad.push(p.name + ' OVR ' + (m && m[1]));
         const rc = typeof rtCard === 'function' ? rtCard(p) : '', V = [...rc.matchAll(/<span class="small">[^<]+ <b class="[^"]*">([^<]*)<\/b><\/span>/g)].map(x => x[1]); cells += V.length;
         for (const v of V) if (!GR.test(v)) bad.push(p.name + ' 세부 ' + v); }
       ok('G3 카드 = 등급만', !bad.length && cells >= L.length * 30, `${L.length}명 · 세부 칸 ${cells} · 어긋남 ${bad.slice(0, 3).join(', ')}`); }

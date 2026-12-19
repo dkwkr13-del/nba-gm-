@@ -290,3 +290,10 @@ details.rd>summary{cursor:pointer;padding:3px 0}
 td.wr .small{white-space:normal}
 @media (max-width:600px){table.mrows td.full{flex-basis:100%}}
 .lnk-row{cursor:pointer;padding:3px 0}.lnk-row:hover{color:var(--tx)}div.lnk-row:hover{background:var(--ov1)}
+/* 선수 카드 정리(2026-12-19): 머리 요약 칩 · 탭 · 탭 패널 */
+.pcard .pcard-h{margin-bottom:var(--s2)}.pcard .pc-id{min-width:0}.pcard .pc-id h2{overflow-wrap:anywhere}
+.pkey{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 var(--s3)}.pkey .pk{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:4px 9px;font-size:var(--fs-sm);line-height:1.5}.pkey .pk .chip{margin-left:2px}
+.ptabs{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--line);margin:0 -18px var(--s2);padding:0 12px;position:sticky;top:-18px;background:var(--panel);z-index:2;scrollbar-width:none}.ptabs::-webkit-scrollbar{display:none}
+.ptabs button{white-space:nowrap;flex:0 0 auto;background:none;border:0;padding:10px 12px;color:var(--tx2);border-bottom:2px solid transparent;font-size:var(--fs-md);cursor:pointer}.ptabs button.on{color:#fff;border-color:var(--acc2);font-weight:700}
+.ptp[hidden]{display:none}.ptp>.card:first-child,.ptp>details.card:first-child{margin-top:var(--s2)}.ptp .card+.card{margin-top:var(--s3)}
+@media (max-width:640px){.ptabs{padding:0 8px}.ptabs button{padding:10px 9px;min-height:40px}.pkey .pk{flex:1 1 auto}}

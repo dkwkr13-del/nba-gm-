@@ -1,0 +1,41 @@
+// 선수단 탭 분리 · 선수 카드 탭 정리(2026-12-19) 테스트 — 화면만, 게임 상태 불변
+// 실행: node NBA_GM/web/tests/pcard_test.js   (먼저 python3 NBA_GM/web/build.py)
+const { chromium } = require('playwright'); const path = require('path');
+(async () => {
+  const b = await chromium.launch(), pg = await b.newPage({ viewport: { width: 1360, height: 1000 } }); const errs = []; pg.on('pageerror', e => errs.push(e.message));
+  await pg.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
+  const R = await pg.evaluate(async () => {
+    const out = [], ok = (id, c, n) => out.push([id, !!c, n || '']), wait = () => new Promise(r => setTimeout(r, 30));
+    previewLeague(4242, 'real'); startGame(4, 4242); UI.started = true; G.easy = true; let n = 0;
+    while (G.phase !== 'reg' && n++ < 60) stepOne(); G.easy = false; while (G.S.day < 30) stepOne();
+    const u = me(), A = JSON.stringify(G), RS = RNG.s;
+    // T1 선수단: 기본 탭은 명단(표 있음, 한눈에 없음), 계약·구성 탭은 한눈에만
+    UI.modal = null; UI.tab = {}; UI.page = 'roster'; render(); const l1 = !!document.querySelector('table[data-table=roster]'), o1 = !!document.querySelector('.ov');
+    document.querySelector('.sub button[data-v=roster][data-s=glance]').click(); await wait(); const l2 = !!document.querySelector('table[data-table=roster]'), o2 = !!document.querySelector('.ov .ov-board');
+    ok('T1', l1 && !o1 && !l2 && o2, `명단 ${l1}/${l2}, 한눈에 ${o1}/${o2}`);
+    document.querySelector('.sub button[data-s=list]').click(); await wait(); ok('T1b', !!document.querySelector('table[data-table=roster]') && UI.tab.roster === 'list', '명단으로 돌아옴');
+    // T2 선수 카드 머리: 이름·포지션·나이·OVR 등급·계약 한 줄·기분
+    const p = G.teams[u].slice().sort((a, c) => c.est - a.est)[0]; UI.modal = { t: 'player', v: p.id }; render();
+    const m = document.querySelector('#modal .modal.pcard'), key = m && m.querySelector('.pkey').textContent;
+    ok('T2', m && m.querySelector('h2').textContent.includes(p.name) && /OVR/.test(key) && key.includes(mon(p.sal)) && /기분/.test(key), key);
+    // T3 탭: 개요 기본, 누르면 그 탭만 보임, 모든 탭에 내용
+    const vis = () => [...document.querySelectorAll('.ptp')].filter(x => !x.hidden).map(x => x.dataset.p), tabs = [...document.querySelectorAll('.ptabs button')].map(x => x.dataset.v);
+    let okT = vis().join() === 'ov'; for (const k of tabs) { document.querySelector(`.ptabs button[data-v=${k}]`).click(); await wait(); const v = vis(), pane = document.querySelector(`.ptp[data-p=${k}]`); if (v.join() !== k || !pane.textContent.trim()) okT = false; }
+    ok('T3', okT && tabs.length >= 4, `탭 ${tabs.join(',')}`);
+    // T4 예전 내용이 모두 카드 안에 남아 있음
+    const html = document.querySelector('#modal').innerHTML, need = ['스카우팅 리포트', '세부 능력치 30개', '시즌별 기록', '계약·부상·수상', '계약·가치', '시장 추정 가치', '트레이드 가치', '공개 지표', '관심 선수'];
+    const miss = need.filter(x => !html.includes(x)); ok('T4', !miss.length, miss.length ? '빠짐: ' + miss.join(',') : '모두 있음');
+    // T5 같은 내용이 두 번 나오지 않음: 수상 줄은 한 곳, OVR 범위는 머리·스카우팅에만
+    const t5 = document.querySelector('#modal').textContent; ok('T5', (t5.match(/수상·선정/g) || []).length <= 1 && !/OVR 평가/.test(t5), `수상 ${(t5.match(/수상·선정/g) || []).length}회`);
+    // T6 다른 선수를 열면 개요로
+    const q = G.teams[u].slice().sort((a, c) => c.est - a.est)[1]; UI.modal = { t: 'player', v: q.id }; render(); ok('T6', vis().join() === 'ov', '새 카드는 개요부터');
+    // T7 FA·상대 팀 선수 카드도 오류 없이
+    let e7 = ''; try { for (const x of G.fa.slice(0, 5).concat(G.teams[(u + 3) % 30].slice(0, 5))) { UI.modal = { t: 'player', v: x.id }; render(); if (!document.querySelector('.pcard .ptabs')) e7 = '탭 없음 ' + x.name; } } catch (e) { e7 = e.message; } ok('T7', !e7, e7 || 'FA·상대 선수 10명');
+    // T8 그리기·탭 전환만으로 상태 변화 없음
+    UI.modal = null; render(); ok('T8', JSON.stringify(G) === A && RNG.s === RS, '상태·난수 그대로');
+    return out;
+  });
+  let pass = 0; for (const [id, c, n] of R) { console.log(`${c ? 'PASS' : 'FAIL'} ${id} ${n}`); if (c) pass++; }
+  console.log(`${pass}/${R.length} PASS, 페이지 오류 ${errs.length}`); if (errs.length) console.log(errs.slice(0, 5).join('\n'));
+  await b.close(); process.exit(pass === R.length && !errs.length ? 0 : 1);
+})();

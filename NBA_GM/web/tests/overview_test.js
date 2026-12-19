@@ -9,7 +9,7 @@ const { chromium } = require('playwright'); const path = require('path');
     previewLeague(4242, 'real'); startGame(4, 4242); UI.started = true; G.easy = true; let n = 0;
     while (G.phase !== 'reg' && n++ < 60) stepOne(); G.easy = false; while (G.S.day < 25) stepOne();
     const SNAP = JSON.stringify(G), RS = RNG.s, reset = () => { G = JSON.parse(SNAP); RNG.s = RS; G.easy = false; }, u = me();
-    const draw = () => { UI.page = 'roster'; render(); return document.querySelector('.ov'); }, txt = () => draw().innerText.replace(/\s+/g, ' ');
+    const draw = () => { UI.page = 'roster'; UI.tab.roster = 'glance'; render(); return document.querySelector('.ov'); }, txt = () => draw().innerText.replace(/\s+/g, ' ');
     // V0 카드·칩이 실제 상태와 일치
     { reset(); const c = draw(), R2 = G.teams[u], t = txt(); const avg = (R2.reduce((a, p) => a + p.age, 0) / R2.length).toFixed(1);
       ok('V0', c && t.includes(`${R2.length}명`) && t.includes(`평균 ${avg}세`) && t.includes(mon(payroll(u))), `${R2.length}명·평균 ${avg}세·페이롤 ${mon(payroll(u))}`); }
@@ -38,7 +38,7 @@ const { chromium } = require('playwright'); const path = require('path');
   });
   const m = await b.newPage({ viewport: { width: 360, height: 800 } }); m.on('pageerror', e => errs.push(e.message));
   await m.goto('file://' + path.resolve(__dirname, '../nba_gm.html'));
-  const M = await m.evaluate(() => { previewLeague(4242, 'real'); startGame(4, 4242); UI.started = true; G.easy = true; let n = 0; while (G.phase !== 'reg' && n++ < 60) stepOne(); UI.page = 'roster'; render(); return { has: !!document.querySelector('.ov'), over: document.documentElement.scrollWidth - document.documentElement.clientWidth }; });
+  const M = await m.evaluate(() => { previewLeague(4242, 'real'); startGame(4, 4242); UI.started = true; G.easy = true; let n = 0; while (G.phase !== 'reg' && n++ < 60) stepOne(); UI.page = 'roster'; UI.tab.roster = 'glance'; render(); return { has: !!document.querySelector('.ov'), over: document.documentElement.scrollWidth - document.documentElement.clientWidth }; });
   R.push(['V8', M.has && M.over <= 1, `360px 가로 넘침 ${M.over}px`]);
   let pass = 0; for (const [id, c, n] of R) { console.log(`${c ? 'PASS' : 'FAIL'} ${id} ${n}`); if (c) pass++; }
   console.log(`${pass}/${R.length} PASS, 페이지 오류 ${errs.length}`); if (errs.length) console.log(errs.slice(0, 5).join('\n'));
