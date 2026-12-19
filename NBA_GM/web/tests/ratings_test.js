@@ -18,10 +18,11 @@ const { chromium } = require('playwright'); const path = require('path');
     { const L = all().filter(p => p.real && p.real.src === 'stats'); let miss = 0, bad = 0, n = 0; const DB = rtDB();
       for (const p of L) { rtSync(p); const d = DB.by[p.name]; if (!d || !d.at) { miss++; continue; } n++; if (JSON.stringify(d.at) !== JSON.stringify(p.at) || Math.abs(rtF(p.at, rtGrp(p)) + p.ir - p.ovr) > 1e-3) bad++; }
       ok('R1', n > 400 && !bad, `실제 기록 선수 ${n}명 연결(자료 없음 ${miss}) · 능력치 불일치 또는 OVR≠식+숨은 기여 ${bad}명`); }
-    // R2 공개 추정 OVR과 식 값의 차이: 실제 선수는 회귀 잔차 수준(표준편차 ≈ 1.5 + 관측 오차), 생성 선수는 0 근처
-    { const L = all().filter(p => p.real && p.real.src === 'stats').map(p => rtF(rtSync(p).at, rtGrp(p)) - p.est), sd = Math.sqrt(L.reduce((a, x) => a + x * x, 0) / L.length);
+    // R2 공개 추정 OVR과 식 값의 차이: 실제 선수(식을 맞춘 출전 500분+)는 회귀 잔차 수준, 생성 선수는 0 근처.
+    //    2026-12-19 재구성(실제 기록 근거 능력치, 체력·클러치를 식에서 뺌) 뒤 식 R² 0.86 · 잔차 2.3~2.5(포지션군별) — 종전 1.8보다 숨은 기여가 맡는 몫이 크다
+    { const L = all().filter(p => p.real && p.real.src === 'stats' && (p.real.mp || 0) >= 500).map(p => rtF(rtSync(p).at, rtGrp(p)) - p.est), sd = Math.sqrt(L.reduce((a, x) => a + x * x, 0) / L.length);
       const gen = all().filter(p => !p.real).map(p => rtSync(p).ir), gmax = Math.max(...gen.map(Math.abs));
-      ok('R2', sd < 2.5 && gmax < 1.5, `실제 선수 식 값 − 공개 추정 OVR 표준편차 ${sd.toFixed(2)} · 생성 선수 숨은 기여 최대 |${gmax.toFixed(2)}|`); }
+      ok('R2', sd < 2.7 && gmax < 1.5, `실제 선수 식 값 − 공개 추정 OVR 표준편차 ${sd.toFixed(2)} · 생성 선수 숨은 기여 최대 |${gmax.toFixed(2)}|`); }
     // R3 시즌 진행·오프시즌 성장: 바뀐 OVR을 능력치가 따라감(항상 OVR = 식 + 숨은 기여), 젊은 성장은 넓게, 노장 쇠퇴는 운동능력이 슈팅·IQ보다 크게
     { const snap = {}; for (const p of all()) { rtSync(p); snap[p.id] = { at: p.at.slice(), ovr: p.ovr, age: p.age }; }
       let n = 0; while (G.year === 0 && n++ < 6000) { if (G.phase === 'draft') { const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); continue; } stepOne(); } let bad = 0, up = { ATH: 0, SHO: 0, IQ: 0, k: 0 }, dn = { ATH: 0, SHO: 0, IQ: 0, k: 0 };

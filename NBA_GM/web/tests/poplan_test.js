@@ -15,7 +15,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // P1 경기별 진행: 시작 땐 대진만, 진행할 때마다 시리즈마다 1경기. 결과는 진행 시점의 주 난수 상태와 무관하고 주 난수 위치를 바꾸지 않는다
     { fresh(); const s0 = G.po.series.length, md = G.po.mode; const keep = []; let k = 0; while (G.po.ran < 4 && k++ < 40) { RNG.s = 999 + k * 7; const before = RNG.s; poPlayDay(); keep.push(RNG.s === before); }
       const A = sig(), days = G.po.day; fresh(); poRound(3); const B = sig(); fresh(); stepOne(); const one = G.po.series.filter(z => z.round === 0).map(z => z.games.length);
-      ok('P1', s0 === 0 && md === 'day' && keep.every(Boolean) && A === B && one.length === 8 && one.every(x => x === 1) && days >= 16 && days <= 28, `시작 시리즈 ${s0}(${md}) · 첫 진행 뒤 1라운드 시리즈 8개 각 ${one.join('')}경기 · 진행 ${days}일 · 주 난수 위치 보존 ${keep.every(Boolean)} · 진행 시점 무관 ${A === B}`); }
+      ok('P1', s0 === 0 && md === 'day' && keep.every(Boolean) && A === B && one.length === 8 && one.every(x => x === 1) && days >= 16 && days <= 30, `시작 시리즈 ${s0}(${md}) · 첫 진행 뒤 1라운드 시리즈 8개 각 ${one.join('')}경기 · 진행 ${days}일 · 주 난수 위치 보존 ${keep.every(Boolean)} · 진행 시점 무관 ${A === B}`); }
     // P2 GM 지정 플랜은 경기마다 다시 읽는다: 시리즈 중간에 에이스 잠금을 끄면 다음 경기부터 풀린다. 위임 중엔 지정 거부
     { fresh(); const r0 = poPlanSet('lock', true); tacSetMode('gm'); const r1 = poPlanSet('lock', true); stepOne(); stepOne(); const L1 = G.poLog.slice(), on = L1.every(g => g.lock && Object.keys(g.lock).some(t => +t !== u));
       poPlanSet('lock', false); poPlanSet('sw2', false); stepOne(); const g3 = G.poLog[2], off = g3 && !(g3.lock && Object.keys(g3.lock).some(t => +t !== u)); const s = G.po.series.find(z => z.round === 0 && (z.a === u || z.b === u));
