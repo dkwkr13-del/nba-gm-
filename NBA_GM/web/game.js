@@ -48,7 +48,7 @@ const HX_F = ['g', 'min', 'pts', 'reb', 'ast', 'stl', 'blk', 'tov', 'fgm', 'fga'
 const hxLine = z => z && z.g ? HX_F.map(f => Math.round(z[f] || 0)) : null;   /* 저장 크기: 선수-시즌당 약 60바이트 */
 function histX(p) {
   let po = null; if (p.ps) { const z = {}; for (const r of p.ps) if (r) for (const f of HX_F) z[f] = (z[f] || 0) + (r[f] || 0); po = hxLine(z); }
-  return [+obsV(p).toFixed(1), +obsSd(p).toFixed(2), hxLine(p.ss), po];
+  return [+obsV(p).toFixed(1), +obsSd(p).toFixed(2), hxLine(p.ss), po, typeof atHistX === 'function' ? atHistX(p) : null];   /* [9] 그 시즌 WS·VORP·MVP 점유율·팀 내 WS 비중(역대 순위, 2026-12-19) */
 }
 const ceilShow = p => grRng(p.estCeil, p.sdC != null ? p.sdC : p.sig * (p.m || 1));
 
@@ -207,7 +207,7 @@ function finishSeason() {
   const res = { year: G.year, t: me(), label: seasonLabel(), W, L, po: made, round, champ, champTeam: po.champ, goal: G.goal.txt, goalWins: G.goal.wins, aw };
   evalSeason(res); if (typeof ownerEval === 'function') ownerEval(res); if (typeof finClose === 'function') finClose(res); G.hist.push(res); G.champs.push({ y: seasonLabel(), t: po.champ });
   const wins = {}; for (let t = 0; t < 30; t++) wins[t] = S.rec[t][0];
-  G.labelsLast = labelsAndHist(wins); G.rosterAtEnd = G.teams[me()].map(p => p.id);
+  G.labelsLast = labelsAndHist(wins); if (typeof atSeasonEnd === 'function') atSeasonEnd(); G.rosterAtEnd = G.teams[me()].map(p => p.id);
   say(`🏆 ${seasonLabel()} 우승: ${teamName(po.champ)}`, 'hot');
   const r1 = champ ? '우승' : round < 0 ? '플레이오프 탈락(진출 실패)' : ['1라운드 탈락', '2라운드 탈락', '컨퍼런스 파이널 탈락', '파이널 준우승'][Math.min(3, round)];
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 평가`, body: `성적 ${W}승 ${L}패 · ${r1}\n목표: ${G.goal.txt}\n구단주 반응: 신임이 ${dWords(res.dOwner)} — ${ownerWords(G.metrics.owner)}.` });

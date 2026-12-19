@@ -732,7 +732,7 @@ function newLeague(seed, user) {
   // 시계 리셋: 지금을 2026-27(인덱스 0)로
   const n = G.year, D = price(n); const ap = allPlayers().concat(G.fa, G.pending, G.tw ? Object.values(G.tw).flat() : []);
   for (const p of ap) { p.sal /= D; if (p.sched) p.sched = p.sched.map(x => x / D); p.draftYear -= n; p.hist = []; if (p.ext) p.ext = null; }
-  G.year = 0; G.news = []; G.drafted = []; G.draft = null; G.retired = []; G.lotHist = null;
+  G.year = 0; G.news = []; G.drafted = []; G.draft = null; G.retired = []; G.atr = {}; G.ats = {}; G.atg = null; G.atRk = null; G.lotHist = null;
   for (const t in G.teams) assignRoles(+t);
   G.scout = makeClass(0); refineScout(G.scout, 1); if (typeof clPortal === 'function') clPortal(G.scout, 1); if (typeof clsNews === 'function' && G.news) clsNews(G.scout);
   G.coachNew = []; G.user = user;
@@ -1190,7 +1190,7 @@ function playDay() {
   const DL = S.sched[S.day];
   for (let gi = C ? C.gi : 0; gi < DL.length; gi++) { const [h, a] = DL[gi], cont = C && C.gi === gi;
     if (!cont) rivPreGame(S, h, a); if (!cont && typeof coWant === 'function' && coWant(h, a)) { coBegin('reg', S, h, a, { gi }); return 'pause'; }
-    const r = cont ? coFinish(S) : playGame(S, h, a); if (typeof rlPost === 'function') rlPost(S, h, a, r); const w = r.ph > r.pa ? h : a, l = w === h ? a : h; S.rec[w][0]++; S.rec[l][1]++; tbRec(S, w, l, Math.abs(r.ph - r.pa)); awTeamRec(S, h, a, r); if (typeof lgGame === 'function') lgGame(S, h, a, r);
+    const r = cont ? coFinish(S) : playGame(S, h, a); if (typeof rlPost === 'function') rlPost(S, h, a, r); const w = r.ph > r.pa ? h : a, l = w === h ? a : h; S.rec[w][0]++; S.rec[l][1]++; tbRec(S, w, l, Math.abs(r.ph - r.pa)); awTeamRec(S, h, a, r); if (typeof atGameRec === 'function') atGameRec(S, h, a, r); if (typeof lgGame === 'function') lgGame(S, h, a, r);
     S.streak[w] = Math.max(0, S.streak[w]) + 1; S.streak[l] = Math.min(0, S.streak[l]) - 1;
     if (S.streak[w] === 10) say(`${ABBR[w]} 10연승!`, 'hot'); if (S.streak[l] === -10) say(`${ABBR[l]} 10연패...`);
     G.lastDay.push({ h, a, ph: r.ph, pa: r.pa });
@@ -1200,7 +1200,7 @@ function playDay() {
   if (typeof cupAfterDay === 'function') cupAfterDay(S);   // NBA 컵(cup.js): 컵 경기 기록·다음 라운드 대진
   delete S._rl;
   if (typeof twDay === 'function') twDay(S);
-  S.day++; if (typeof awvDay === 'function') awvDay(S); if (typeof lgDay === 'function') lgDay(S); if (typeof gevForm === 'function') gevForm(S); if (typeof coachDay === 'function') coachDay(S); if (typeof rlAfterDay === 'function') rlAfterDay(S);
+  S.day++; if (typeof awvDay === 'function') awvDay(S); if (typeof lgDay === 'function') lgDay(S); if (typeof atDay === 'function') atDay(S); if (typeof gevForm === 'function') gevForm(S); if (typeof coachDay === 'function') coachDay(S); if (typeof rlAfterDay === 'function') rlAfterDay(S);
   if (S.day === 20 && !S.checked20) { S.checked20 = true; let f = 0; for (const t in G.teams) for (const p of G.teams[t]) { const ss = p.ss; if (!ss || ss.g < 12 || p.lastPpg == null) continue; const pp = ss.pts / ss.g; if (pp - p.lastPpg >= 6 && (p.lastMpg || 0) >= 8 && f < 6) { f++; say(`20경기 점검: ${p.name}(${ABBR[t]}) 평득 ${p.lastPpg.toFixed(1)} → ${pp.toFixed(1)} — 역할 확대로 폭발 중`, 'role'); } }
     refineScout(G.scout, .85); }
   if (S.day === DEADLINE_DAY && !S.deadlineDone) doDeadline();

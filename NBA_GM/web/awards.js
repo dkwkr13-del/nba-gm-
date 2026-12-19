@@ -172,7 +172,8 @@ function awvVote() {
   const V = G.awv = { y: G.year, R, an: awvTeams(an, 3), ad: awvTeams(ad, 2), ar: awvTeams(ar, 2), anx: an.slice(15, 22).map(awvPack), rv: 0 };
   /* 득점왕: 투표가 아닌 기록 순위(58경기 이상 — 실제 기록 순위 자격 70%) */
   const sc = [...A.values()].filter(z => z.g >= 58); const top = (sc.length ? sc : [...A.values()]).sort((a, b) => b.ppg - a.ppg)[0]; V.scor = top ? { id: top.p.id, n: top.p.name, t: top.t, ln: awvLine(top) } : null;
-  for (const z of A.values()) z.p.advH = [G.year, Math.round(z.bpm * 10) / 10];   /* 다음 시즌 기량발전상(BPM 변화)용 */
+  const tmx = {}; for (const z of A.values()) if (typeof z.t === 'number') tmx[z.t] = Math.max(tmx[z.t] || 0, z.ws || 0);
+  for (const z of A.values()) z.p.advH = [G.year, Math.round(z.bpm * 10) / 10, Math.round((z.ws || 0) * 10) / 10, Math.round((z.vorp || 0) * 10) / 10, tmx[z.t] ? Math.round((z.ws || 0) / tmx[z.t] * 100) / 100 : 0];   /* [1] 다음 시즌 기량발전상(BPM 변화)용 · [2~4] WS·VORP·팀 내 WS 비중(역대 기록 atrec.js) */
   return V;
 }
 /* 공개 순서(실제 2024-25 발표 순서 근사: 클러치·식스맨 → 수비수 → 기량발전 → 신인왕 → 감독상 → 올디펜시브·올루키 → MVP → 올NBA), 플레이오프 날짜 기준 */

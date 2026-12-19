@@ -101,6 +101,7 @@ function poGameBox(S, o, agg) {   /* 플레이오프 한 경기 박스: 주 난�
   const s0 = RNG.s; let bh, ba; RNG.s = (hrand(hsalt(), 'pobox', G.year, S.pgn, o.h, o.a) * 4294967296) | 0;
   S._fo = o.x.fo; try { bh = boxFor(S, o.h, o.ph, o.x.ot || 0, o.bx && o.bx[0]); ba = boxFor(S, o.a, o.pa, o.x.ot || 0, o.bx && o.bx[1]); } finally { RNG.s = s0; delete S._fo; }
   for (const [t, L] of [[o.h, bh], [o.a, ba]]) for (const z of L) { const e = agg[z.id] = agg[z.id] || { id: z.id, n: z.n, t, g: 0, min: 0, pts: 0, reb: 0, ast: 0 }; e.g++; e.min += z.min; e.pts += z.pts; e.reb += z.reb; e.ast += z.ast; }
+  if (typeof atGameRec === 'function') atGameRec({ poOn: 1, day: S.pgn }, o.h, o.a, { bh, ba });   /* 플레이오프 한 경기 기록(atrec.js) */
   const u = G.user; if (u == null || (o.h !== u && o.a !== u)) return { bh, ba };
   G.poLog.push({ wp: o.x.wp || null, ev: o.x.ev || null, xp: o.x.xp || null, lu: o.x.lu || null, ad: o.x.ad || null, po: 1, sid: o.sid, rd: o.rd, gi: o.gi, day: -1, h: o.h, a: o.a, ph: o.ph, pa: o.pa, bh, ba, ot: o.x.ot || 0, cl: o.x.close ? { close: true, flip: o.x.flip, clo: o.x.clo } : null, th: o.x.th, ta: o.x.ta, q: gcFlow(S, o.h, o.a, o.ph, o.pa, o.x), tm: typeof tmRec === 'function' ? tmRec(o.h, o.a) : null, adj: o.adj, sa: o.A, st: o.st, lock: S.poLock && Object.keys(S.poLock).length ? Object.assign({}, S.poLock) : null, sw: Object.entries(S.poSw || {}).filter(([, v]) => v.gi <= o.gi).map(([t, v]) => [+t, v.from, v.to]), g7: o.gi === 7, fo: o.x.fo || null, hurt: S.poHurt ? Object.keys(S.poHurt).map(Number) : null });
   return { bh, ba };

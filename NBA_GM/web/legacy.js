@@ -108,6 +108,7 @@ function lgRetDecide(p, t, u, pr) {
 }
 /* 은퇴 기록: 은퇴 목록·영구결번 예정·명예의 전당 후보·우리 구단 고문 제안 */
 function lgRetired(p, t) {
+  if (typeof atRetire === 'function') atRetire(p);   /* 역대 통산 기록 보관(atrec.js) */
   const L = lgOf(), hp = typeof hofPts === 'function' ? hofPts(p) : 0, ten = lgTenure(p), Y = G.year;   /* Y: 마지막으로 뛴 시즌(offseasonRest는 G.year가 오르기 전) */
   const sp = lgStarPts(p, hp); if (hp < 15 && !Object.values(ten).some(n => n >= LG_FR_YRS)) return;
   const e = { id: p.id, n: p.name, y: Y, t: typeof t === 'number' ? t : null, hp, sp, ten, num: p.real && p.real.num || null, fw: !!(p.fw && p.fw.y === Y) };
