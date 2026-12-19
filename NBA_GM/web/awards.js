@@ -90,7 +90,7 @@ function awvRank(cand, feat, W, adj) {
 
 /* 상별 후보·특징·가중치 (가중치는 기자 평균. 실제 수상자 분포에 맞춘 설계값 — 룰_시즌수상 §51-V)
    pace: 시즌 중(경쟁 순위)이면 65경기 규칙을 '남은 경기를 다 뛰면 채울 수 있나'로 본다 */
-function awvElig(z, pace) { if (!pace) return z.el; const S = G.S, t = z.t, tg = typeof t === 'number' ? S.rec[t][0] + S.rec[t][1] : 0; return z.gs20 + Math.max(0, 82 - tg) >= 65; }
+function awvElig(z, pace) { if (!pace) return z.el; const S = G.S, t = z.t, tg = typeof t === 'number' ? S.rec[t][0] + S.rec[t][1] : 0; return z.gs20 + Math.max(0, 82 - (S.lock || 0) - tg) >= (typeof lbG65 === 'function' ? lbG65() : 65); }   /* CBA 수상 최소 경기·직장 폐쇄 단축 시즌(labor.js) */
 const AWV_DEF = {
   mvp: { W: { bpm: 1.0, ws: .9, vorp: .5, ppg: .55, tw: 2.0, top: 1.8 }, sig: .26, wv: .4, pool: 25 },
   an: { W: { bpm: 1.0, ws: .8, vorp: .6, ppg: .7, tw: .35 }, sig: .35, wv: .3, pool: 45 },
