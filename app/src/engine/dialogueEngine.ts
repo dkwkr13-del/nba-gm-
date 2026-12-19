@@ -55,6 +55,18 @@ import {
   getTeamLiveStance,
   validateMultiTeamTradeCBA,
 } from './tradeEngine';
+import {
+  buildNaturalAgreementSpeech,
+  buildNaturalCbaBlockSpeech,
+  buildNaturalClarificationSpeech,
+  buildNaturalCounterReplySpeech,
+  buildNaturalOpeningSpeech,
+  buildNaturalQuickPrompts,
+  buildNaturalWalkAwaySpeech,
+  getKoreanTeamFull,
+  inferVoiceStyle,
+  type DialogueVoiceStyle,
+} from './dialogueSpeechEngine';
 
 export interface DialogueWorldContext {
   teams: Team[];
@@ -275,6 +287,58 @@ interface DomainEvaluationSnapshot {
   canAgreeNow: boolean;
 }
 
+const FA_EXCEPTION_PRIORITY: FaExceptionType[] = [
+  'full_bird',
+  'early_bird',
+  'non_bird',
+  'cap_space',
+  'non_tax_mle',
+  'room_mle',
+  'tax_mle',
+  'bae',
+  'vet_min',
+];
+
+function findBestLegalFaException(params: {
+  userTeam: Team;
+  fa: FreeAgent;
+  desiredSalary: number;
+  world: DialogueWorldContext;
+}): {
+  exceptionUsed: FaExceptionType;
+  maxSalary: number;
+  maxYears: number;
+  raisePct: number;
+} {
+  const { userTeam, fa, desiredSalary, world } = params;
+  const usage = world.freeAgency?.teamExceptions[userTeam.id] ?? createEmptyExceptionUsage();
+  const sheet = computeTeamCapSheet(userTeam, world.freeAgents, world.cba, usage);
+
+  let bestCovering: { exceptionUsed: FaExceptionType; maxSalary: number; maxYears: number; raisePct: number } | null =
+    null;
+  let highestAny: { exceptionUsed: FaExceptionType; maxSalary: number; maxYears: number; raisePct: number } = {
+    exceptionUsed: 'vet_min',
+    maxSalary: world.cba.vetMinCapHit,
+    maxYears: 2,
+    raisePct: 0.05,
+  };
+
+  for (const exc of FA_EXCEPTION_PRIORITY) {
+    if ((exc === 'full_bird' || exc === 'early_bird' || exc === 'non_bird') && fa.prevTeamId !== userTeam.id) {
+      continue;
+    }
+    const c = getExceptionCeilingForFa(exc, fa, sheet, world.cba);
+    if (!c.allowed) continue;
+    if (c.maxSalary > highestAny.maxSalary) {
+      highestAny = { exceptionUsed: exc, maxSalary: c.maxSalary, maxYears: c.maxYears, raisePct: c.raisePct };
+    }
+    if (c.maxSalary >= desiredSalary && (!bestCovering || c.maxSalary < bestCovering.maxSalary)) {
+      bestCovering = { exceptionUsed: exc, maxSalary: c.maxSalary, maxYears: c.maxYears, raisePct: c.raisePct };
+    }
+  }
+  return bestCovering ?? highestAny;
+}
+
 /**
  * 도메인별 현재 LiveTerms + persuasionBonus를 실제 NBA 엔진으로 재평가한다.
  */
@@ -368,11 +432,19 @@ function evaluateDomainTerms(
     if (!canAgreeNow && !isTwoWay) {
       const preferredYears = fa.age <= 27 ? 4 : fa.age <= 32 ? 3 : 2;
       const askBase = interest.counterAsk?.firstYearSalary ?? Math.max(firstYearSalary * 1.12, fa.askingSalary);
+      const bestLegal = findBestLegalFaException({
+        userTeam,
+        fa,
+        desiredSalary: askBase,
+        world,
+      });
+      const capLimit = Math.max(ceil.allowed ? ceil.maxSalary : 0, bestLegal.maxSalary);
+      const maxYrsLimit = Math.max(ceil.maxYears, bestLegal.maxYears);
       const clampedAsk = Math.max(
         world.cba.vetMinCapHit,
-        Math.min(ceil.allowed ? ceil.maxSalary : askBase, Math.round(askBase / 100_000) * 100_000)
+        Math.min(capLimit > 0 ? capLimit : askBase, Math.round(askBase / 100_000) * 100_000)
       );
-      const targetYears = Math.min(ceil.maxYears, Math.max(years, preferredYears));
+      const targetYears = Math.min(maxYrsLimit, Math.max(years, preferredYears));
       const targetRole: FaRolePromise = fa.ovr >= 78 ? 'starter' : fa.ovr >= 74 ? 'sixth_man' : 'rotation';
       counterOfferTerms = {
         years: targetYears,
@@ -1111,7 +1183,14 @@ export function createNegotiationDialogueSession(
   let cooldownDaysOnFail = 5;
   let counterparty: DialogueCounterpartyProfile;
   let liveTerms: DialogueLiveTerms;
-  let openingText = '';
+  let voice: DialogueVoiceStyle = 'star_shark';
+  let speechPlayerName = '';
+  let speechPartnerTeam: Team | undefined;
+  let speechAskingSalary = 0;
+  let speechCurrentSalary = 0;
+  let speechPickNumber = 1;
+  let speechBuyoutMode: 'own_waive' | 'market_sign' | undefined;
+  let speechPrevTeamAbbr: string | undefined;
 
   if (req.domain === 'fa_negotiation') {
     const fa = world.freeAgents.find((f) => f.id === req.faId);
@@ -1121,6 +1200,15 @@ export function createNegotiationDialogueSession(
     const ceil = getExceptionCeilingForFa(req.exceptionUsed, fa, sheet, world.cba);
     const prio = fa.priorities ?? buildFaPriorityProfile(fa.id, fa.ovr, fa.age, Boolean(fa.prevTeamId));
     const agent = pickAgentName(fa.id);
+
+    voice = inferVoiceStyle({
+      domain: 'fa_negotiation',
+      priorityLabel: prio.label,
+      age: fa.age,
+      ovr: fa.ovr,
+    });
+    speechPlayerName = fa.name;
+    speechAskingSalary = fa.askingSalary;
 
     domainLabel = 'FA 계약 협상실';
     targetId = fa.id;
@@ -1140,7 +1228,7 @@ export function createNegotiationDialogueSession(
         { label: '출전 역할', weightPct: Math.round(prio.role * 100), color: '#38bdf8' },
         { label: '원소속 충성', weightPct: Math.round(prio.loyalty * 100), color: '#34d399' },
       ],
-      stanceNote: `${fa.name} 측은 '${prio.label}' 성향이며, ${formatMillions(fa.askingSalary)} 수준을 기준으로 협상에 임합니다.`,
+      stanceNote: `${fa.name} 측은 ${prio.label} 성향으로, ${formatMillions(fa.askingSalary)} 수준을 기준으로 협상에 임합니다.`,
     };
     liveTerms = {
       years: req.years,
@@ -1160,13 +1248,20 @@ export function createNegotiationDialogueSession(
       cbaWarnings: [],
       summaryHeadline: '',
     };
-    openingText = `안녕하세요, ${userTeam.name} 단장님. ${fa.name} 선수의 에이전트입니다. 우리 선수는 '${prio.label}'을 가장 중요하게 보고 있으며, 시장 기준 ${formatMillions(fa.askingSalary)}대 제안을 기대하고 있습니다. 단장님의 구상과 구체적인 조건을 들려주시겠습니까?`;
   } else if (req.domain === 'contract_extension') {
     const pl = userTeam.players.find((p) => p.id === req.playerId);
     if (!pl) return { session: null, error: '해당 선수를 로스터에서 찾을 수 없습니다.' };
     const elig = evaluateExtensionEligibility(pl, userTeam, world.cba, world.seasonStartYear);
     if (!elig.eligible) return { session: null, error: elig.reason ?? '연장 계약 자격이 없습니다.' };
     const agent = pickAgentName(pl.id);
+
+    voice = inferVoiceStyle({
+      domain: 'contract_extension',
+      age: pl.age,
+      ovr: pl.ovr,
+    });
+    speechPlayerName = pl.name;
+    speechAskingSalary = elig.recommendedSalary;
 
     domainLabel = '연장 계약 협상실';
     targetId = pl.id;
@@ -1204,12 +1299,15 @@ export function createNegotiationDialogueSession(
       cbaWarnings: [],
       summaryHeadline: '',
     };
-    openingText = `단장님, ${pl.name} 선수의 ${elig.kindLabel} 논의를 위해 자리했습니다. FA 시장에 나가기 전 구단과 장기 동행을 원하지만, 최소 ${formatMillions(elig.recommendedSalary)} 수준의 정당한 대우가 필요합니다. 어떤 조건으로 시작해 볼까요?`;
   } else if (req.domain === 'rookie_scale') {
     const deal = world.offseason?.pendingRookieScaleDeals?.find((d) => d.playerId === req.playerId);
     if (!deal) return { session: null, error: '해당 1라운드 신인 스케일 계약 대기 정보를 찾을 수 없습니다.' };
     const growthMult = world.cba.salaryCap / 164_961_000;
     const t120 = computeRookieScaleTerms(deal.pickNumber, 120, deal.draftYear, growthMult);
+
+    voice = 'growth_mentor';
+    speechPlayerName = deal.playerName;
+    speechPickNumber = deal.pickNumber;
 
     domainLabel = '1R 루키 스케일 협상실';
     targetId = deal.playerId;
@@ -1238,12 +1336,17 @@ export function createNegotiationDialogueSession(
       cbaWarnings: [],
       summaryHeadline: '',
     };
-    openingText = `지명해 주셔서 감사합니다, 단장님! ${deal.playerName} 선수(1R #${deal.pickNumber})의 루키 스케일 계약을 마무리하러 왔습니다. NBA 표준 관례인 120% 풀 스케일(1년차 ${formatMillions(t120.year1Salary)})을 기대하고 있습니다. 구단의 제안을 말씀해 주세요.`;
   } else if (req.domain === 'buyout') {
     if (req.mode === 'market_sign') {
       const cand = world.deadlineMarket?.buyoutMarket.find((c) => c.id === req.targetId);
       if (!cand) return { session: null, error: '해당 바이아웃 시장 선수를 찾을 수 없습니다.' };
       const prorated = computeProratedVetMin(world.currentDate, world.seasonStartYear, world.cba);
+
+      voice = 'ring_veteran';
+      speechPlayerName = cand.player.name;
+      speechBuyoutMode = 'market_sign';
+      speechPrevTeamAbbr = cand.prevTeamAbbr;
+
       domainLabel = '바이아웃 영입 면담실';
       targetId = cand.id;
       targetName = `${cand.player.name} (${cand.player.pos} · OVR ${cand.player.ovr} · ${cand.player.age}세)`;
@@ -1272,10 +1375,15 @@ export function createNegotiationDialogueSession(
         cbaWarnings: [],
         summaryHeadline: '',
       };
-      openingText = `단장님, 반갑습니다. ${cand.player.name}입니다. 전 소속팀(${cand.prevTeamAbbr})과 바이아웃에 합의한 이유는 단 하나, 남은 시즌 우승 경쟁과 의미 있는 플레이오프 출전입니다. ${userTeam.name}에서 저에게 어떤 역할을 맡기실 계획인가요?`;
     } else {
       const pl = userTeam.players.find((p) => p.id === req.targetId);
       if (!pl) return { session: null, error: '선수를 찾을 수 없습니다.' };
+
+      voice = 'loyal_franchise';
+      speechPlayerName = pl.name;
+      speechCurrentSalary = pl.salary;
+      speechBuyoutMode = 'own_waive';
+
       domainLabel = '바이아웃 합의 협상실';
       targetId = pl.id;
       targetName = `${pl.name} (${pl.pos} · OVR ${pl.ovr} · 연봉 ${formatMillions(pl.salary)})`;
@@ -1303,12 +1411,16 @@ export function createNegotiationDialogueSession(
         cbaWarnings: [],
         summaryHeadline: '',
       };
-      openingText = `단장님, ${pl.name} 선수의 바이아웃 논의를 위해 연락드렸습니다. 선수도 플레이오프 경쟁팀에서 새로운 기회를 원하지만, 잔여 연봉(${formatMillions(pl.salary)}) 중 너무 큰 금액을 포기하긴 어렵습니다. 어느 정도 반납률을 생각하고 계신가요?`;
     }
   } else if (req.domain === 'sign_and_trade') {
     const fa = world.freeAgents.find((f) => f.id === req.proposal.faId);
     const origTeam = world.teams.find((t) => t.id === req.proposal.originTeamId);
     if (!fa || !origTeam) return { session: null, error: '사인앤트레이드 대상 선수/구단을 찾을 수 없습니다.' };
+
+    voice = 'balanced_trader';
+    speechPlayerName = fa.name;
+    speechPartnerTeam = origTeam;
+
     domainLabel = '사인앤트레이드(S&T) 3자 협상실';
     targetId = fa.id;
     targetName = `${fa.name} ← ${origTeam.abbr} (S&T)`;
@@ -1316,7 +1428,7 @@ export function createNegotiationDialogueSession(
     cooldownDaysOnFail = 6;
     counterparty = {
       name: `${origTeam.gm.name} GM & ${fa.name} 측`,
-      title: `${origTeam.name} 단장 + FA 에이전트 3자 회의`,
+      title: `${getKoreanTeamFull(origTeam)} 단장 + FA 에이전트 3자 회의`,
       subtitle: `1st Apron 하드캡 · BYC 50% 매칭 적용 · 3~4년 계약`,
       badgeLabel: '3자 사인앤트레이드',
       accentColor: '#ec4899',
@@ -1342,7 +1454,6 @@ export function createNegotiationDialogueSession(
       cbaWarnings: [],
       summaryHeadline: '',
     };
-    openingText = `단장님, ${origTeam.abbr} GM ${origTeam.gm.name}과 ${fa.name} 에이전트가 함께 접속했습니다. 사인앤트레이드는 양 구단 CBA(BYC·1st Apron)와 선수 만족도가 동시에 맞아야 합니다. 제안하신 패키지와 계약 조건에 대해 말씀해 주시죠.`;
   } else if (req.domain === 'trade_negotiation') {
     const partnerIds = req.proposal.teamIds.filter((id) => id !== userTeam.id);
     const primaryPartner = world.teams.find((t) => t.id === partnerIds[0]);
@@ -1352,18 +1463,21 @@ export function createNegotiationDialogueSession(
     const isThreeTeam = partnerIds.length >= 2;
     const secondPartner = partnerIds[1] ? world.teams.find((t) => t.id === partnerIds[1]) : null;
 
+    voice = inferVoiceStyle({ domain: 'trade_negotiation', gmStance: stance });
+    speechPartnerTeam = primaryPartner;
+
     domainLabel = isThreeTeam ? '3팀 다자간 트레이드 협상실' : '단장 간 트레이드 협상실';
     targetId = primaryPartner.id;
     targetName = isThreeTeam
       ? `${primaryPartner.abbr} · ${secondPartner?.abbr ?? ''} 3팀 블록버스터`
-      : `${primaryPartner.name} (${primaryPartner.abbr})`;
+      : `${getKoreanTeamFull(primaryPartner)} (${primaryPartner.abbr})`;
     cooldownKey = `trade_negotiation:${partnerIds.sort().join('+')}`;
     cooldownDaysOnFail = 5;
     counterparty = {
       name: isThreeTeam
         ? `GM ${primaryPartner.gm.name} (${primaryPartner.abbr}) 외 1인`
         : `GM ${primaryPartner.gm.name}`,
-      title: `${primaryPartner.name} · ${gmProfile.gmArchetypeLabel}`,
+      title: `${getKoreanTeamFull(primaryPartner)} · ${gmProfile.gmArchetypeLabel}`,
       subtitle: `현재 스탠스: ${stance} · 구단 노선: ${primaryPartner.gm.direction}`,
       badgeLabel: stance === 'Buyer' ? '윈나우 바이어' : stance === 'Seller' ? '셀러 · 픽 수집' : '관망형 단장',
       accentColor: '#e8174b',
@@ -1377,7 +1491,7 @@ export function createNegotiationDialogueSession(
         { label: '계약·캡 효율', weightPct: 30, color: '#fdb927' },
         { label: '트레이드 균형', weightPct: 20, color: '#38bdf8' },
       ],
-      stanceNote: `${primaryPartner.abbr}은 '${gmProfile.gmArchetypeLabel}' 성향으로, ${stance === 'Seller' ? '유망주와 보호가 느슨한 1R 픽' : '우승에 즉시 보탬이 되는 검증된 전력'}을 높게 평가합니다.`,
+      stanceNote: `${getKoreanTeamFull(primaryPartner)} 프론트오피스는 ${gmProfile.gmArchetypeLabel} 성향으로, ${stance === 'Seller' ? '유망주와 보호가 느슨한 1R 픽' : '우승에 즉시 보탬이 되는 검증된 전력'}을 높게 평가합니다.`,
     };
     liveTerms = {
       tradeProposal: structuredClone(req.proposal),
@@ -1386,21 +1500,23 @@ export function createNegotiationDialogueSession(
       cbaWarnings: [],
       summaryHeadline: '',
     };
-    openingText = `여보세요, ${userTeam.abbr} 단장님. ${primaryPartner.name} 단장 ${primaryPartner.gm.name}입니다. 보내주신 트레이드 초안을 프론트오피스 분석팀과 함께 펼쳐 보았습니다. 어떻게 조율해 보시겠습니까?`;
   } else {
     // draft_trade
     const partner = world.teams.find((t) => t.id === req.proposal.partnerTeamId);
     if (!partner) return { session: null, error: '드래프트 트레이드 상대 구단을 찾을 수 없습니다.' };
     const stance = getTeamLiveStance(partner, world.teams);
 
+    voice = 'warroom_clock';
+    speechPartnerTeam = partner;
+
     domainLabel = '드래프트 나이트 워룸 협상실';
     targetId = partner.id;
-    targetName = `${partner.name} (${partner.abbr}) 픽 협상`;
+    targetName = `${getKoreanTeamFull(partner)} (${partner.abbr}) 픽 협상`;
     cooldownKey = `draft_trade:${partner.id}`;
     cooldownDaysOnFail = 2;
     counterparty = {
       name: `GM ${partner.gm.name} (${partner.abbr} 워룸)`,
-      title: `${partner.name} 드래프트 당일 핫라인`,
+      title: `${getKoreanTeamFull(partner)} 드래프트 당일 핫라인`,
       subtitle: `노선: ${partner.gm.direction} · 스탠스: ${stance}`,
       badgeLabel: 'ON THE CLOCK 핫라인',
       accentColor: '#fdb927',
@@ -1419,7 +1535,6 @@ export function createNegotiationDialogueSession(
       cbaWarnings: [],
       summaryHeadline: '',
     };
-    openingText = `핫라인 연결됐습니다, ${userTeam.abbr} 단장님! ${partner.abbr} 워룸의 ${partner.gm.name}입니다. 지명 시계가 돌아가고 있으니 단도직입적으로 얘기하시죠. 제안하신 픽 패키지를 지금 검토 중입니다.`;
   }
 
   const evalSnap = evaluateDomainTerms(req.domain, targetId, liveTerms, 0, world);
@@ -1432,15 +1547,29 @@ export function createNegotiationDialogueSession(
     counterOfferTerms: evalSnap.counterOfferTerms,
   };
 
-  // Add concrete initial reaction right inside the opening message so user immediately sees stance!
-  const openingDetail =
-    !evalSnap.cbaValid
-      ? `\n\n[CBA 확인 필요] ${evalSnap.cbaWarnings[0] ?? '규정 위반 항목을 먼저 조정해 주세요.'}`
-      : evalSnap.canAgreeNow
-        ? `\n\n초안 조건이 상당히 매력적입니다! 한 번 더 확인하거나 바로 합의 의사를 밝혀주시면 즉시 서명할 수 있습니다.`
-        : evalSnap.counterOfferNote
-          ? `\n\n솔직히 지금 초안은 조금 아쉽습니다. 저희 쪽에서는 [${evalSnap.counterOfferNote}] 수준을 원합니다.`
-          : `\n\n${evalSnap.naturalFeedback}`;
+  const naturalOpening = buildNaturalOpeningSpeech({
+    domain: req.domain,
+    voice,
+    userTeam,
+    partnerTeam: speechPartnerTeam,
+    playerName: speechPlayerName,
+    pickNumber: speechPickNumber,
+    askingSalary: speechAskingSalary,
+    currentSalary: speechCurrentSalary,
+    buyoutMode: speechBuyoutMode,
+    prevTeamAbbr: speechPrevTeamAbbr,
+    liveTerms: hydratedTerms,
+    canAgreeNow: evalSnap.canAgreeNow,
+    cbaValid: evalSnap.cbaValid,
+    cbaWarning: evalSnap.cbaWarnings[0],
+  });
+
+  const naturalPrompts = buildNaturalQuickPrompts({
+    domain: req.domain,
+    userTeam,
+    playerName: speechPlayerName || undefined,
+    liveTerms: hydratedTerms,
+  });
 
   const session: DialogueSession = {
     id: `dlg-${req.domain}-${targetId}-${world.currentDate}-${hashStr(targetName) % 9999}`,
@@ -1463,12 +1592,12 @@ export function createNegotiationDialogueSession(
         id: 'msg-open-0',
         sender: 'counterparty',
         senderName: counterparty.name,
-        text: `${openingText}${openingDetail}`,
+        text: naturalOpening,
         turnNumber: 0,
       },
     ],
     liveTerms: hydratedTerms,
-    quickPrompts: evalSnap.defaultQuickPrompts,
+    quickPrompts: naturalPrompts.length > 0 ? naturalPrompts : evalSnap.defaultQuickPrompts,
     persuasionBonus: 0,
   };
 
@@ -1506,18 +1635,30 @@ export function updateDialogueLiveTerms(
     world
   );
 
+  const hydratedTerms: DialogueLiveTerms = {
+    ...mergedTerms,
+    cbaValid: evalSnap.cbaValid,
+    cbaWarnings: evalSnap.cbaWarnings,
+    summaryHeadline: evalSnap.summaryHeadline,
+    counterOfferNote: evalSnap.counterOfferNote,
+    counterOfferTerms: evalSnap.counterOfferTerms,
+  };
+
+  const userTeam = world.teams.find((t) => t.id === world.userTeamId);
+  const naturalPrompts = userTeam
+    ? buildNaturalQuickPrompts({
+        domain: session.domain,
+        userTeam,
+        playerName: session.targetName.split('(')[0]?.trim(),
+        liveTerms: hydratedTerms,
+      })
+    : [];
+
   return {
     ...session,
     agreementScore: evalSnap.agreementScore,
-    quickPrompts: evalSnap.defaultQuickPrompts,
-    liveTerms: {
-      ...mergedTerms,
-      cbaValid: evalSnap.cbaValid,
-      cbaWarnings: evalSnap.cbaWarnings,
-      summaryHeadline: evalSnap.summaryHeadline,
-      counterOfferNote: evalSnap.counterOfferNote,
-      counterOfferTerms: evalSnap.counterOfferTerms,
-    },
+    quickPrompts: naturalPrompts.length > 0 ? naturalPrompts : evalSnap.defaultQuickPrompts,
+    liveTerms: hydratedTerms,
   };
 }
 
@@ -1540,6 +1681,23 @@ export function applyCounterOfferToSession(
   if (co.buyoutGivebackPct !== undefined) patch.buyoutGivebackPct = co.buyoutGivebackPct;
   if (co.tradeProposal !== undefined) patch.tradeProposal = structuredClone(co.tradeProposal);
   if (co.draftTradeProposal !== undefined) patch.draftTradeProposal = structuredClone(co.draftTradeProposal);
+
+  if (session.domain === 'fa_negotiation' && co.firstYearSalary !== undefined) {
+    const userTeam = world.teams.find((t) => t.id === world.userTeamId);
+    const fa = world.freeAgents.find((f) => f.id === session.targetId);
+    if (userTeam && fa && co.firstYearSalary > (session.liveTerms.maxSalary ?? 0)) {
+      const upgraded = findBestLegalFaException({
+        userTeam,
+        fa,
+        desiredSalary: co.firstYearSalary,
+        world,
+      });
+      patch.exceptionUsed = upgraded.exceptionUsed;
+      patch.maxSalary = upgraded.maxSalary;
+      patch.maxYears = upgraded.maxYears;
+      patch.raisePct = upgraded.raisePct;
+    }
+  }
 
   const updated = updateDialogueLiveTerms(session, patch, world);
   const sysMsg: DialogueMessage = {
@@ -1655,9 +1813,25 @@ export function processDialogueUserTurn(params: {
     extractedTags: parsed.extractedTags.length > 0 ? parsed.extractedTags : undefined,
   };
 
+  const userTeam = world.teams.find((t) => t.id === world.userTeamId)!;
+  const sessionVoice: DialogueVoiceStyle = inferVoiceStyle({
+    domain: session.domain,
+    priorityLabel: session.counterparty.badgeLabel,
+    gmStance: session.counterparty.badgeLabel.includes('바이어')
+      ? 'Buyer'
+      : session.counterparty.badgeLabel.includes('셀러')
+        ? 'Seller'
+        : 'Watcher',
+    buyoutMode: session.liveTerms.buyoutMode,
+  });
+
   // Case A: User explicitly walks away
   if (parsed.walkAway) {
-    const reply = `알겠습니다, 단장님. 아쉽지만 이번 협상은 여기까지로 정리하겠습니다. 추후 상황이 바뀌면 다시 연락 주시죠.`;
+    const reply = buildNaturalWalkAwaySpeech({
+      session,
+      voice: sessionVoice,
+      reason: 'user_walked',
+    });
     const cpMsg: DialogueMessage = {
       id: `msg-cp-${nextTurnNum}-${session.messages.length + 1}`,
       sender: 'counterparty',
@@ -1682,19 +1856,10 @@ export function processDialogueUserTurn(params: {
 
   // Case B: Ambiguous / non-specific input -> ZERO patience penalty, natural clarification question!
   if (parsed.isAmbiguous) {
-    let clarify = '';
-    if (session.domain === 'fa_negotiation' || session.domain === 'contract_extension') {
-      clarify = `단장님, 말씀의 방향은 알겠습니다만 조금 더 구체적인 숫자가 필요합니다. 희망하시는 연봉(예: "1600만 달러 3년"), 옵션(PO/TO), 혹은 출전 역할 약속을 직접 말씀해 주시겠어요?`;
-    } else if (session.domain === 'rookie_scale') {
-      clarify = `단장님, 루키 스케일 비율(80~120%)을 어느 선으로 제안하시는지 구체적으로 말씀해 주세요. 예를 들어 "115%로 가자" 또는 "120% 풀 스케일"처럼 알려주시면 바로 검토하겠습니다.`;
-    } else if (session.domain === 'buyout') {
-      clarify =
-        session.liveTerms.buyoutMode === 'own_waive'
-          ? `단장님, 원하시는 연봉 반납 비율(예: "18% 반납")이나 결별 조건을 조금 더 명확히 말씀해 주시면 즉시 답변드리겠습니다.`
-          : `단장님, 남은 시즌 플레이오프 우승 계획이나 저에게 맡기실 구체적인 역할(주전/식스맨/로테이션)을 들려주시겠습니까?`;
-    } else {
-      clarify = `단장님, 조금 더 구체적으로 말씀해 주세요. 현재 패키지를 그대로 밀고 가실지, 픽 보호 조건(비보호·Top-10 보호·스왑)이나 현금을 조정하실지, 혹은 저희 역제안을 수락하실지 알려주시면 바로 답하겠습니다.`;
-    }
+    const clarify = buildNaturalClarificationSpeech({
+      session,
+      voice: sessionVoice,
+    });
 
     const cpMsg: DialogueMessage = {
       id: `msg-cp-amb-${session.messages.length + 1}`,
@@ -1729,6 +1894,31 @@ export function processDialogueUserTurn(params: {
     if (co.buyoutGivebackPct !== undefined) workingTerms.buyoutGivebackPct = co.buyoutGivebackPct;
     if (co.tradeProposal !== undefined) workingTerms.tradeProposal = structuredClone(co.tradeProposal);
     if (co.draftTradeProposal !== undefined) workingTerms.draftTradeProposal = structuredClone(co.draftTradeProposal);
+  }
+
+  // FA negotiation: if typed salary or accepted counter exceeds current exception (e.g., Vet Min),
+  // automatically upgrade to the best CBA-legal exception (MLE / Cap Space / Bird Rights) available!
+  if (session.domain === 'fa_negotiation' && workingTerms.exceptionUsed !== 'two_way') {
+    const desiredSal = parsed.salaryUsd ?? workingTerms.firstYearSalary ?? 0;
+    const desiredYrs = parsed.years ?? workingTerms.years ?? 2;
+    const fa = world.freeAgents.find((f) => f.id === session.targetId);
+    if (
+      fa &&
+      (desiredSal > (workingTerms.maxSalary ?? 0) || desiredYrs > (workingTerms.maxYears ?? 2))
+    ) {
+      const upgraded = findBestLegalFaException({
+        userTeam,
+        fa,
+        desiredSalary: desiredSal,
+        world,
+      });
+      if (upgraded.maxSalary > (workingTerms.maxSalary ?? 0) || upgraded.maxYears > (workingTerms.maxYears ?? 2)) {
+        workingTerms.exceptionUsed = upgraded.exceptionUsed;
+        workingTerms.maxSalary = upgraded.maxSalary;
+        workingTerms.maxYears = upgraded.maxYears;
+        workingTerms.raisePct = upgraded.raisePct;
+      }
+    }
   }
 
   // Apply parsed explicit numbers / clauses
@@ -1818,7 +2008,6 @@ export function processDialogueUserTurn(params: {
     if (parsed.tones.includes('ultimatum')) {
       patienceDelta -= 22;
       trustDelta -= 8;
-      // Ultimatum can squeeze +3 if already close, otherwise hurts!
       if (session.agreementScore >= 68) {
         persuasionDelta += 4;
         impactChips.push({ label: '최후통첩 압박 성공 (+4% · 인내심 -22)', positive: true });
@@ -1869,21 +2058,29 @@ export function processDialogueUserTurn(params: {
     (parsed.tones.includes('firm') || parsed.tones.includes('ultimatum') || parsed.acceptCounter);
 
   if (!evalSnap.cbaValid) {
-    localReply = `단장님, 말씀하신 방향은 이해했습니다만 현재 제안에 NBA CBA 규정 문제가 걸려 있습니다: "${evalSnap.cbaWarnings[0]}". 좌측 조건을 규정 범위 내로 조정해서 다시 말씀해 주시겠어요?`;
+    localReply = buildNaturalCbaBlockSpeech({
+      session,
+      warning: evalSnap.cbaWarnings[0] ?? '샐러리캡 규정 위반',
+    });
     outcomeHint = 'cba_blocked';
     impactChips.push({ label: 'CBA 규정 조정 필요', positive: false });
   } else if (evalSnap.canAgreeNow || rookieForcedReluctantAgree) {
     nextStatus = 'agreed';
     nextPatience = Math.max(nextPatience, 40);
     outcomeHint = 'agreed';
+    localReply = buildNaturalAgreementSpeech({
+      session,
+      voice: sessionVoice,
+      parsed,
+      liveTerms: hydratedTerms,
+      rookieForcedReluctant: Boolean(rookieForcedReluctantAgree && !evalSnap.canAgreeNow),
+      userTeam,
+    });
     if (rookieForcedReluctantAgree && !evalSnap.canAgreeNow) {
-      localReply = `솔직히 ${hydratedTerms.rookieScalePct}% 스케일은 관례에 비해 무척 아쉽습니다. 하지만 CBA 루키 스케일 규정 범위 안이고 구단 입장이 단호하시니 계약서에 서명하겠습니다. 아래 [최종 합의 서명] 버튼을 눌러 확정해 주세요.`;
       impactChips.push({ label: '루키 스케일 최종 합의 (초기 사기 소폭 하락)', positive: true });
     } else if (session.domain === 'trade_negotiation' || session.domain === 'draft_trade') {
-      localReply = `좋습니다, 단장님! ${hydratedTerms.summaryHeadline} 조건에 완전히 동의합니다. 프론트오피스도 최종 승인했으니 아래 [최종 합의 및 리그 사무국 확정] 버튼을 눌러 트레이드 콜을 완료하시죠!`;
       impactChips.push({ label: '🤝 단장 간 최종 합의 완료!', positive: true });
     } else {
-      localReply = `훌륭합니다, 단장님! ${hydratedTerms.summaryHeadline} 조건과 구단의 비전에 완전히 공감했습니다. 지금 바로 합의하겠습니다 — 아래 [최종 합의 서명 및 확정] 버튼을 눌러 계약을 공식화해 주세요!`;
       impactChips.push({ label: '🤝 최종 합의 도달!', positive: true });
     }
   } else if (nextPatience <= 0 || nextTurnNum >= session.maxTurns) {
@@ -1891,13 +2088,13 @@ export function processDialogueUserTurn(params: {
     nextPatience = 0;
     outcomeHint = 'walked_away';
     shouldRecordCooldown = true;
-    localReply =
-      parsed.tones.includes('rude')
-        ? `이런 식으로 무례하게 나오시면 더 이상 대화할 이유가 없습니다! 협상 결렬을 선언하겠습니다. 당분간 연락하지 마세요.`
-        : `단장님, 충분히 대화를 나눴지만 양측의 간극이 여전히 큽니다(${evalSnap.agreementScore}%). 오늘은 여기서 협상을 접고 ${session.cooldownDaysOnFail}일 뒤에 다시 상황을 보겠습니다.`;
+    localReply = buildNaturalWalkAwaySpeech({
+      session,
+      voice: sessionVoice,
+      reason: parsed.tones.includes('rude') ? 'rude' : 'exhausted',
+    });
     impactChips.push({ label: `협상 결렬 (${session.cooldownDaysOnFail}일 쿨다운)`, positive: false });
   } else {
-    // Active counter-offer / persuasion turn
     const scoreDelta = evalSnap.agreementScore - session.agreementScore;
     if (scoreDelta >= 3) {
       impactChips.push({ label: `합의 확률 +${scoreDelta}%`, positive: true });
@@ -1905,13 +2102,16 @@ export function processDialogueUserTurn(params: {
       impactChips.push({ label: `합의 확률 ${scoreDelta}%`, positive: false });
     }
 
-    if (evalSnap.counterOfferNote) {
-      localReply = `단장님 말씀은 잘 들었습니다. 현재 조건은 합의 확률 ${evalSnap.agreementScore}% 수준으로 아직 조금 부족합니다. 저희 쪽에서는 [${evalSnap.counterOfferNote}] 정도만 맞춰주시면 오늘 바로 사인할 의향이 있습니다. 좌측 [상대 역제안 즉시 반영] 버튼을 누르시거나 새 조건을 제시해 주세요.`;
-      outcomeHint = `counter_offer:${evalSnap.counterOfferNote}`;
-    } else {
-      localReply = `${evalSnap.naturalFeedback} (현재 합의 가능성 ${evalSnap.agreementScore}% · 남은 라운드 ${session.maxTurns - nextTurnNum}턴) 조건을 조금 더 보강하거나 구단의 비전을 구체적으로 제시해 주시겠어요?`;
-      outcomeHint = 'needs_improvement';
-    }
+    localReply = buildNaturalCounterReplySpeech({
+      session,
+      voice: sessionVoice,
+      parsed,
+      liveTerms: hydratedTerms,
+      nextScore: evalSnap.agreementScore,
+      prevScore: session.agreementScore,
+      remainingTurns: Math.max(0, session.maxTurns - nextTurnNum),
+    });
+    outcomeHint = evalSnap.counterOfferNote ? `counter_offer:${evalSnap.counterOfferNote}` : 'needs_improvement';
   }
 
   const cpMsg: DialogueMessage = {
@@ -1923,6 +2123,13 @@ export function processDialogueUserTurn(params: {
     impactChips: impactChips.length > 0 ? impactChips : undefined,
   };
 
+  const naturalPrompts = buildNaturalQuickPrompts({
+    domain: session.domain,
+    userTeam,
+    playerName: session.targetName.split('(')[0]?.trim(),
+    liveTerms: hydratedTerms,
+  });
+
   const nextSession: DialogueSession = {
     ...session,
     turn: nextTurnNum,
@@ -1932,7 +2139,7 @@ export function processDialogueUserTurn(params: {
     persuasionBonus: nextPersuasionBonus,
     status: nextStatus,
     liveTerms: hydratedTerms,
-    quickPrompts: evalSnap.defaultQuickPrompts,
+    quickPrompts: naturalPrompts.length > 0 ? naturalPrompts : evalSnap.defaultQuickPrompts,
     messages: [...session.messages, gmMsg, cpMsg],
   };
 

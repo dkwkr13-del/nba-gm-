@@ -18,6 +18,7 @@ import {
   type DialogueWorldContext,
 } from '../dialogueEngine';
 import { getDialogueEngineModeLabel, maybeEnhanceDialogueReplyWithLlm } from '../dialogueLlmAdapter';
+import { formatSpokenMoney, josa } from '../dialogueSpeechEngine';
 import { createInitialDeadlineMarketState } from '../deadlineMarketEngine';
 import { evaluateExtensionEligibility } from '../contractEngine';
 import { createEmptyExceptionUsage } from '../freeAgencyEngine';
@@ -436,5 +437,48 @@ describe('Phase 33 — 공용 대화형 협상 엔진 (7개 계약·트레이드
     });
     expect(res.usedLlm).toBe(false);
     expect(res.text).toBe('로컬 기본 대사입니다.');
+  });
+
+  it('대화 자연스러움 검증: 4th-wall 버튼 안내/합의 확률 노출 0건 + 조사/구어체 금액/발언 반응 검증', () => {
+    expect(formatSpokenMoney(12_000_000)).toBe('1,200만 달러');
+    expect(formatSpokenMoney(135_520_000)).toBe('1억 3,552만 달러');
+    expect(josa('주전 자리', '을/를')).toBe('주전 자리를');
+    expect(josa('연봉', '을/를')).toBe('연봉을');
+    expect(josa('보스턴', '은/는')).toBe('보스턴은');
+    expect(josa('시카고', '은/는')).toBe('시카고는');
+
+    const world = makeWorld();
+    const userTeam = world.teams.find((t) => t.id === world.userTeamId)!;
+    const partner = world.teams.find((t) => t.id !== userTeam.id)!;
+    const pUser = userTeam.players.find((p) => !p.isTwoWay && p.salary >= 5_000_000 && p.salary <= 25_000_000)!;
+    const pPart =
+      partner.players.find((p) => !p.isTwoWay && Math.abs(p.salary - pUser.salary) <= 3_500_000) ?? partner.players[0];
+
+    const prop: MultiTeamTradeProposal = {
+      teamIds: [userTeam.id, partner.id],
+      playerTransfers: [
+        { playerId: pUser.id, fromTeamId: userTeam.id, toTeamId: partner.id },
+        { playerId: pPart.id, fromTeamId: partner.id, toTeamId: userTeam.id },
+      ],
+      pickTransfers: [],
+    };
+    const sTr = createNegotiationDialogueSession({ domain: 'trade_negotiation', proposal: prop }, world).session!;
+    const openText = sTr.messages[0].text;
+    expect(openText).not.toContain('버튼을 눌러');
+    expect(openText).not.toContain('합의 확률');
+    expect(openText).not.toContain('[역제안 추가 자산');
+
+    const rCash = processDialogueUserTurn({
+      session: sTr,
+      text: '양 팀 타임라인에 맞는 딜입니다. 현금 200만 달러도 얹어드릴게요!',
+      world,
+    });
+    const replyText = rCash.localReply;
+    expect(replyText).not.toContain('버튼을 눌러');
+    expect(replyText).not.toContain('합의 확률');
+    expect(replyText).not.toContain('[역제안 추가 자산');
+    if (rCash.session.status === 'active') {
+      expect(replyText).toContain('현금 200만 달러');
+    }
   });
 });
