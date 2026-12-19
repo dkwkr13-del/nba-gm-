@@ -118,8 +118,8 @@ function rtShift(p, d, age, flat) {   /* OVR 변화 d를 능력치에 나눠 싣
   }
 }
 function rtSync(p) {   /* OVR이 다른 곳(성장·부상·훈련)에서 바뀌었으면 능력치를 따라가게 한다 — 항상 OVR = 식 + 숨은 기여 */
-  if (!p) return p; if (!p.at) { rtEnsure(p); if (p.ts && p.age != null && p.tsAge == null) p.tsAge = p.age; return p; }   /* 처음 만들 때 효율 나이 기준도 같이 적는다 — 예전에는 다음 호출(화면 그리기 등)에서야 적혀 같은 호출이 두 번째에 상태를 바꿨다(grade_test G5, 2026-12-19) */
-  if (p.age != null) { if (p.atA == null) p.atA = p.age; else if (p.atA < p.age) { for (let a = p.atA + 1; a <= p.age; a++) rtAgeShape(p, a); p.atA = p.age; p.rtv = null; } }   /* 능력치별 나이 변화: 나이가 바뀌었을 때만(해마다 한 번). OVR이 함께 바뀌었으면 아래에서 그 몫을 싣는다 */
+  if (!p) return p; if (!p.at) { rtEnsure(p); if (p.ts && p.age != null && p.tsAge == null) p.tsAge = p.age; if (p.age != null) p.atA = p.age; return p; }   /* 처음 만들 때 효율 나이 기준도 같이 적는다 — 예전에는 다음 호출(화면 그리기 등)에서야 적혀 같은 호출이 두 번째에 상태를 바꿨다(grade_test G5, 2026-12-19) */
+  if (p.age != null) { const a0 = p.atA != null ? p.atA : p.tsAge != null ? p.tsAge : p.age; if (a0 < p.age) { for (let a = a0 + 1; a <= p.age; a++) rtAgeShape(p, a); p.atA = p.age; p.rtv = null; } }   /* 능력치별 나이 변화: 나이가 바뀌었을 때만(해마다 한 번). 기준 나이가 없으면(옛 세이브) 효율 나이 기준(tsAge)을 쓰고 아무것도 적지 않는다 — 화면 그리기가 상태를 바꾸지 않게(grade_test G5). OVR이 함께 바뀌었으면 아래에서 그 몫을 싣는다 */
   if (p.ts && p.age != null && p.tsAge !== p.age) { if (p.tsAge != null) p.ts = +clamp(p.ts + rtTsA(p.age) - rtTsA(p.tsAge), .42, .7).toFixed(4); p.tsAge = p.age; }   /* 나이 효율 곡선: 한 해가 지날 때만 그 차이를 더한다 */ if (p.rtv === p.ovr) return p;
   const g = rtGrp(p), d = p.ovr - (rtF(p.at, g) + (p.ir || 0)); if (Math.abs(d) > .01) rtShift(p, d, p.age || 27, false);
   p.ir = +(p.ovr - rtF(p.at, g)).toFixed(3); p.rtv = p.ovr; return p;
