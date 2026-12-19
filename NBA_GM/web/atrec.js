@@ -66,8 +66,8 @@ function atAll() {
 }
 const atVal = (r, i, po) => (po ? r.po : r.N) ? (po ? r.po : r.N)[i] : 0;
 /* 통산 순위: cat(AT_CAT 키 또는 ws·pts_g·trb_g·ast_g·fg·ft3·ft), opt.act 현역만 · opt.po 플레이오프(게임 시즌만) */
-function atBoard(cat, opt = {}) {
-  let L = atAll(); if (opt.act) L = L.filter(r => r.act && !r.fa); if (opt.po) L = L.filter(r => r.po && r.po[0]);
+function atBoard(cat, opt = {}, L0) {   /* L0: 기록 목록을 직접 줄 때(순위표 다시 짓기) */
+  let L = L0 || atAll(); if (opt.act) L = L.filter(r => r.act && !r.fa); if (opt.po) L = L.filter(r => r.po && r.po[0]);
   let val, q = () => true, fmt1 = v => Math.round(v).toLocaleString('en-US');
   const N = r => opt.po ? r.po : r.N;
   if (cat === 'ws') val = r => r.w; else if (cat === 'goat') val = r => r.sc;
@@ -121,7 +121,25 @@ function atWatchFor(p, cat, pre) {
   return out;
 }
 let AT_BC = null;
-function atBoardCache(cat) { const ck = `${G.lseed}|${G.year}`; if (!AT_BC || AT_BC.ck !== ck) AT_BC = { ck, m: {} }; if (!AT_BC.m[cat]) AT_BC.m[cat] = atBoard(cat).map(z => ({ k: z.r.k, n: z.r.n, v: z.v })); return AT_BC.m[cat]; }
+/* 순위표는 그해 처음 쓸 때(정규시즌 첫날 감시 목록을 만들 때) 한 번 만든다. 그때의 현역 선수 값(그날 경기까지)은 시즌 객체에 남겨(S.atbd),
+   시즌 중간에 저장을 불러와도 같은 순위표를 다시 짓는다(2026-12-19 — 전에는 불러온 날의 통산으로 다시 지어 소식의 순위·감시 기준이 달라졌다).
+   남기는 것은 감시 기준(AT_CUT) 이상인 현역만: 순위를 세는 곳은 모두 그 기준 이상 값만 본다. 은퇴(G.atr)·실제 자료는 시즌 중 바뀌지 않아 다시 지어도 같다
+   (그때 현역이 아니던 실존 선수가 시즌 중 계약해도, 그 선수의 실제 자료 줄은 원래 순위표처럼 남는다). */
+const AT_CUT = { pts: 8000, trb: 4000, ast: 4000, stl: 1000, blk: 1000, x3p: 1000, g: 700 };
+function atBoardCache(cat) {
+  const ck = `${G.lseed}|${G.year}`; if (!AT_BC || AT_BC.ck !== ck) AT_BC = { ck, m: {} }; if (AT_BC.m[cat]) return AT_BC.m[cat];
+  const S = G.S, sv = S && S.atbd && S.atbd.y === G.year && S.atbd.c[cat];
+  if (sv) {   /* 불러온 시즌: 남긴 현역 값 + 지금 다시 지은 비현역(은퇴·실제 자료). 같은 값이면 현역이 앞(원래 목록에서 현역이 먼저 들어간다) */
+    const A = sv.map(([k, v, n]) => ({ k, n, v })), has = new Set(sv.map(x => x[0])), R = [], st = atStatic(), ar = G.atr || {};
+    for (const k in ar) if (!has.has(k)) R.push(ar[k]); for (const k in st) if (!has.has(k) && !(k in ar)) R.push(st[k]);   /* 원래 목록 순서(은퇴 기록 → 실제 자료). 그때 현역이던 선수의 실제 자료는 남긴 현역 값이 대신한다 */
+    const N = atBoard(cat, {}, R).map(z => ({ k: z.r.k, n: z.r.n, v: z.v })), B = []; let i = 0, j = 0;
+    while (i < A.length || j < N.length) B.push(j >= N.length || (i < A.length && A[i].v >= N[j].v) ? A[i++] : N[j++]);
+    return (AT_BC.m[cat] = B);
+  }
+  const L = atBoard(cat); AT_BC.m[cat] = L.map(z => ({ k: z.r.k, n: z.r.n, v: z.v }));
+  if (S && AT_CUT[cat]) { if (!S.atbd || S.atbd.y !== G.year) S.atbd = { y: G.year, c: {} }; S.atbd.c[cat] = L.filter(z => z.r.act && z.v >= AT_CUT[cat]).map(z => [z.r.k, z.v, z.r.n]); }
+  return AT_BC.m[cat];
+}
 function atPre(p, cat) { const r = atRec(p, false); return r.N[AT_CAT[cat][0]]; }
 function atDay(S) {
   if (!S || S.poOn || !G.teams) return;
