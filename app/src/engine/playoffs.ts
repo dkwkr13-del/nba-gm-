@@ -26,9 +26,34 @@ export function sortConferenceStandings(teams: Team[], conference: 'East' | 'Wes
     });
 }
 
-export function initializePlayoffs(teams: Team[]): PlayoffState {
+export function initializePlayoffs(
+  teams: Team[],
+  options?: { playInEnabled?: boolean }
+): PlayoffState {
+  const playInEnabled = options?.playInEnabled ?? true;
   const east = sortConferenceStandings(teams, 'East').slice(0, 10).map((t) => t.id);
   const west = sortConferenceStandings(teams, 'West').slice(0, 10).map((t) => t.id);
+
+  if (!playInEnabled) {
+    const r1: PlayoffSeries[] = [
+      { id: 'r1-e-18', round: 1, conference: 'East', label: '동부 1R (1 vs 8)', highSeedId: east[0], lowSeedId: east[7], highSeedNum: 1, lowSeedNum: 8, highWins: 0, lowWins: 0, bestOf: 7, winnerId: null },
+      { id: 'r1-e-45', round: 1, conference: 'East', label: '동부 1R (4 vs 5)', highSeedId: east[3], lowSeedId: east[4], highSeedNum: 4, lowSeedNum: 5, highWins: 0, lowWins: 0, bestOf: 7, winnerId: null },
+      { id: 'r1-e-36', round: 1, conference: 'East', label: '동부 1R (3 vs 6)', highSeedId: east[2], lowSeedId: east[5], highSeedNum: 3, lowSeedNum: 6, highWins: 0, lowWins: 0, bestOf: 7, winnerId: null },
+      { id: 'r1-e-27', round: 1, conference: 'East', label: '동부 1R (2 vs 7)', highSeedId: east[1], lowSeedId: east[6], highSeedNum: 2, lowSeedNum: 7, highWins: 0, lowWins: 0, bestOf: 7, winnerId: null },
+      { id: 'r1-w-18', round: 1, conference: 'West', label: '서부 1R (1 vs 8)', highSeedId: west[0], lowSeedId: west[7], highSeedNum: 1, lowSeedNum: 8, highWins: 0, lowWins: 0, bestOf: 7, winnerId: null },
+      { id: 'r1-w-45', round: 1, conference: 'West', label: '서부 1R (4 vs 5)', highSeedId: west[3], lowSeedId: west[4], highSeedNum: 4, lowSeedNum: 5, highWins: 0, lowWins: 0, bestOf: 7, winnerId: null },
+      { id: 'r1-w-36', round: 1, conference: 'West', label: '서부 1R (3 vs 6)', highSeedId: west[2], lowSeedId: west[5], highSeedNum: 3, lowSeedNum: 6, highWins: 0, lowWins: 0, bestOf: 7, winnerId: null },
+      { id: 'r1-w-27', round: 1, conference: 'West', label: '서부 1R (2 vs 7)', highSeedId: west[1], lowSeedId: west[6], highSeedNum: 2, lowSeedNum: 7, highWins: 0, lowWins: 0, bestOf: 7, winnerId: null },
+    ];
+    return {
+      stage: 'r1',
+      eastSeeds: east.slice(0, 8),
+      westSeeds: west.slice(0, 8),
+      series: r1,
+      championId: null,
+      finalsMvp: null,
+    };
+  }
 
   const series: PlayoffSeries[] = [
     {

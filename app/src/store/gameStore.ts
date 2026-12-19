@@ -116,12 +116,21 @@ import {
   type TrainingCampLabState,
 } from '../engine/trainingCampLabEngine';
 import {
+  addOfficeEventToState,
   castUserBogVote,
+  castUserOfficeEventVote,
   createInitialBogState,
+  evaluateOfficeEventOnSim,
   finalizeBogProposalVote,
+  finalizeOfficeEventVote,
+  lobbyTeamOwnerOnOfficeEvent,
   lobbyTeamOwnerOnProposal,
+  removeOfficeEventVote,
+  updateOfficeEventRandomSettings,
   type BoardOfGovernorsState,
   type BogProposalId,
+  type OfficeEventRandomSettings,
+  type OfficeEventVoteId,
 } from '../engine/boardOfGovernorsEngine';
 import {
   advanceDeadlineMarket,
@@ -795,6 +804,7 @@ interface GameStore {
 
   // Phase 39-A: NBA 구단주 이사회(Board of Governors) 규정 개정 투표 & 리그 룰 진화
   boardOfGovernors: BoardOfGovernorsState | null;
+  frontOfficeInitialSubTab: 'owner' | 'bog' | 'bog_events' | null;
   voteBogProposal: (proposalId: BogProposalId, vote: 'yes' | 'no') => void;
   lobbyBogTeamOwner: (
     proposalId: BogProposalId,
@@ -803,6 +813,20 @@ interface GameStore {
   ) => void;
   finalizeBogProposal: (proposalId: BogProposalId) => void;
   conveneNewBogSummit: () => void;
+
+  // Phase 39-B: NBA 사무국(League Office) 랜덤 이벤트 · 규정 추가/삭제 투표
+  voteOfficeEvent: (eventId: OfficeEventVoteId, vote: 'yes' | 'no') => void;
+  lobbyOfficeEventOwner: (
+    eventId: OfficeEventVoteId,
+    targetTeamId: string,
+    desiredVote: 'yes' | 'no'
+  ) => void;
+  finalizeOfficeEvent: (eventId: OfficeEventVoteId) => void;
+  addOfficeEventVote: (eventId?: OfficeEventVoteId) => void;
+  deleteOfficeEventVote: (eventId: OfficeEventVoteId) => void;
+  updateOfficeEventSettings: (patch: Partial<OfficeEventRandomSettings>) => void;
+  openBogOfficeEventCenter: () => void;
+  clearFrontOfficeInitialSubTab: () => void;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -1368,13 +1392,16 @@ function runSimulationUntil(
       });
     }
     if (!nextPlayoffs) {
-      nextPlayoffs = initializePlayoffs(nextTeams);
+      const playInOn = state.boardOfGovernors?.activeRules.playInEnabled ?? true;
+      nextPlayoffs = initializePlayoffs(nextTeams, { playInEnabled: playInOn });
       playoffsJustStarted = true;
       newLogs.unshift({
         id: `log-po-start-${Date.now()}`,
         date: targetDate,
         type: 'system',
-        message: `${state.season} 정규시즌 82경기가 모두 종료되었습니다! 플레이인 토너먼트 대진이 확정되었습니다.`,
+        message: playInOn
+          ? `${state.season} 정규시즌 82경기가 모두 종료되었습니다! 플레이인 토너먼트 대진이 확정되었습니다.`
+          : `${state.season} 정규시즌 82경기가 모두 종료되었습니다! (플레이-인 폐지 규정 발효 — 동·서부 1~8위 1라운드 직행 확정)`,
       });
     }
   } else if (targetDate >= `${state.seasonStartYear}-10-20`) {
@@ -1824,8 +1851,35 @@ function runSimulationUntil(
     return campRes.team;
   });
 
-  return {
+  // Phase 39-B: NBA 사무국 랜덤 긴급 이벤트 · 규정 추가/삭제 자동 소집 및 기한 만료 자동 표결
+  const officeSim = evaluateOfficeEventOnSim({
+    bog: state.boardOfGovernors,
     teams: finalTeamsWithCamp,
+    userTeamId: state.userTeamId,
+    season: state.season,
+    seasonStartYear: state.seasonStartYear,
+    currentDate: targetDate,
+    cba: state.cba,
+    business: nextBusiness,
+    frontOffice: nextFrontOffice,
+    rumorBackchannel: nextRumorBackchannel,
+  });
+  if (officeSim.inboxMessages.length > 0) {
+    newInbox.unshift(...officeSim.inboxMessages);
+  }
+  if (officeSim.logMessages.length > 0) {
+    officeSim.logMessages.forEach((msg, idx) => {
+      newLogs.unshift({
+        id: `log-office-sim-${targetDate}-${idx}-${Date.now()}`,
+        date: targetDate,
+        type: 'system',
+        message: msg,
+      });
+    });
+  }
+
+  return {
+    teams: officeSim.teams,
     freeAgents: aiEmergFAs,
     schedule: nextSchedule,
     nbaCup: nextCup,
@@ -1838,15 +1892,16 @@ function runSimulationUntil(
     scouting: scoutAdvance.scouting,
     upcomingDraftClass: scoutAdvance.updatedProspects ?? state.upcomingDraftClass,
     currentAwards: nextAwards,
-    frontOffice: nextFrontOffice,
+    frontOffice: officeSim.frontOffice,
     lockerRoom: nextLockerRoom,
     development: nextDevelopment,
     deadlineMarket: nextDeadlineMarket,
     deadlineCountdown: d2Res.state,
     deadlineD2JustTriggered: d2Res.justTriggered,
-    rumorBackchannel: nextRumorBackchannel,
+    rumorBackchannel: officeSim.rumorBackchannel,
     trainingCampLab: nextTrainingCampLab,
-    business: nextBusiness,
+    boardOfGovernors: officeSim.bog,
+    business: officeSim.business,
     leagueRecords: nextRecords,
     newsFeed: nextNews,
     logs: [...newLogs, ...state.logs].slice(0, 200),
@@ -2085,6 +2140,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   rumorBackchannel: null,
   trainingCampLab: null,
   boardOfGovernors: null,
+  frontOfficeInitialSubTab: null,
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -4379,6 +4435,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       deadlineCountdown: sim.deadlineCountdown,
       rumorBackchannel: sim.rumorBackchannel,
       trainingCampLab: sim.trainingCampLab,
+      boardOfGovernors: sim.boardOfGovernors,
       tradeInitialSubTab: target === 'warroom' && sim.deadlineCountdown?.autoTriggeredAtD2 ? 'deadline_live' : null,
       logs: sim.logs,
       activeTab: 'trade',
@@ -4436,6 +4493,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       deadlineCountdown: sim.deadlineCountdown,
       rumorBackchannel: sim.rumorBackchannel,
       trainingCampLab: sim.trainingCampLab,
+      boardOfGovernors: sim.boardOfGovernors,
       logs: sim.logs,
       activeTab: 'allstar',
       toast: {
@@ -4582,6 +4640,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       deadlineCountdown: sim.deadlineCountdown,
       rumorBackchannel: sim.rumorBackchannel,
       trainingCampLab: sim.trainingCampLab,
+      boardOfGovernors: sim.boardOfGovernors,
       logs: sim.logs,
       toast: {
         message: sim.deadlineD2JustTriggered
@@ -4645,6 +4704,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       deadlineCountdown: sim.deadlineCountdown,
       rumorBackchannel: sim.rumorBackchannel,
       trainingCampLab: sim.trainingCampLab,
+      boardOfGovernors: sim.boardOfGovernors,
       logs: sim.logs,
       activeBoxScore: sim.latestUserGame,
       toast: {
@@ -4697,6 +4757,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         deadlineCountdown: preSim.deadlineCountdown,
         rumorBackchannel: preSim.rumorBackchannel,
         trainingCampLab: preSim.trainingCampLab,
+        boardOfGovernors: preSim.boardOfGovernors,
         logs: preSim.logs,
       });
       workingState = get();
@@ -4946,6 +5007,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         deadlineCountdown: sim.deadlineCountdown,
       rumorBackchannel: sim.rumorBackchannel,
       trainingCampLab: sim.trainingCampLab,
+      boardOfGovernors: sim.boardOfGovernors,
         logs: sim.logs,
         liveMatch: null,
         activeBoxScore: result,
@@ -5131,6 +5193,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       deadlineCountdown: sim.deadlineCountdown,
       rumorBackchannel: sim.rumorBackchannel,
       trainingCampLab: sim.trainingCampLab,
+      boardOfGovernors: sim.boardOfGovernors,
       logs: sim.logs,
       activeTab: 'standings',
       toast: {
@@ -9738,6 +9801,187 @@ export const useGameStore = create<GameStore>((set, get) => ({
         tone: 'info',
       },
     });
+  },
+
+  // ================= PHASE 39-B: NBA 사무국 랜덤 이벤트 · 규정 추가/삭제 투표 =================
+  voteOfficeEvent: (eventId, vote) => {
+    const state = get();
+    const base =
+      state.boardOfGovernors ??
+      createInitialBogState({
+        teams: state.teams,
+        userTeamId: state.userTeamId,
+        season: state.season,
+        seasonStartYear: state.seasonStartYear,
+        cba: state.cba,
+        currentDate: state.currentDate,
+      });
+    const next = castUserOfficeEventVote(base, eventId, vote);
+    set({
+      boardOfGovernors: next,
+      toast: {
+        message: `🗳️ 사무국 긴급 안건에 ${vote === 'yes' ? '찬성(YES)' : '반대(NO)'} 표결을 행사했습니다.`,
+        tone: 'info',
+      },
+    });
+  },
+
+  lobbyOfficeEventOwner: (eventId, targetTeamId, desiredVote) => {
+    const state = get();
+    const base =
+      state.boardOfGovernors ??
+      createInitialBogState({
+        teams: state.teams,
+        userTeamId: state.userTeamId,
+        season: state.season,
+        seasonStartYear: state.seasonStartYear,
+        cba: state.cba,
+        currentDate: state.currentDate,
+      });
+    const res = lobbyTeamOwnerOnOfficeEvent({
+      state: base,
+      eventId,
+      targetTeamId,
+      desiredVote,
+      gmTrust: state.frontOffice?.gmTrust ?? 65,
+    });
+    set({
+      boardOfGovernors: res.state,
+      toast: {
+        message: res.message,
+        tone: res.flipped ? 'success' : 'info',
+      },
+    });
+    void get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  finalizeOfficeEvent: (eventId) => {
+    const state = get();
+    const base =
+      state.boardOfGovernors ??
+      createInitialBogState({
+        teams: state.teams,
+        userTeamId: state.userTeamId,
+        season: state.season,
+        seasonStartYear: state.seasonStartYear,
+        cba: state.cba,
+        currentDate: state.currentDate,
+      });
+    const res = finalizeOfficeEventVote({
+      state: base,
+      eventId,
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      business: state.business,
+      frontOffice: state.frontOffice,
+      rumorBackchannel: state.rumorBackchannel,
+      currentDate: state.currentDate,
+    });
+    const newLog: ActivityLog = {
+      id: `log-office-ev-${eventId}-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: res.logMessage,
+    };
+    set({
+      boardOfGovernors: res.state,
+      teams: res.teams,
+      business: res.business,
+      frontOffice: res.frontOffice,
+      rumorBackchannel: res.rumorBackchannel,
+      inbox: [res.inboxMessage, ...state.inbox].slice(0, 80),
+      logs: [newLog, ...state.logs].slice(0, 200),
+      toast: {
+        message: res.logMessage,
+        tone: res.passed ? 'success' : 'info',
+      },
+    });
+    void get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  addOfficeEventVote: (eventId) => {
+    const state = get();
+    const base =
+      state.boardOfGovernors ??
+      createInitialBogState({
+        teams: state.teams,
+        userTeamId: state.userTeamId,
+        season: state.season,
+        seasonStartYear: state.seasonStartYear,
+        cba: state.cba,
+        currentDate: state.currentDate,
+      });
+    const res = addOfficeEventToState({
+      state: base,
+      eventId,
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      season: state.season,
+      seasonStartYear: state.seasonStartYear,
+      currentDate: state.currentDate,
+      cba: state.cba,
+      tamperingRiskScore: state.rumorBackchannel?.tamperingRiskScore ?? 0,
+      isRandomTriggered: !eventId,
+    });
+    set({
+      boardOfGovernors: res.state,
+      toast: {
+        message: res.message,
+        tone: res.addedEvent ? 'success' : 'info',
+      },
+    });
+    void get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  deleteOfficeEventVote: (eventId) => {
+    const state = get();
+    if (!state.boardOfGovernors) return;
+    const res = removeOfficeEventVote(state.boardOfGovernors, eventId);
+    set({
+      boardOfGovernors: res.state,
+      toast: {
+        message: res.message,
+        tone: res.removedTitle ? 'info' : 'error',
+      },
+    });
+    void get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  updateOfficeEventSettings: (patch) => {
+    const state = get();
+    const base =
+      state.boardOfGovernors ??
+      createInitialBogState({
+        teams: state.teams,
+        userTeamId: state.userTeamId,
+        season: state.season,
+        seasonStartYear: state.seasonStartYear,
+        cba: state.cba,
+        currentDate: state.currentDate,
+      });
+    const next = updateOfficeEventRandomSettings(base, patch);
+    const s = next.officeEventSettings!;
+    const freqLabel =
+      s.randomFrequency === 'chaos' ? '카오스' : s.randomFrequency === 'low' ? '낮음' : '표준';
+    set({
+      boardOfGovernors: next,
+      toast: {
+        message: `⚙️ 사무국 랜덤 설정 저장 · 랜덤 발동 ${s.randomEventsEnabled ? 'ON' : 'OFF'} · 빈도 ${freqLabel} · 표결 변심 ${s.voteVolatilityEnabled ? 'ON' : 'OFF'}`,
+        tone: 'info',
+      },
+    });
+    void get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  openBogOfficeEventCenter: () => {
+    set({
+      activeTab: 'office',
+      frontOfficeInitialSubTab: 'bog_events',
+    });
+  },
+
+  clearFrontOfficeInitialSubTab: () => {
+    set({ frontOfficeInitialSubTab: null });
   },
 }));
 

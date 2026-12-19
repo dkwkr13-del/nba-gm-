@@ -132,7 +132,9 @@ export default function App() {
     lockerRoom,
     deadlineMarket,
     deadlineCountdown,
+    boardOfGovernors,
     openTradeDeadlineWarRoom,
+    openBogOfficeEventCenter,
     refreshSaveMetas,
     profilePlayerId,
     openPlayerProfile,
@@ -158,6 +160,8 @@ export default function App() {
     ).length ?? 0;
   const lockerAlertCount = (lockerRoom?.activePressConference ? 1 : 0) + unhappyCount;
   const d2AlertActive = Boolean(deadlineCountdown?.autoTriggeredAtD2 && deadlineCountdown.hoursRemaining > 0);
+  const openOfficeEvents = (boardOfGovernors?.officeEvents ?? []).filter((e) => e.status === 'open');
+  const pendingOfficeEvent = openOfficeEvents.find((e) => e.userVote === null) ?? null;
   const tradeMarketAlertCount =
     inbox.filter((m) => m.tradeOffer && m.tradeOffer.status === 'pending').length +
     (deadlineMarket?.waiverWire.filter((w) => w.status === 'on_waivers').length ?? 0) +
@@ -271,6 +275,14 @@ export default function App() {
                           {tradeMarketAlertCount}
                         </span>
                       )}
+                      {id === 'office' && openOfficeEvents.length > 0 && (
+                        <span
+                          className="badge badge-amber"
+                          style={{ padding: '1px 6px', fontSize: 10 }}
+                        >
+                          {openOfficeEvents.length}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -315,6 +327,50 @@ export default function App() {
                     onClick={() => openTradeDeadlineWarRoom()}
                   >
                     D-Day 48시간 워룸 입장 →
+                  </button>
+                </div>
+              )}
+              {pendingOfficeEvent && activeTab !== 'office' && (
+                <div
+                  id="global-office-event-vote-banner"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    marginBottom: 14,
+                    padding: '10px 16px',
+                    borderRadius: 12,
+                    background:
+                      'linear-gradient(90deg, rgba(253,185,39,0.2), rgba(56,189,248,0.14), rgba(15,23,42,0.95))',
+                    border: '1px solid rgba(253,185,39,0.56)',
+                    boxShadow: '0 8px 24px rgba(253,185,39,0.14)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <span className="badge badge-amber" style={{ fontWeight: 800 }}>
+                      🏛️ NBA 사무국 긴급 이벤트 투표 ({openOfficeEvents.length}건)
+                    </span>
+                    <span style={{ fontSize: 13, fontWeight: 800, color: '#fff' }}>
+                      {pendingOfficeEvent.title}
+                    </span>
+                    <span className="badge badge-sky font-mono">
+                      기준 {pendingOfficeEvent.threshold}/{pendingOfficeEvent.totalTeams}표 · 마감 {pendingOfficeEvent.deadlineDate}
+                    </span>
+                  </div>
+                  <button
+                    id="btn-global-jump-office-vote"
+                    className="btn btn-primary btn-sm"
+                    style={{
+                      background: 'linear-gradient(90deg, #d97706, #fdb927)',
+                      borderColor: '#fde68a',
+                      color: '#0a0e1a',
+                      fontWeight: 800,
+                    }}
+                    onClick={() => openBogOfficeEventCenter()}
+                  >
+                    사무국 투표장 입장 →
                   </button>
                 </div>
               )}

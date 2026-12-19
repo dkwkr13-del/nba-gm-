@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Award,
@@ -67,6 +67,8 @@ export function FrontOfficeTab() {
     leagueSettings,
     dialogueTranscripts,
     boardOfGovernors,
+    frontOfficeInitialSubTab,
+    clearFrontOfficeInitialSubTab,
     hireHeadCoach,
     hireStaffMember,
     openNegotiationDialogue,
@@ -74,8 +76,21 @@ export function FrontOfficeTab() {
     openCareerReviewModal,
   } = useGameStore();
 
-  const [subTab, setSubTab] = useState<FrontOfficeSubTab>('owner');
+  const [subTab, setSubTab] = useState<FrontOfficeSubTab>(() =>
+    frontOfficeInitialSubTab === 'bog' || frontOfficeInitialSubTab === 'bog_events'
+      ? 'bog'
+      : 'owner'
+  );
+  const [bogInitialMode] = useState<'proposals' | 'office_events'>(() =>
+    frontOfficeInitialSubTab === 'bog_events' ? 'office_events' : 'proposals'
+  );
   const [marketFilter, setMarketFilter] = useState<MarketRoleFilter>('all');
+
+  useEffect(() => {
+    if (frontOfficeInitialSubTab) {
+      clearFrontOfficeInitialSubTab();
+    }
+  }, [frontOfficeInitialSubTab, clearFrontOfficeInitialSubTab]);
 
   const rawTeam = teams.find((t) => t.id === userTeamId);
   const team = useMemo(() => (rawTeam ? ensureTeamStaff(rawTeam) : null), [rawTeam]);
@@ -237,10 +252,12 @@ export function FrontOfficeTab() {
               onClick={() => setSubTab('bog')}
             >
               <Landmark size={13} />
-              구단주 이사회 (규정 투표)
-              {((boardOfGovernors?.proposals.filter((p) => p.status === 'open').length ?? 3) > 0) && (
+              구단주 이사회 · 사무국 투표
+              {((boardOfGovernors?.proposals.filter((p) => p.status === 'open').length ?? 3) +
+                (boardOfGovernors?.officeEvents?.filter((e) => e.status === 'open').length ?? 1)) > 0 && (
                 <span className="badge badge-amber" style={{ marginLeft: 4 }}>
-                  {boardOfGovernors?.proposals.filter((p) => p.status === 'open').length ?? 3}
+                  {(boardOfGovernors?.proposals.filter((p) => p.status === 'open').length ?? 3) +
+                    (boardOfGovernors?.officeEvents?.filter((e) => e.status === 'open').length ?? 1)}
                 </span>
               )}
             </button>
@@ -303,8 +320,8 @@ export function FrontOfficeTab() {
         </div>
       </div>
 
-      {/* ================= SUB-TAB 1A: PHASE 39-A BOARD OF GOVERNORS RULE VOTING ================= */}
-      {subTab === 'bog' && <BoardOfGovernorsPanel />}
+      {/* ================= SUB-TAB 1A: PHASE 39-A/B BOARD OF GOVERNORS & LEAGUE OFFICE VOTING ================= */}
+      {subTab === 'bog' && <BoardOfGovernorsPanel initialMode={bogInitialMode} />}
 
       {/* ================= SUB-TAB 1B: GM CAREER, OWNER EVALUATION & RIVAL OFFERS ================= */}
       {subTab === 'career' && liveCareerPreview && (

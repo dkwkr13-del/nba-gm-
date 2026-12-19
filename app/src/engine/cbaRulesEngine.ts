@@ -606,6 +606,7 @@ export function getQualifyingAwardGames(stat: PlayerSeasonStats): number {
  *  - 시즌 진행 중: 65 / 82 비율로 비례 환산
  */
 export function getMinQualifyingAwardGames(maxTeamGp: number, fullSeasonMinGames = 65): number {
+  if (fullSeasonMinGames <= 0) return 0;
   const target = Math.max(40, Math.min(76, Math.round(fullSeasonMinGames)));
   if (maxTeamGp >= 78) return target;
   if (maxTeamGp >= 55) return Math.min(target, Math.floor((maxTeamGp * target) / 82));
