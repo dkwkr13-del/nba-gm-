@@ -344,3 +344,4 @@ details.pnl>summary.pnl-h{cursor:pointer;list-style:none;margin:0}details.pnl>su
 .srep-out{font-size:var(--fs-md);line-height:1.6}
 .srow>.sv{text-align:right}
 @media (max-width:640px){.srep-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.srep-sw{flex-direction:column;gap:4px}.srep-l{flex:none;padding-top:0}}
+.rtuse{font-size:10px;color:var(--tx3);border:1px solid var(--line);border-radius:4px;padding:0 3px;margin-left:4px;vertical-align:1px}   /* 능력치 줄: 경기 계산에 직접 쓰임(ratings.js RT_USE) */

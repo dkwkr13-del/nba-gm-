@@ -32,7 +32,7 @@ function bodyTiles(p) {   /* 신체 실측(공개): 실제 선수 기록 → 컴
 function rtCard(p) {
   const A = rtShown(p); if (!A) return ''; const sd = rtSdShown(p), M = rtMarks(p, A), has = k => RT_IX[k] != null && A[RT_IX[k]] != null, val = k => A[RT_IX[k]];
   const used = new Set(), avg = ks => { const q = ks.filter(has); return q.length ? q.reduce((a, k) => a + val(k), 0) / q.length : null; };
-  const row = k => { used.add(k); const mk = M[k] === 'up' ? ' ' + badge('강점', 'good') : M[k] === 'dn' ? ' ' + badge('약점', 'bad') : ''; return statRow(`${RT_KO[k] || k}${mk}`, gradeChip(val(k), sd), { cls: 'rtr' }); };
+  const row = k => { used.add(k); const mk = M[k] === 'up' ? ' ' + badge('강점', 'good') : M[k] === 'dn' ? ' ' + badge('약점', 'bad') : ''; const use = typeof RT_USE !== 'undefined' && RT_USE[k] ? ` <span class="rtuse" title="경기: ${RT_USE[k]}">경기</span>` : ''; return statRow(`${RT_KO[k] || k}${use}${mk}`, gradeChip(val(k), sd), { cls: 'rtr' }); };
   const block = (g, ks) => { const q = ks.filter(has); if (!q.length) return ''; const m = avg(q); return `<details class="rtgp" open><summary><b>${g}</b><span class="rtsum">${gradeChip(m, sd)}</span></summary>${q.map(row).join('')}</details>`; };
   const top = RT_TOP.map(([g, ks]) => { const m = avg(ks); return m == null ? '' : `<div class="tile"><span>${g}</span>${gradeChip(m, sd)}</div>`; }).join('');
   const secs = RT_SECT.map(([t, subs, kind]) => { const inner = subs.map(([g, ks]) => block(g, ks)).join(''); if (!inner) return '';
@@ -40,7 +40,7 @@ function rtCard(p) {
   const rest = RT_AT.filter(k => !used.has(k) && has(k)), etc = rest.length ? panel('기타', `<div class="rtgrid">${block('기타 능력치', rest)}</div>`, { cls: 'rtsec' }) : '';
   const src = p.real && p.real.src === 'stats' ? '실제 기록(Basketball-Reference 최근 3시즌, 출전 가중)을 리그 백분위로 옮긴 값에서 출발해 게임 속 성장·쇠퇴를 반영' : '기록이 없어 같은 유형 실제 선수를 본뜬 추정';
   return `<div class="rtc">${panel('한눈에', `<div class="tiles rttop"><div class="tile"><span>OVR</span>${gradeTxt(ovrRng(p), grL(o2k(obsV(p))))}</div>${top}</div>`, { right: `${typeof obsWho === 'function' ? obsWho(p) : '공개 추정'} · 범위 = 불확실성`, mt: 0 })}${secs}${etc}
-  <details class="mt-8"><summary class="small muted">등급 읽는 법</summary><div class="small dim mt-4">${src}. 등급은 리그 안 순위 기준(A 상위권 · C 중간 · D 하위권)이고, 범위가 넓을수록 확신이 적습니다. 우리 선수는 코치진이 매일 봐서 좁고, 다른 팀 선수는 리그에서 뛴 시간이 쌓일수록 좁아집니다. 묶음 옆 등급은 그 묶음의 평균, 강점·약점은 같은 포지션 선수와 비교한 것입니다. 색: <span class="gchip g-A">A</span> <span class="gchip g-B">B</span> <span class="gchip g-C">C</span> <span class="gchip g-D">D</span> <span class="gchip g-F">F</span></div></details></div>`;
+  <details class="mt-8"><summary class="small muted">등급 읽는 법</summary><div class="small dim mt-4">${src}. 등급은 리그 안 순위 기준(A 상위권 · C 중간 · D 하위권)이고, 범위가 넓을수록 확신이 적습니다. 우리 선수는 코치진이 매일 봐서 좁고, 다른 팀 선수는 리그에서 뛴 시간이 쌓일수록 좁아집니다. 묶음 옆 등급은 그 묶음의 평균, 강점·약점은 같은 포지션 선수와 비교한 것입니다. <span class="rtuse">경기</span> 표시가 있는 능력치는 경기 계산에 직접 들어가고, 없는 능력치는 OVR·특기·스카우팅 설명에만 쓰입니다.${typeof RT_USE !== 'undefined' ? `<div class="mt-4">${Object.entries(RT_USE).map(([k, u]) => `${RT_KO[k] || k}: ${u}`).join(' · ')}</div>` : ''} 색: <span class="gchip g-A">A</span> <span class="gchip g-B">B</span> <span class="gchip g-C">C</span> <span class="gchip g-D">D</span> <span class="gchip g-F">F</span></div></details></div>`;
 }
 /* 플레이 경향(공개 기록 성향 p.tn) — 작은 칸 묶음 */
 /* 성향 탭 ① 플레이 경향(2026-12-19 3차 구성): '어떻게 뛰나' — 공개 기록 숫자. 이름(RT_TX)으로 읽어서, 경향 칸이 늘거나 바뀌어도
