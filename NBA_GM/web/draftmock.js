@@ -38,7 +38,6 @@ function mockUpdate(K) {
   const mo = +(String(dateStr()).split('.')[1] || 0); say(`📋 [${K === 6 ? '최종' : mo ? mo + '월' : MOCK_LB[K - 1]} 모의 드래프트] 1순위 예상 ${cls[0].name}${up && up.mkD >= 4 ? ` · 급상승 ${f(up)}` : ''}${dn && dn.mkD <= -4 ? ` · 급하락 ${f(dn)}` : ''}`, 'news');
   if (K === 6) clsNews(cls, '시즌 종료');
 }
-const mkTag = p => !p.mkD || !G.mock || G.mock.y !== p.draftYear ? '' : p.mkD > 0 ? ` <span class="good small">▲${p.mkD}</span>` : ` <span class="bad small">▼${-p.mkD}</span>`;
 /* ── 얼리 엔트리 철회 → 다음 해 복귀 ── */
 function eeWithdraw(cls) {
   if (!cls || !cls.length) return; const y = cls[0].draftYear; if (G.ee && G.ee.y === y) return; G.ee = { y, n: 0 }; G.eeRet = G.eeRet || [];

@@ -175,6 +175,5 @@ function rlCoachView(S, p, Fm) {
   if (p.age >= 30 || arch === '데이터 분석가' || arch === '선수 조련가' || rlCtx(S, u, d).tank) return '백투백엔 쉬게 할 수 있음';
   return '상황 봐서';
 }
-const rlBadges = z => [z.b2b ? '<span class="tag warn">B2B</span>' : '', z.tv ? '<span class="tag">전국 중계</span>' : '', z.road >= 3 ? `<span class="tag muted">원정 ${z.road}연속</span>` : '', z.alt ? '<span class="tag muted">고지대</span>' : ''].filter(Boolean).join(' ');
 /* 플레이오프 시작값에 정규시즌 막판 피로를 반영 */
 const rlPoSeed = id => Math.min(30, Math.round(rlF(G.S, id) * .4));

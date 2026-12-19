@@ -1,6 +1,7 @@
 // 생년월일·신체(bio.js, 2026-12-19): 실제 생년월일·시즌 나이 일치, 생성 선수 날짜, 드래프트 자격, 옛 세이브 채우기, 카드 한 줄, 신체 효과(엔진) 평균
 // 실행: node NBA_GM/web/tests/bio_test.js   (먼저 python3 NBA_GM/web/build.py)
 const path = require('path'); const S = require(path.join(__dirname, '../sim_node.js')); const E = S.loadCore(path.join(__dirname, '../nba_core.js'));
+require('vm').runInContext(require('fs').readFileSync(path.join(__dirname, '../cards.js'), 'utf8'), E.ctx);   /* bioLine(카드 한 줄)은 화면 파일 cards.js(2026-12-19 완전 분리 1단계) */
 const out = [], ok = (id, c, n) => { out.push([id, !!c, n || '']); };
 E.ev(`previewLeague(7, 'real'); newGame(4, 7, 'fixed');`);
 const chk = () => JSON.parse(E.ev(`JSON.stringify((() => { const all = []; for (const t in G.teams) all.push(...G.teams[t]); for (const t in G.tw) all.push(...G.tw[t]); all.push(...G.fa, ...(G.scout || []));

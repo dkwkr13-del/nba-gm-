@@ -30,10 +30,3 @@ function swVal(t, h, g, y) {   /* t 관점 가치(받는 팀 기준 양수) */
 function swGain(t, d, uT) { let s = 0; for (const it of swList(d)) { const [h, g] = swParties(it, uT, t); s += h === t ? swVal(t, h, g, it.y) : -1.1 * swVal(t, h, g, it.y); } return s; }
 const swName = (it, uT, aT) => { const [h, g] = swParties(it, uT, aT); const nm = t => t == null ? '상대' : ABBR[t]; return `${it.y} 1R 스왑 권리(${nm(h)}가 ${nm(g)} 1R과 맞바꿀 수 있음)`; };
 function swApply(uT, aT, d) { for (const it of swList(d)) { const [h, g] = swParties(it, uT, aT); (G.pickSwaps = G.pickSwaps || []).push({ y: it.y, holder: h, granters: [g], src: 'trade', d: dateStr() }); } }
-/* 트레이드 화면 카드 */
-function swCard(aT, L = []) {   /* L: 화면에서 고른 스왑 [{y, dir}] (app.js가 넘김) */
-  if (typeof draftYearNow !== 'function') return ''; const u = me(), on = (y, dir) => L.some(x => x.y === y && x.dir === dir);
-  const rows = swYears().map(y => { const ok = swOwn1(u, y) && swOwn1(aT, y) && !swExists(y, u, aT);
-    return `<div class="small row g6 fx-c">${y} 1R ${ok ? `<button class="btn s ${on(y, 'get') ? 'p' : ''}" data-a="tsw" data-v="${y}" data-k="get">우리가 받기</button><button class="btn s ${on(y, 'give') ? 'p' : ''}" data-a="tsw" data-v="${y}" data-k="give">우리가 주기</button>` : '<span class="dim">불가 — 한쪽에 그해 자기 1라운드 지명권이 없거나 이미 스왑이 있음</span>'}</div>`; }).join('');
-  return `<div class="card mt-12"><h3>1라운드 스왑 권리 <span class="r small muted">받은 팀이 두 1R 중 높은 순번을 갖는다</span></h3>${rows}${L.length ? `<div class="small gold mt-6">고른 스왑: ${L.map(x => `${x.y} 1R ${x.dir === 'get' ? '우리가 받음' : '우리가 줌'}`).join(' · ')}</div>` : ''}<div class="small dim mt-4">스왑만으로는 한쪽 대가가 될 수 없습니다(선수·지명권·현금과 함께).</div></div>`;
-}

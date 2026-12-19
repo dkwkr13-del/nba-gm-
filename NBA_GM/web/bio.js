@@ -84,15 +84,6 @@ const bioAth = p => p.bChg && G && p.bChg.y === G.year ? p.bChg.ath : 0;   /* �
 function bioBMI(p) { const B = bodyOf(p); return B && B.wt && B.ht ? B.wt / Math.pow(B.ht / 100, 2) : 24; }
 const bioInjMul = p => (1 + clamp(.02 * (bioBMI(p) - 26), 0, .10)) * (p.durM || 1);   /* durM: 실제 선수 내구성(최근 4시즌 결장 비율, 평균 쪽 50% 회귀 — data/tools/build_ratings2.py). 생성 선수는 1 */
 const BIO_LOWER = new Set([0, 1, 2, 3, 6]);   /* INJ_PART 무릎·발목·고관절·발·종아리 */
-/* 선수 카드 한 줄: 생년월일(나이) · 키 · 몸무게 · 윙스팬 */
-function bioLine(p) {
-  const b = bdOf(p), B = bodyOf(p); if (!b && !B) return '';
-  const est = bdEst(p) ? ' <span class="dim small">(추정)</span>' : '';
-  const ws = B ? `${B.ws.toFixed(1)}cm <span class="dim small">(${B.ws - B.ht >= 0 ? '+' : ''}${(B.ws - B.ht).toFixed(1)} · ${BIO_WS_KO[B.wsS] || B.wsS}${B.wsY ? ' ' + B.wsY : ''})</span>` : '-';
-  const tag = p.body && (p.body.mut || p.body.brk) && typeof CMB_MUT_KO !== 'undefined' ? `<div class="small gold mt-4">스카우트 메모: ${p.body.mut ? CMB_MUT_KO[p.body.mut] : CMB_BRK_KO[p.body.brk]}</div>` : '';
-  const ch = (B && B.grew >= 1 ? `<div class="small mt-4">키 변화: 처음보다 +${B.grew.toFixed(1)}cm${p.bPos && p.bPos !== posP(p) ? ` · 경기 포지션 ${p.bPos}` : ''}</div>` : '') + (p.bChg && G && p.bChg.y === G.year ? `<div class="small mt-4">이번 시즌 몸 관리: ${BIO_CHG_KO[p.bChg.k]}(${p.bChg.kg > 0 ? '+' : ''}${p.bChg.kg}kg)</div>` : '');
-  return tag + ch + `<div class="kv small mt-8"><span>생년월일</span><b>${bdKo(b)} (만 ${ageNow(p)}세)${est}</b><span>키 · 몸무게</span><b>${B ? B.ht + 'cm' : '-'} · ${B && B.wt ? B.wt + 'kg' : '-'}</b><span>윙스팬</span><b>${ws}</b></div>`;
-}
 /* ═══ 역할·체격 가치 프리미엄(2026-12-19, 사용자: "신체조건은 오버롤에만 영향이 없는 거지 선수 가치 매기는 데에는 플러스 요소") ═══
    OVR·추정·잠재·아키타입은 그대로, 트레이드 가치(tradeValue)·FA 시장가(marketOffer)·AI 평가(aiVal)·AI 드래프트 보드에만 'OVR 환산 점수'로 더한다.
    크기 = 실제 2026-27 베테랑 계약 184명(24~32세, 연봉 $3M+)의 연봉을 엔진 시장가 함수로 거꾸로 푼 'OVR' − 기록 추정 OVR(est) 잔차, 아키타입군 평균(기타 군 +1.14 대비), n/(n+20) 수축:
@@ -116,19 +107,6 @@ function valPremTeam(t, p) {
   let b = v.base, l = v.len; if (m === 'contend' && p.age >= 24 && b > 0) b *= 1.3; if (m === 'rebuild' && p.age <= 24 && l > 0) l *= 1.3;
   const R = (G.teams[t] || []).filter(q => q !== p).sort((a, b2) => b2.est - a.est).slice(0, 10); if (R.filter(q => vpCls(q.arch) === v.c).length >= 3) { b *= .5; l *= .5; }
   return b + l;
-}
-/* 실제 선수 시즌별 정규시즌 기록·수상(realhist.js, 화면 전용 — 능력치·경기 결과에 쓰지 않는다) */
-const RH_AW = [['ring', '우승'], ['fmvp', '파이널 MVP'], ['mvp', 'MVP'], ['dpoy', '올해의 수비수'], ['roy', '신인왕'], ['smoy', '식스맨'], ['mip', '기량발전상'], ['clutch', '클러치 선수'], ['scor', '득점왕'], ['as', '올스타']];
-const rhSeason = y => `${y - 1}-${String(y).slice(2)}`;
-function realHistCard(p) {
-  const id = p && p.real && p.real.bbr, H = id && typeof REALHIST !== 'undefined' ? REALHIST[id] : null; if (!H) return '';
-  const A = H.a || {}, pc = v => v == null ? '-' : (v * 100).toFixed(1), n1 = v => v == null ? '-' : v.toFixed(1);
-  const aw = RH_AW.filter(([k]) => A[k]).map(([k, t]) => `<span class="pill">${t} ${A[k].length}회 <span class="dim">${A[k].map(rhSeason).join(', ')}</span></span>`)
-    .concat([['nba', 'All-NBA'], ['def', 'All-Defense'], ['rook', 'All-Rookie']].filter(([k]) => A[k]).map(([k, t]) => `<span class="pill">${t} ${A[k].map(([y, n]) => `${rhSeason(y)} ${n === '1st' ? '1st' : n === '2nd' ? '2nd' : '3rd'}`).join(', ')}</span>`)).join(' ');
-  const rows = H.s.slice().reverse().map(r => `<tr><td>${rhSeason(r[0])}</td><td>${r[1]}</td><td class="r">${r[2]}</td><td class="r">${n1(r[4])}</td><td class="r">${n1(r[5])}</td><td class="r">${n1(r[6])}</td><td class="r">${n1(r[7])}</td><td class="r">${n1(r[8])}</td><td class="r">${n1(r[9])}</td><td class="r">${pc(r[10])}</td><td class="r">${pc(r[11])}</td><td class="r">${pc(r[12])}</td><td class="r">${pc(r[13])}</td></tr>`).join('');
-  return `<div class="card mt-10"><h3>실제 NBA 경력 <span class="r small dim">Basketball-Reference 기반 · 2026-12-01 기준</span></h3>${aw ? `<div class="small">${aw}</div>` : ''}
-  <div class="tblwrap mt-8"><table class="small"><tr><th>시즌</th><th>팀</th><th class="r">경기</th><th class="r">분</th><th class="r">득점</th><th class="r">리바</th><th class="r">어시</th><th class="r">스틸</th><th class="r">블록</th><th class="r">FG%</th><th class="r">3P%</th><th class="r">FT%</th><th class="r">TS%</th></tr>${rows}</table></div>
-  <div class="small dim mt-4">정규시즌 기록입니다. 플레이오프 시즌 기록은 원자료에 없어 넣지 못했고, 2025-26 시즌 수상·2026 파이널은 아직 반영되지 않았습니다(올스타·득점왕은 반영).</div></div>`;
 }
 /* 옛 세이브·새 리그: 모든 선수에 생년월일을 붙인다(불러오기·시작 때 한 번) */
 const BIO_MO = { January: 1, February: 2, March: 3, April: 4, May: 5, June: 6, July: 7, August: 8, September: 9, October: 10, November: 11, December: 12 };

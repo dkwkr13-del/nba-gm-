@@ -8,7 +8,7 @@ m = re.search(r'(?:<script src="[a-z_0-9]+\.js"></script>)+', h)
 if not m: raise SystemExit('빌드 오류: index.html에서 스크립트 목록을 찾지 못했습니다.')
 files = re.findall(r'src="([a-z_0-9]+\.js)"', m.group(0))
 # 화면 쪽(브라우저 DOM·화면 상태 UI·그리기·보관). 나머지는 엔진 — 엔진은 화면 파일의 이름을 쓰지 않는다(tests/headless_test.js가 확인)
-UI_FILES = ['realhist.js', 'logos.js', 'storage.js', 'views.js', 'live.js', 'ui.js', 'inbox.js', 'brief.js', 'timeline.js', 'overview.js', 'watch.js', 'awview.js', 'atview.js', 'app.js']
+UI_FILES = ['realhist.js', 'logos.js', 'storage.js', 'views.js', 'live.js', 'ui.js', 'inbox.js', 'brief.js', 'timeline.js', 'overview.js', 'watch.js', 'awview.js', 'atview.js', 'cards.js', 'app.js']
 miss = [f for f in UI_FILES if f not in files]
 if miss: raise SystemExit('빌드 오류: index.html에 없는 화면 파일 ' + ', '.join(miss))
 NOEXP = lambda s: s.replace("if (typeof module !== 'undefined') module.exports", "if (false) module.exports")

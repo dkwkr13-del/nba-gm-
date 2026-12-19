@@ -106,15 +106,3 @@ function skEv(p, c) {
 }
 /* 특기가 설명하는 숨은 기여(OVR 환산, 표시용 — OVR은 바뀌지 않는다). 계수는 실제 선수 숨은 기여를 특기 등급 합으로 회귀(음수 없음) */
 const SK_IRB = .057;   /* 실제 선수 462명: 숨은 기여 = 0.057 × 특기 등급 합 − 0.5 (상관 0.18 — 능력치가 이미 대부분을 잡는다) */
-function skIrPart(p) { const s = skOf(p); const n = Object.values(s).reduce((a, v) => a + v[0], 0); const ir = p.ir || 0; return ir > 0 ? Math.min(ir, n * SK_IRB) : 0; }
-function skCard(p) {
-  const s = skOf(p), vis = skVisible(p), hid = skHidden(p);
-  if (!vis.length) return hid ? `<div class="small muted">특기: 스카우트 보고서가 쌓이면 드러납니다.</div>` : `<div class="small muted">눈에 띄는 특기가 없습니다.</div>`;
-  const by = {}; for (const c of vis) (by[SK_DEF[c][0]] = by[SK_DEF[c][0]] || []).push(c);
-  const fmtV = (v, u) => v == null ? '-' : u === '%' ? v.toFixed(1) + '%' : u === 'pp' ? (v > 0 ? '+' : '') + v.toFixed(1) + '%p' : String(v);
-  const rows = Object.keys(SK_GRP).filter(g => by[g]).map(g => `<div class="small mt-6"><b>${SK_GRP[g]}</b> ${by[g].sort((a, b) => s[b][0] - s[a][0]).map(c => {
-    const v = s[c], e = v.length > 2 ? v.slice(2) : skEv(p, c), ev = e ? SK_DEF[c][2].map(([l, u], i) => `${l} ${fmtV(e[i], u)}`).join(' · ') + (v[1] != null ? ` · 자격 선수 중 상위 ${100 - v[1]}%` : '') : v[1] != null ? `실제 기록 기준 · 자격 선수 중 상위 ${100 - v[1]}%` : '능력치로 판단(실제 기록 없음)';
-    return `<details class="skd"><summary>${esc(SK_DEF[c][1])} <span class="muted">${SK_TIER[v[0]]}</span></summary><div class="small dim">${esc(ev)}</div></details>`; }).join('')}</div>`).join('');
-  const part = skIrPart(p);
-  return `${rows}${hid && vis.length < Object.keys(s).length ? '<div class="small muted mt-6">스카우트가 더 지켜보면 특기가 더 드러날 수 있습니다.</div>' : ''}${part > .3 ? `<div class="small dim mt-6">특기가 능력치 밖 기여 중 약 ${part.toFixed(1)}점을 설명합니다(OVR은 그대로).</div>` : ''}`;
-}

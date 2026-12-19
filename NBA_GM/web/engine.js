@@ -853,7 +853,6 @@ function say(txt, kind = 'news', extra = {}) { G.news.push(Object.assign({ d: da
 function formOf(p) { const ss = p && p.ss; if (!ss || ss.g < 20 || !ss.f10 || ss.f10.length < 10) return null; const v = (a, b, c) => a + .7 * b + .7 * c, F = ss.f10, l = F.reduce((a, x) => a + v(x[0], x[1], x[2]), 0) / 10,
     s = (v(ss.pts, ss.reb, ss.ast) - l * 10) / (ss.g - 10); if (s < 4) return null;   /* 비교 기준: 최근 10경기를 뺀 그 전 경기 평균 */
   const r = l / s, P10 = ss.f10.reduce((a, x) => a + x[0], 0) / 10; return { r, k: r >= 1.2 ? 'hot' : r <= .85 ? 'cold' : 'norm', p10: P10, ps: ss.pts / ss.g }; }
-const formTag = p => { const f = formOf(p); if (!f || f.k === 'norm') return ''; return f.k === 'hot' ? ` <span class="good small" title="최근 10경기 평균 ${f.p10.toFixed(1)}점 (시즌 ${f.ps.toFixed(1)}점)">▲</span>` : ` <span class="bad small" title="최근 10경기 평균 ${f.p10.toFixed(1)}점 (시즌 ${f.ps.toFixed(1)}점)">▼</span>`; };
 /* 박스 분배 집중도(2026-12-12 보정): 팀 득점·리바운드·어시스트 총량은 고정이고 선수 몫만 나눈다. 실제 기록 비율(사용률·ORB%+DRB%·AST%)을 그대로(1제곱) 쓰면
    코트 위 합이 실제보다 높아(게임 출전 가중 사용률 20.6 vs 실제 20.0) 상위 선수 기록이 눌렸다(실제 대비 득점 상위 15명 0.98·리바 0.87·어시 0.86, 8시드).
    리바·어시에 지수 1.25를 주면 하위·중위·상위 3분위와 상위 15명 모두 실제의 0.94~0.98 — 리그 1위 리바 13.5·어시 9.7(실제 13~14·10~12).

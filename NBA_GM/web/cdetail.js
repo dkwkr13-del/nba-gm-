@@ -150,4 +150,3 @@ function wvTick(all) {   // 진행 1번마다(game.js stepOne): 48시간 지난 
 }
 /* 클레임 뒤 트레이드 제한: 30일(정규시즌 약 14경기일). 오프시즌·프리시즌 클레임은 시즌 30번째 날(약 14경기일)까지 */
 function wvTradeBlock(p) { const c = p && p.wvc; if (!c || c.y !== G.year) return false; if (G.phase === 'off' || G.phase === 'pre') return c.d < 0; if (G.phase !== 'reg' || !G.S) return false; return G.S.day < (c.d < 0 ? 14 : c.d + 14); }
-const wvTag = p => { const w = G.wv && G.wv.find(x => x.p === p); return w ? ` <span class="small warn">웨이버 중 (${ABBR[w.from]} 방출 · 남은 계약 ${mon(w.snap.sal)} × ${w.snap.years}년)</span>` : p.wvc && wvTradeBlock(p) ? ` <span class="small warn">웨이버 클레임 — 30일 트레이드 불가</span>` : ''; };

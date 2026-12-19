@@ -125,4 +125,3 @@ function cmbAIPenalty(t, p) { const c = p.cmb; if (!c || c.y !== p.draftYear) re
 function medInjMul(p) { const m = p.medH; if (!m || p.draftYear == null || p.real) return 1; const k = G.year - p.draftYear; return k >= 1 && k <= 3 ? (m === 2 ? 1.4 : 1.15) : 1; }
 
 // ── 화면 ──
-const cmbMedTag = p => p.cmb && p.cmb.y === p.draftYear ? (cmbMedSeen(p) === 'hid' ? ' <span class="warn small" title="선수 측이 우리에게 메디컬 자료를 주지 않음">🔒</span>' : p.cmb.med === 'major' ? ' <span class="bad small" title="컴바인 메디컬 레드 플래그">🚩</span>' : p.cmb.med === 'minor' ? ' <span class="warn small" title="컴바인 메디컬 경미한 이슈">⚕</span>' : '') : '';

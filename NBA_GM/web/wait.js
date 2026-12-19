@@ -70,7 +70,6 @@ function waitWithdraw(c) { if (!c.wait) return { ok: false, msg: '기다리는 �
 // 기다리는 동안 가능한 행동: 질문은 그대로, 조건 제시·수정은 막고 '철회'
 function waitActs(c, A) { if (!c.wait) return A; const no = WAIT_K[c.topic] || [];
   return [{ k: 'wdraw', l: `보낸 제안 철회 (답 대기${c.wait.when ? ` · ${c.wait.when} 답 예정` : ` · ${waitLeft(c.wait)}일 남음`})` }].concat(A.filter(x => !no.includes(x.k) && !['edit', 'take', 'confirm', 'cancel'].includes(x.k) && !x.input)); }
-const waitBanner = c => c.wait ? `<div class="card talkst mb-8 small">📨 ${c.wait.d} 제안 전달 — <b>${c.wait.when ? `${c.wait.when} 답` : `${waitLeft(c.wait)}일 안에 답`}</b>이 옵니다(소식함). 기다리는 동안 질문·소문 확인은 가능하고, 조건을 바꾸려면 먼저 철회하세요.</div>` : '';
 
 // ── 매일: 답이 올 때가 된 제안 처리 ──
 function waitTick() {

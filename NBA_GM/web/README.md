@@ -41,7 +41,7 @@
 - 확인(AI만 12시즌×6시드): 한 클래스의 결과 상위 5명이 나온 순번 — 1~3순위 16%→28%, 4~10순위 51%→37%, 21순위 이후 11%→22%(실제 약 34%·20%·24%).
 
 **엔진·화면 분리 (2026-12-15)**: 엔진은 화면 없이 돈다. 화면은 엔진 상태를 읽기만 한다.
-- 층: 엔진 파일(index.html 목록에서 화면 파일을 뺀 52개, fmt.js·notify.js·save.js 포함) / 화면 파일(build.py의 `UI_FILES`: logos·storage·live·views·ui·inbox·brief·timeline·overview·watch·app). 엔진 파일은 화면 파일의 이름(UI·render·toast·DOM)을 쓰지 않는다.
+- 층: 엔진 파일(index.html 목록에서 화면 파일을 뺀 52개, fmt.js·notify.js·save.js 포함) / 화면 파일(build.py의 `UI_FILES`: realhist·logos·storage·views·live·ui·inbox·brief·timeline·overview·watch·awview·atview·cards·app). 엔진 파일은 화면 파일의 이름(UI·render·toast·DOM)을 쓰지 않고, HTML 조각도 두지 않는다(2026-12-19: 선수 카드 한 줄·실제 경력·특기·트레이드 블록·정보전·스왑 카드와 작은 표시 꼬리표 16개를 cards.js로 옮김, tests/headless_test.js H6).
 - 빌드: `python3 build.py`가 단일 파일 `nba_gm.html`과 화면 없는 엔진 묶음 `nba_core.js`를 만든다. 스크립트 목록은 index.html에서 읽는다.
 - 화면 없이 진행: `node sim_node.js --seed 11 --team 4 --seasons 2 [--json 요약.json] [--save 세이브.txt]`. 같은 시드면 브라우저에서 화면을 보며 진행한 결과와 같다.
 - 그리기 격리: `render()`는 그리는 동안 게임 상태(G)를 덮개(대리 객체)로 감싸 화면이 실수로 쓴 값·난수 소비를 버린다(ui.js `viewSandbox`). 사용자가 본 표시(체크리스트·읽음)와 협상 창을 열 때 정해지는 요구 조건만 격리 밖(`uiNoteView`)에서 쓴다. 엔진의 계산 캐시(시장 평가·케미·트레이드 탐색, 2026-12-19부터 역대 기록 순위표 `AT_BC`·`AT_C`, 대학 시즌 `CLS`·`CLP`, 유망주 기록 `PST_M`, 해외 리그 `OLS`, CBA 적용 `LB`, 물가 `PRICE_C`)도 그리기가 끝나면 그리기 전 상태로 되돌린다(`viewCacheSnap`·`viewCacheLoad`) — 화면이 먼저 만든 캐시를 엔진이 다른 시점 값으로 쓰지 않게. 새 모듈 캐시를 만들면 여기에 넣는다.

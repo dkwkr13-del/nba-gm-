@@ -1208,7 +1208,6 @@ function say(txt, kind = 'news', extra = {}) { G.news.push(Object.assign({ d: da
 function formOf(p) { const ss = p && p.ss; if (!ss || ss.g < 20 || !ss.f10 || ss.f10.length < 10) return null; const v = (a, b, c) => a + .7 * b + .7 * c, F = ss.f10, l = F.reduce((a, x) => a + v(x[0], x[1], x[2]), 0) / 10,
     s = (v(ss.pts, ss.reb, ss.ast) - l * 10) / (ss.g - 10); if (s < 4) return null;   /* 비교 기준: 최근 10경기를 뺀 그 전 경기 평균 */
   const r = l / s, P10 = ss.f10.reduce((a, x) => a + x[0], 0) / 10; return { r, k: r >= 1.2 ? 'hot' : r <= .85 ? 'cold' : 'norm', p10: P10, ps: ss.pts / ss.g }; }
-const formTag = p => { const f = formOf(p); if (!f || f.k === 'norm') return ''; return f.k === 'hot' ? ` <span class="good small" title="최근 10경기 평균 ${f.p10.toFixed(1)}점 (시즌 ${f.ps.toFixed(1)}점)">▲</span>` : ` <span class="bad small" title="최근 10경기 평균 ${f.p10.toFixed(1)}점 (시즌 ${f.ps.toFixed(1)}점)">▼</span>`; };
 /* 박스 분배 집중도(2026-12-12 보정): 팀 득점·리바운드·어시스트 총량은 고정이고 선수 몫만 나눈다. 실제 기록 비율(사용률·ORB%+DRB%·AST%)을 그대로(1제곱) 쓰면
    코트 위 합이 실제보다 높아(게임 출전 가중 사용률 20.6 vs 실제 20.0) 상위 선수 기록이 눌렸다(실제 대비 득점 상위 15명 0.98·리바 0.87·어시 0.86, 8시드).
    리바·어시에 지수 1.25를 주면 하위·중위·상위 3분위와 상위 15명 모두 실제의 0.94~0.98 — 리그 1위 리바 13.5·어시 9.7(실제 13~14·10~12).
@@ -2152,15 +2151,6 @@ const bioAth = p => p.bChg && G && p.bChg.y === G.year ? p.bChg.ath : 0;   /* �
 function bioBMI(p) { const B = bodyOf(p); return B && B.wt && B.ht ? B.wt / Math.pow(B.ht / 100, 2) : 24; }
 const bioInjMul = p => (1 + clamp(.02 * (bioBMI(p) - 26), 0, .10)) * (p.durM || 1);   /* durM: 실제 선수 내구성(최근 4시즌 결장 비율, 평균 쪽 50% 회귀 — data/tools/build_ratings2.py). 생성 선수는 1 */
 const BIO_LOWER = new Set([0, 1, 2, 3, 6]);   /* INJ_PART 무릎·발목·고관절·발·종아리 */
-/* 선수 카드 한 줄: 생년월일(나이) · 키 · 몸무게 · 윙스팬 */
-function bioLine(p) {
-  const b = bdOf(p), B = bodyOf(p); if (!b && !B) return '';
-  const est = bdEst(p) ? ' <span class="dim small">(추정)</span>' : '';
-  const ws = B ? `${B.ws.toFixed(1)}cm <span class="dim small">(${B.ws - B.ht >= 0 ? '+' : ''}${(B.ws - B.ht).toFixed(1)} · ${BIO_WS_KO[B.wsS] || B.wsS}${B.wsY ? ' ' + B.wsY : ''})</span>` : '-';
-  const tag = p.body && (p.body.mut || p.body.brk) && typeof CMB_MUT_KO !== 'undefined' ? `<div class="small gold mt-4">스카우트 메모: ${p.body.mut ? CMB_MUT_KO[p.body.mut] : CMB_BRK_KO[p.body.brk]}</div>` : '';
-  const ch = (B && B.grew >= 1 ? `<div class="small mt-4">키 변화: 처음보다 +${B.grew.toFixed(1)}cm${p.bPos && p.bPos !== posP(p) ? ` · 경기 포지션 ${p.bPos}` : ''}</div>` : '') + (p.bChg && G && p.bChg.y === G.year ? `<div class="small mt-4">이번 시즌 몸 관리: ${BIO_CHG_KO[p.bChg.k]}(${p.bChg.kg > 0 ? '+' : ''}${p.bChg.kg}kg)</div>` : '');
-  return tag + ch + `<div class="kv small mt-8"><span>생년월일</span><b>${bdKo(b)} (만 ${ageNow(p)}세)${est}</b><span>키 · 몸무게</span><b>${B ? B.ht + 'cm' : '-'} · ${B && B.wt ? B.wt + 'kg' : '-'}</b><span>윙스팬</span><b>${ws}</b></div>`;
-}
 /* ═══ 역할·체격 가치 프리미엄(2026-12-19, 사용자: "신체조건은 오버롤에만 영향이 없는 거지 선수 가치 매기는 데에는 플러스 요소") ═══
    OVR·추정·잠재·아키타입은 그대로, 트레이드 가치(tradeValue)·FA 시장가(marketOffer)·AI 평가(aiVal)·AI 드래프트 보드에만 'OVR 환산 점수'로 더한다.
    크기 = 실제 2026-27 베테랑 계약 184명(24~32세, 연봉 $3M+)의 연봉을 엔진 시장가 함수로 거꾸로 푼 'OVR' − 기록 추정 OVR(est) 잔차, 아키타입군 평균(기타 군 +1.14 대비), n/(n+20) 수축:
@@ -2184,19 +2174,6 @@ function valPremTeam(t, p) {
   let b = v.base, l = v.len; if (m === 'contend' && p.age >= 24 && b > 0) b *= 1.3; if (m === 'rebuild' && p.age <= 24 && l > 0) l *= 1.3;
   const R = (G.teams[t] || []).filter(q => q !== p).sort((a, b2) => b2.est - a.est).slice(0, 10); if (R.filter(q => vpCls(q.arch) === v.c).length >= 3) { b *= .5; l *= .5; }
   return b + l;
-}
-/* 실제 선수 시즌별 정규시즌 기록·수상(realhist.js, 화면 전용 — 능력치·경기 결과에 쓰지 않는다) */
-const RH_AW = [['ring', '우승'], ['fmvp', '파이널 MVP'], ['mvp', 'MVP'], ['dpoy', '올해의 수비수'], ['roy', '신인왕'], ['smoy', '식스맨'], ['mip', '기량발전상'], ['clutch', '클러치 선수'], ['scor', '득점왕'], ['as', '올스타']];
-const rhSeason = y => `${y - 1}-${String(y).slice(2)}`;
-function realHistCard(p) {
-  const id = p && p.real && p.real.bbr, H = id && typeof REALHIST !== 'undefined' ? REALHIST[id] : null; if (!H) return '';
-  const A = H.a || {}, pc = v => v == null ? '-' : (v * 100).toFixed(1), n1 = v => v == null ? '-' : v.toFixed(1);
-  const aw = RH_AW.filter(([k]) => A[k]).map(([k, t]) => `<span class="pill">${t} ${A[k].length}회 <span class="dim">${A[k].map(rhSeason).join(', ')}</span></span>`)
-    .concat([['nba', 'All-NBA'], ['def', 'All-Defense'], ['rook', 'All-Rookie']].filter(([k]) => A[k]).map(([k, t]) => `<span class="pill">${t} ${A[k].map(([y, n]) => `${rhSeason(y)} ${n === '1st' ? '1st' : n === '2nd' ? '2nd' : '3rd'}`).join(', ')}</span>`)).join(' ');
-  const rows = H.s.slice().reverse().map(r => `<tr><td>${rhSeason(r[0])}</td><td>${r[1]}</td><td class="r">${r[2]}</td><td class="r">${n1(r[4])}</td><td class="r">${n1(r[5])}</td><td class="r">${n1(r[6])}</td><td class="r">${n1(r[7])}</td><td class="r">${n1(r[8])}</td><td class="r">${n1(r[9])}</td><td class="r">${pc(r[10])}</td><td class="r">${pc(r[11])}</td><td class="r">${pc(r[12])}</td><td class="r">${pc(r[13])}</td></tr>`).join('');
-  return `<div class="card mt-10"><h3>실제 NBA 경력 <span class="r small dim">Basketball-Reference 기반 · 2026-12-01 기준</span></h3>${aw ? `<div class="small">${aw}</div>` : ''}
-  <div class="tblwrap mt-8"><table class="small"><tr><th>시즌</th><th>팀</th><th class="r">경기</th><th class="r">분</th><th class="r">득점</th><th class="r">리바</th><th class="r">어시</th><th class="r">스틸</th><th class="r">블록</th><th class="r">FG%</th><th class="r">3P%</th><th class="r">FT%</th><th class="r">TS%</th></tr>${rows}</table></div>
-  <div class="small dim mt-4">정규시즌 기록입니다. 플레이오프 시즌 기록은 원자료에 없어 넣지 못했고, 2025-26 시즌 수상·2026 파이널은 아직 반영되지 않았습니다(올스타·득점왕은 반영).</div></div>`;
 }
 /* 옛 세이브·새 리그: 모든 선수에 생년월일을 붙인다(불러오기·시작 때 한 번) */
 const BIO_MO = { January: 1, February: 2, March: 3, April: 4, May: 5, June: 6, July: 7, August: 8, September: 9, October: 10, November: 11, December: 12 };
@@ -2328,18 +2305,6 @@ function skEv(p, c) {
 }
 /* 특기가 설명하는 숨은 기여(OVR 환산, 표시용 — OVR은 바뀌지 않는다). 계수는 실제 선수 숨은 기여를 특기 등급 합으로 회귀(음수 없음) */
 const SK_IRB = .057;   /* 실제 선수 462명: 숨은 기여 = 0.057 × 특기 등급 합 − 0.5 (상관 0.18 — 능력치가 이미 대부분을 잡는다) */
-function skIrPart(p) { const s = skOf(p); const n = Object.values(s).reduce((a, v) => a + v[0], 0); const ir = p.ir || 0; return ir > 0 ? Math.min(ir, n * SK_IRB) : 0; }
-function skCard(p) {
-  const s = skOf(p), vis = skVisible(p), hid = skHidden(p);
-  if (!vis.length) return hid ? `<div class="small muted">특기: 스카우트 보고서가 쌓이면 드러납니다.</div>` : `<div class="small muted">눈에 띄는 특기가 없습니다.</div>`;
-  const by = {}; for (const c of vis) (by[SK_DEF[c][0]] = by[SK_DEF[c][0]] || []).push(c);
-  const fmtV = (v, u) => v == null ? '-' : u === '%' ? v.toFixed(1) + '%' : u === 'pp' ? (v > 0 ? '+' : '') + v.toFixed(1) + '%p' : String(v);
-  const rows = Object.keys(SK_GRP).filter(g => by[g]).map(g => `<div class="small mt-6"><b>${SK_GRP[g]}</b> ${by[g].sort((a, b) => s[b][0] - s[a][0]).map(c => {
-    const v = s[c], e = v.length > 2 ? v.slice(2) : skEv(p, c), ev = e ? SK_DEF[c][2].map(([l, u], i) => `${l} ${fmtV(e[i], u)}`).join(' · ') + (v[1] != null ? ` · 자격 선수 중 상위 ${100 - v[1]}%` : '') : v[1] != null ? `실제 기록 기준 · 자격 선수 중 상위 ${100 - v[1]}%` : '능력치로 판단(실제 기록 없음)';
-    return `<details class="skd"><summary>${esc(SK_DEF[c][1])} <span class="muted">${SK_TIER[v[0]]}</span></summary><div class="small dim">${esc(ev)}</div></details>`; }).join('')}</div>`).join('');
-  const part = skIrPart(p);
-  return `${rows}${hid && vis.length < Object.keys(s).length ? '<div class="small muted mt-6">스카우트가 더 지켜보면 특기가 더 드러날 수 있습니다.</div>' : ''}${part > .3 ? `<div class="small dim mt-6">특기가 능력치 밖 기여 중 약 ${part.toFixed(1)}점을 설명합니다(OVR은 그대로).</div>` : ''}`;
-}
 
 'use strict';
 /* 게임 흐름: 달력·진행·소식함 결정·GM 조작·저장. engine.js 이후에 로드. */
@@ -3024,13 +2989,6 @@ function swVal(t, h, g, y) {   /* t 관점 가치(받는 팀 기준 양수) */
 function swGain(t, d, uT) { let s = 0; for (const it of swList(d)) { const [h, g] = swParties(it, uT, t); s += h === t ? swVal(t, h, g, it.y) : -1.1 * swVal(t, h, g, it.y); } return s; }
 const swName = (it, uT, aT) => { const [h, g] = swParties(it, uT, aT); const nm = t => t == null ? '상대' : ABBR[t]; return `${it.y} 1R 스왑 권리(${nm(h)}가 ${nm(g)} 1R과 맞바꿀 수 있음)`; };
 function swApply(uT, aT, d) { for (const it of swList(d)) { const [h, g] = swParties(it, uT, aT); (G.pickSwaps = G.pickSwaps || []).push({ y: it.y, holder: h, granters: [g], src: 'trade', d: dateStr() }); } }
-/* 트레이드 화면 카드 */
-function swCard(aT, L = []) {   /* L: 화면에서 고른 스왑 [{y, dir}] (app.js가 넘김) */
-  if (typeof draftYearNow !== 'function') return ''; const u = me(), on = (y, dir) => L.some(x => x.y === y && x.dir === dir);
-  const rows = swYears().map(y => { const ok = swOwn1(u, y) && swOwn1(aT, y) && !swExists(y, u, aT);
-    return `<div class="small row g6 fx-c">${y} 1R ${ok ? `<button class="btn s ${on(y, 'get') ? 'p' : ''}" data-a="tsw" data-v="${y}" data-k="get">우리가 받기</button><button class="btn s ${on(y, 'give') ? 'p' : ''}" data-a="tsw" data-v="${y}" data-k="give">우리가 주기</button>` : '<span class="dim">불가 — 한쪽에 그해 자기 1라운드 지명권이 없거나 이미 스왑이 있음</span>'}</div>`; }).join('');
-  return `<div class="card mt-12"><h3>1라운드 스왑 권리 <span class="r small muted">받은 팀이 두 1R 중 높은 순번을 갖는다</span></h3>${rows}${L.length ? `<div class="small gold mt-6">고른 스왑: ${L.map(x => `${x.y} 1R ${x.dir === 'get' ? '우리가 받음' : '우리가 줌'}`).join(' · ')}</div>` : ''}<div class="small dim mt-4">스왑만으로는 한쪽 대가가 될 수 없습니다(선수·지명권·현금과 함께).</div></div>`;
-}
 
 'use strict';
 /* 대화 엔진 (N4 1단계): 선수 면담(출전시간) · 연장 협상(에이전트).
@@ -4974,7 +4932,6 @@ function waitWithdraw(c) { if (!c.wait) return { ok: false, msg: '기다리는 �
 // 기다리는 동안 가능한 행동: 질문은 그대로, 조건 제시·수정은 막고 '철회'
 function waitActs(c, A) { if (!c.wait) return A; const no = WAIT_K[c.topic] || [];
   return [{ k: 'wdraw', l: `보낸 제안 철회 (답 대기${c.wait.when ? ` · ${c.wait.when} 답 예정` : ` · ${waitLeft(c.wait)}일 남음`})` }].concat(A.filter(x => !no.includes(x.k) && !['edit', 'take', 'confirm', 'cancel'].includes(x.k) && !x.input)); }
-const waitBanner = c => c.wait ? `<div class="card talkst mb-8 small">📨 ${c.wait.d} 제안 전달 — <b>${c.wait.when ? `${c.wait.when} 답` : `${waitLeft(c.wait)}일 안에 답`}</b>이 옵니다(소식함). 기다리는 동안 질문·소문 확인은 가능하고, 조건을 바꾸려면 먼저 철회하세요.</div>` : '';
 
 // ── 매일: 답이 올 때가 된 제안 처리 ──
 function waitTick() {
@@ -6792,7 +6749,6 @@ function cmbAIPenalty(t, p) { const c = p.cmb; if (!c || c.y !== p.draftYear) re
 function medInjMul(p) { const m = p.medH; if (!m || p.draftYear == null || p.real) return 1; const k = G.year - p.draftYear; return k >= 1 && k <= 3 ? (m === 2 ? 1.4 : 1.15) : 1; }
 
 // ── 화면 ──
-const cmbMedTag = p => p.cmb && p.cmb.y === p.draftYear ? (cmbMedSeen(p) === 'hid' ? ' <span class="warn small" title="선수 측이 우리에게 메디컬 자료를 주지 않음">🔒</span>' : p.cmb.med === 'major' ? ' <span class="bad small" title="컴바인 메디컬 레드 플래그">🚩</span>' : p.cmb.med === 'minor' ? ' <span class="warn small" title="컴바인 메디컬 경미한 이슈">⚕</span>' : '') : '';
 
 'use strict';
 /* 메디컬·워크아웃 회피 (2026-12-19 사용자 승인 "드래프트 재밌는 로직" 6번)
@@ -6890,13 +6846,6 @@ function smkBonus(t, p) {
   const nx = d.seq.findIndex((x, k) => k >= d.i && x === G.user); if (nx < 0 || d.i >= nx || !d.seq.slice(d.i, nx).includes(t)) return 0;   /* 우리 다음 지명 전에 뽑는 구단만 */
   const tier = typeof teamScoutTier === 'function' ? teamScoutTier(t) : 'M', belief = { H: .35, M: .5, L: .65 }[tier] || .5;
   return hrand('smkb', G.year, t, p.id) < belief ? SMK_BON : 0;
-}
-function smkCard(sel) {   /* sel: 화면에서 고른 후보 id (app.js가 넘김) */
-  const d = G.draft; if (!d || G.phase !== 'draft' || d.i >= 60) return ''; const S = smkState(); if (!S) return '';
-  const open = S.R.filter(r => r.st === 'open' && r.i >= d.i).slice(0, 8), can = smkCanLeak(), rem = d.cls.filter(p => !p.drafted).sort((a, b) => b.board - a.board).slice(0, 30);
-  return `<div class="card mt-12"><h3>정보전 <span class="r small muted">드래프트 전 보도 · 연막</span></h3>
-  ${open.length ? open.map(r => `<div class="small">${r.i + 1}순위 ${ABBR[r.t]} → ${esc(r.nm)} <span class="dim">(${r.tier}등급 기자)</span></div>`).join('') : '<div class="small muted">남은 순번 보도가 없습니다.</div>'}
-  ${S.leak ? `<div class="small mt-6">우리 연막: ${esc(S.leak.nm)}${S.leak.out ? ' — 들통남' : ''}</div>` : can ? `<div class="row g6 fx-c mt-8"><select data-a="smksel">${rem.map(p => `<option value="${p.id}" ${sel === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><button class="btn s" data-a="smkleak">관심 흘리기</button><span class="small dim">드래프트당 1번 · 우리보다 앞 순번 구단이 반응할 수 있음</span></div>` : ''}</div>`;
 }
 
 'use strict';
@@ -7034,7 +6983,6 @@ function mockUpdate(K) {
   const mo = +(String(dateStr()).split('.')[1] || 0); say(`📋 [${K === 6 ? '최종' : mo ? mo + '월' : MOCK_LB[K - 1]} 모의 드래프트] 1순위 예상 ${cls[0].name}${up && up.mkD >= 4 ? ` · 급상승 ${f(up)}` : ''}${dn && dn.mkD <= -4 ? ` · 급하락 ${f(dn)}` : ''}`, 'news');
   if (K === 6) clsNews(cls, '시즌 종료');
 }
-const mkTag = p => !p.mkD || !G.mock || G.mock.y !== p.draftYear ? '' : p.mkD > 0 ? ` <span class="good small">▲${p.mkD}</span>` : ` <span class="bad small">▼${-p.mkD}</span>`;
 /* ── 얼리 엔트리 철회 → 다음 해 복귀 ── */
 function eeWithdraw(cls) {
   if (!cls || !cls.length) return; const y = cls[0].draftYear; if (G.ee && G.ee.y === y) return; G.ee = { y, n: 0 }; G.eeRet = G.eeRet || [];
@@ -8272,7 +8220,6 @@ function pressGreen() {
   return d.green;
 }
 const pressGreenOf = p => { const g = pressGreen(); return !g ? 'none' : g.in.includes(p.id) ? 'in' : g.out.includes(p.id) ? 'out' : 'none'; };
-const pressGreenTag = p => { const k = pressGreenOf(p); return k === 'in' ? ' <span class="small dim" title="그린룸 초청">🛋</span>' : k === 'out' ? ' <span class="small dim" title="자택 대기">🏠</span>' : ''; };
 const PRESS_K = { over: '오버드래프트 논란', surp: '서프라이즈 픽', slide: '슬라이드', dark: '깜짝 지명' };
 function pressKind(df) { return df >= 10 ? 'over' : df >= 5 ? 'surp' : df <= -5 ? 'slide' : null; }
 function pressHead(k, e, p) {
@@ -10453,7 +10400,6 @@ function rlCoachView(S, p, Fm) {
   if (p.age >= 30 || arch === '데이터 분석가' || arch === '선수 조련가' || rlCtx(S, u, d).tank) return '백투백엔 쉬게 할 수 있음';
   return '상황 봐서';
 }
-const rlBadges = z => [z.b2b ? '<span class="tag warn">B2B</span>' : '', z.tv ? '<span class="tag">전국 중계</span>' : '', z.road >= 3 ? `<span class="tag muted">원정 ${z.road}연속</span>` : '', z.alt ? '<span class="tag muted">고지대</span>' : ''].filter(Boolean).join(' ');
 /* 플레이오프 시작값에 정규시즌 막판 피로를 반영 */
 const rlPoSeed = id => Math.min(30, Math.round(rlF(G.S, id) * .4));
 
@@ -10878,7 +10824,6 @@ function wvTick(all) {   // 진행 1번마다(game.js stepOne): 48시간 지난 
 }
 /* 클레임 뒤 트레이드 제한: 30일(정규시즌 약 14경기일). 오프시즌·프리시즌 클레임은 시즌 30번째 날(약 14경기일)까지 */
 function wvTradeBlock(p) { const c = p && p.wvc; if (!c || c.y !== G.year) return false; if (G.phase === 'off' || G.phase === 'pre') return c.d < 0; if (G.phase !== 'reg' || !G.S) return false; return G.S.day < (c.d < 0 ? 14 : c.d + 14); }
-const wvTag = p => { const w = G.wv && G.wv.find(x => x.p === p); return w ? ` <span class="small warn">웨이버 중 (${ABBR[w.from]} 방출 · 남은 계약 ${mon(w.snap.sal)} × ${w.snap.years}년)</span>` : p.wvc && wvTradeBlock(p) ? ` <span class="small warn">웨이버 클레임 — 30일 트레이드 불가</span>` : ''; };
 
 // 자동 생성: data/tools/build_realhon.py — 실제 선수 경력 수상·통산 득점·구단별 시즌 수(2025-26 시즌까지, B-Ref 기반 realhist.js 요약). 명예의 전당 점수·은퇴 행사용(엔진)
 const REALHON = {"willike04":{"pts":2855,"ten":{"NOP":2,"OKC":6},"h":{"ring":1}},"maxeyty01":{"pts":8180,"ten":{"PHI":6},"h":{"as":2,"mip":1}},"wellsja01":{"pts":1684,"ten":{"MEM":2},"h":{"ar1":1}},"huertke01":{"pts":6293,"ten":{"ATL":4,"SAC":3,"CHI":2,"DET":1},"h":{"ar2":1}},"carlsbr01":{"pts":365,"ten":{"OKC":2},"h":{"ring":1}},"easonta01":{"pts":2292,"ten":{"HOU":4},"h":{"ar2":1}},"niangge01":{"pts":4044,"ten":{"IND":1,"UTA":4,"PHI":2,"CLE":2,"ATL":1}},"edwaran01":{"pts":10850,"ten":{"MIN":6},"h":{"as":4,"a2":2,"ar1":1}},"banede01":{"pts":7224,"ten":{"MEM":5,"ORL":1},"h":{"ar2":1}},"joneshe01":{"pts":2928,"ten":{"NOP":5},"h":{"ad1":1,"ar2":1}},"tillmxa01":{"pts":1435,"ten":{"MEM":4,"BOS":3,"CHA":1},"h":{"ring":1}},"looneke01":{"pts":3027,"ten":{"GSW":10,"NOP":1},"h":{"ring":3}},"brownbr01":{"pts":4686,"ten":{"DET":2,"BKN":2,"DEN":2,"IND":1,"TOR":2,"NOP":1},"h":{"ring":1}},"hardati02":{"pts":12244,"ten":{"NYK":4,"ATL":2,"DAL":6,"DET":1,"DEN":1},"h":{"ar1":1}},"kesslwa01":{"pts":1915,"ten":{"UTA":4},"h":{"ar1":1}},"gordoaa01":{"pts":10341,"ten":{"ORL":7,"DEN":6},"h":{"ring":1}},"leverca01":{"pts":7717,"ten":{"BKN":5,"IND":2,"CLE":4,"ATL":1,"DET":1}},"princta02":{"pts":5983,"ten":{"ATL":3,"BKN":2,"CLE":1,"MIN":2,"LAL":1,"MIL":2}},"capelca01":{"pts":8246,"ten":{"HOU":7,"ATL":5}},"bridgmi01":{"pts":9381,"ten":{"PHX":5,"BKN":2,"NYK":2},"h":{"ad1":1}},"clarkjo01":{"pts":12641,"ten":{"LAL":4,"CLE":3,"UTA":6,"NYK":1},"h":{"smoy":1,"ar1":1}},"powelno01":{"pts":9427,"ten":{"TOR":6,"POR":2,"LAC":4,"MIA":1},"h":{"as":1,"ring":1}},"lopezbr01":{"pts":18162,"ten":{"BKN":9,"LAL":1,"MIL":7,"LAC":1},"h":{"as":1,"ring":1,"ad2":1,"ad1":1,"ar1":1}},"zubaciv01":{"pts":6635,"ten":{"LAL":3,"LAC":8,"IND":1},"h":{"ad2":1}},"mitchdo01":{"pts":15287,"ten":{"UTA":5,"CLE":4},"h":{"as":7,"a2":1,"a1":1,"ar1":1}},"allenja01":{"pts":8160,"ten":{"BKN":4,"CLE":6},"h":{"as":1}},"whitede01":{"pts":7674,"ten":{"SAS":5,"BOS":5},"h":{"ring":1,"ad2":2}},"georgke01":{"pts":3375,"ten":{"UTA":3},"h":{"ar2":1}},"trentga02":{"pts":6221,"ten":{"POR":3,"TOR":4,"MIL":2}},"duranke01":{"pts":32600,"ten":{"OKC":9,"GSW":3,"BKN":3,"PHX":3,"HOU":1},"h":{"mvp":1,"fmvp":2,"as":16,"roy":1,"ring":2,"scor":4,"a1":6,"a2":5,"ar1":1}},"simonan01":{"pts":6628,"ten":{"POR":7,"BOS":1,"CHI":1}},"leonaka01":{"pts":16544,"ten":{"SAS":7,"TOR":1,"LAC":6},"h":{"fmvp":2,"dpoy":2,"as":7,"ring":2,"a1":3,"a2":3,"ad2":4,"ad1":3,"ar1":1}},"kornelu01":{"pts":2284,"ten":{"NYK":2,"CHI":2,"BOS":5,"CLE":1,"MIL":1,"SAS":1},"h":{"ring":1}},"porzikr01":{"pts":10378,"ten":{"NYK":3,"DAL":3,"WAS":2,"BOS":2,"ATL":1,"GSW":1},"h":{"as":1,"ring":1,"ar1":1}},"hieldbu01":{"pts":11129,"ten":{"NOP":1,"SAC":6,"IND":3,"PHI":1,"GSW":2,"ATL":1},"h":{"ar1":1}},"portibo01":{"pts":8731,"ten":{"CHI":4,"WAS":1,"NYK":1,"MIL":6},"h":{"ring":1}},"allengr01":{"pts":5087,"ten":{"UTA":1,"MEM":2,"MIL":2,"PHX":3}},"johnsja05":{"pts":3641,"ten":{"ATL":5},"h":{"as":1}},"jacksgg01":{"pts":1597,"ten":{"MEM":3},"h":{"ar2":1}},"lavinza01":{"pts":14332,"ten":{"MIN":3,"CHI":8,"SAC":2},"h":{"as":2,"ar2":1}},"mccolcj01":{"pts":16831,"ten":{"POR":9,"NOP":4,"WAS":1,"ATL":1},"h":{"mip":1}},"georgpa01":{"pts":19326,"ten":{"IND":7,"OKC":2,"LAC":5,"PHI":2},"h":{"as":9,"mip":1,"a3":5,"a1":1,"ad2":2,"ad1":2,"ar2":1}},"missiyv01":{"pts":1040,"ten":{"NOP":2},"h":{"ar2":1}},"onealro01":{"pts":5010,"ten":{"UTA":5,"BKN":2,"PHX":3}},"quickim01":{"pts":5686,"ten":{"NYK":4,"TOR":3},"h":{"ar2":1}},"bogdabo01":{"pts":7346,"ten":{"SAC":3,"ATL":5,"LAC":2},"h":{"ar2":1}},"jonesde02":{"pts":4089,"ten":{"PHX":2,"MIA":3,"POR":1,"CHI":2,"DAL":1,"LAC":2}},"kuzmaky01":{"pts":10105,"ten":{"LAL":4,"WAS":4,"MIL":2},"h":{"ring":1,"ar1":1}},"wareke01":{"pts":1450,"ten":{"MIA":2},"h":{"ar2":1}},"adebaba01":{"pts":10396,"ten":{"MIA":9},"h":{"as":3,"ad2":4,"ad1":1}},"washipj01":{"pts":5924,"ten":{"CHA":5,"DAL":3},"h":{"ar2":1}},"carusal01":{"pts":3213,"ten":{"LAL":4,"CHI":3,"OKC":2},"h":{"ring":2,"ad1":1,"ad2":1}},"youngtr01":{"pts":12484,"ten":{"ATL":8,"WAS":1},"h":{"as":4,"a3":1,"ar1":1}},"wiggiaa01":{"pts":2952,"ten":{"OKC":5},"h":{"ring":1}},"mcderdo01":{"pts":6159,"ten":{"CHI":3,"OKC":1,"NYK":1,"DAL":1,"IND":4,"SAS":3,"SAC":2}},"tateja01":{"pts":2576,"ten":{"HOU":6},"h":{"ar1":1}},"hardeja01":{"pts":29339,"ten":{"OKC":3,"HOU":9,"BKN":2,"PHI":2,"LAC":3,"CLE":1},"h":{"mvp":1,"as":11,"scor":3,"smoy":1,"a3":2,"a1":6,"ar2":1}},"poolejo01":{"pts":7466,"ten":{"GSW":4,"WAS":2,"NOP":1},"h":{"ring":1}},"iveyja01":{"pts":3234,"ten":{"DET":4,"CHI":1},"h":{"ar2":1}},"pritcpa01":{"pts":4491,"ten":{"BOS":6},"h":{"ring":1,"smoy":1}},"durenja01":{"pts":3737,"ten":{"DET":4},"h":{"as":1,"ar2":1}},"dortlu01":{"pts":5015,"ten":{"OKC":7},"h":{"ring":1,"ad1":1}},"curryse01":{"pts":5548,"ten":{"MEM":1,"CLE":1,"PHX":1,"SAC":1,"DAL":3,"POR":1,"PHI":2,"BKN":2,"CHA":2,"GSW":1}},"anunoog01":{"pts":7453,"ten":{"TOR":7,"NYK":3},"h":{"ring":1,"ad2":1}},"moranja01":{"pts":7332,"ten":{"MEM":7},"h":{"as":2,"roy":1,"mip":1,"a2":1,"ar1":1}},"simmobe01":{"pts":5015,"ten":{"PHI":4,"BKN":3,"LAC":1},"h":{"as":3,"roy":1,"a3":1,"ad1":2,"ar1":1}},"anderky01":{"pts":5146,"ten":{"SAS":4,"MEM":5,"MIN":3,"GSW":1,"MIA":1,"UTA":1}},"bryanth01":{"pts":3324,"ten":{"LAL":2,"WAS":4,"DEN":1,"MIA":2,"IND":1,"CLE":1},"h":{"ring":1}},"drumman01":{"pts":11681,"ten":{"DET":8,"CLE":2,"LAL":1,"PHI":3,"BKN":1,"CHI":2},"h":{"as":2,"a3":1,"ar2":1}},"quetane01":{"pts":1296,"ten":{"SAC":2,"BOS":3},"h":{"ring":1}},"vanvlfr01":{"pts":8202,"ten":{"TOR":7,"HOU":2},"h":{"as":1,"ring":1}},"harteis01":{"pts":3026,"ten":{"HOU":2,"DEN":1,"CLE":1,"LAC":1,"NYK":2,"OKC":2},"h":{"ring":1}},"greenja05":{"pts":6738,"ten":{"HOU":4,"PHX":1},"h":{"ar1":1}},"holmgch01":{"pts":3013,"ten":{"OKC":3},"h":{"as":1,"ring":1,"ar1":1}},"hartjo01":{"pts":6259,"ten":{"LAL":2,"NOP":3,"POR":2,"NYK":4}},"herroty01":{"pts":7661,"ten":{"MIA":7},"h":{"as":1,"smoy":1,"ar2":1}},"whiteco01":{"pts":7281,"ten":{"CHI":7,"CHA":1},"h":{"ar2":1}},"daniedy01":{"pts":2554,"ten":{"NOP":2,"ATL":2},"h":{"mip":1,"ad1":1}},"batumni01":{"pts":11549,"ten":{"POR":7,"CHA":5,"LAC":6,"PHI":1}},"mitchaj01":{"pts":1009,"ten":{"OKC":2},"h":{"ring":1}},"reidna01":{"pts":5752,"ten":{"MIN":7},"h":{"smoy":1}},"finnedo01":{"pts":5018,"ten":{"DAL":7,"BKN":3,"LAL":1,"HOU":1}},"garlada01":{"pts":8048,"ten":{"CLE":7,"LAC":1},"h":{"as":2}},"plumlma01":{"pts":6943,"ten":{"BKN":2,"POR":2,"DEN":4,"DET":1,"CHA":3,"LAC":2,"PHX":1,"SAS":1},"h":{"ar1":1}},"tatumja01":{"pts":14127,"ten":{"BOS":9},"h":{"as":6,"ring":1,"a3":1,"a1":4,"ar1":1}},"camarto01":{"pts":2505,"ten":{"POR":3},"h":{"ad2":1}},"bambamo01":{"pts":2469,"ten":{"ORL":5,"LAL":1,"PHI":1,"LAC":1,"NOP":1,"TOR":1,"UTA":1}},"harriga01":{"pts":6569,"ten":{"DEN":7,"ORL":5,"MIL":1}},"doncilu01":{"pts":15023,"ten":{"DAL":7,"LAL":2},"h":{"as":6,"roy":1,"scor":1,"a1":5,"ar1":1}},"schrode01":{"pts":12492,"ten":{"ATL":5,"OKC":2,"LAL":2,"BOS":1,"HOU":1,"TOR":1,"BKN":2,"GSW":1,"DET":1,"SAC":1,"CLE":1}},"beysa01":{"pts":5374,"ten":{"DET":3,"ATL":2,"NOP":1},"h":{"ar1":1}},"cunnica01":{"pts":6116,"ten":{"DET":5},"h":{"as":2,"a3":1,"ar1":1}},"smithja05":{"pts":3964,"ten":{"HOU":4},"h":{"ar2":1}},"brownja02":{"pts":13468,"ten":{"BOS":10},"h":{"fmvp":1,"as":5,"ring":1,"a2":1,"ar2":1}},"poweldw01":{"pts":4966,"ten":{"BOS":1,"DAL":12}},"greendr01":{"pts":8236,"ten":{"GSW":14},"h":{"dpoy":1,"as":4,"ring":4,"a2":1,"a3":1,"ad1":5,"ad2":4}},"horfoal01":{"pts":15076,"ten":{"ATL":9,"BOS":7,"PHI":1,"OKC":1,"GSW":1},"h":{"as":5,"ring":1,"a3":1,"ad2":1,"ar1":1}},"diengou01":{"pts":897,"ten":{"OKC":4,"MIL":1},"h":{"ring":1}},"kennalu01":{"pts":5176,"ten":{"DET":3,"LAC":3,"MEM":3,"ATL":1,"LAL":1}},"peterdr01":{"pts":71,"ten":{"BOS":2,"CHA":1},"h":{"ring":1}},"wembavi01":{"pts":4237,"ten":{"SAS":3},"h":{"as":2,"roy":1,"ad1":1,"ar1":1}},"sochaje01":{"pts":2248,"ten":{"SAS":4,"NYK":1},"h":{"ar2":1}},"carrica01":{"pts":1681,"ten":{"WAS":2},"h":{"ar2":1}},"hachiru01":{"pts":5094,"ten":{"WAS":4,"LAL":4},"h":{"ar2":1}},"lylestr01":{"pts":4929,"ten":{"UTA":2,"DEN":2,"SAS":2,"DET":1,"SAC":4}},"klebima01":{"pts":2908,"ten":{"DAL":8,"LAL":1}},"collijo01":{"pts":8491,"ten":{"ATL":6,"UTA":2,"LAC":1},"h":{"ar2":1}},"walshjo01":{"pts":466,"ten":{"BOS":3},"h":{"ring":1}},"wagnefr01":{"pts":6260,"ten":{"ORL":5},"h":{"ar1":1}},"nancela02":{"pts":4334,"ten":{"LAL":3,"CLE":5,"POR":1,"NOP":3,"ATL":1}},"balllo01":{"pts":3424,"ten":{"LAL":2,"NOP":2,"CHI":2,"CLE":1},"h":{"ar2":1}},"nurkiju01":{"pts":7433,"ten":{"DEN":3,"POR":7,"PHX":2,"CHA":1,"UTA":1},"h":{"ar2":1}},"stewais01":{"pts":3205,"ten":{"DET":6},"h":{"ar2":1}},"millebr02":{"pts":3160,"ten":{"CHA":3},"h":{"ar1":1}},"shamela01":{"pts":3786,"ten":{"PHI":1,"LAC":2,"BKN":1,"PHX":2,"WAS":1,"NYK":2},"h":{"ar2":1}},"mobleev01":{"pts":5596,"ten":{"CLE":5},"h":{"dpoy":1,"as":1,"a2":1,"ad1":2,"ar1":1}},"jonesty01":{"pts":5453,"ten":{"MIN":4,"MEM":4,"WAS":1,"PHX":1,"ORL":1,"DAL":1,"DEN":1}},"willija06":{"pts":4468,"ten":{"OKC":4},"h":{"as":1,"ring":1,"a3":1,"ad2":1,"ar1":1}},"nnajize01":{"pts":1241,"ten":{"DEN":6},"h":{"ring":1}},"jokicni01":{"pts":18022,"ten":{"DEN":11},"h":{"mvp":3,"fmvp":1,"as":8,"ring":1,"a1":5,"a2":2,"ar1":1}},"murrade01":{"pts":8040,"ten":{"SAS":5,"ATL":2,"NOP":2},"h":{"as":1,"ad2":1}},"mcdanja02":{"pts":4865,"ten":{"MIN":6},"h":{"ad2":1}},"banchpa01":{"pts":6038,"ten":{"ORL":4},"h":{"as":1,"roy":1,"ar1":1}},"caldwke01":{"pts":10585,"ten":{"DET":4,"LAL":4,"WAS":1,"DEN":2,"ORL":1,"MEM":1},"h":{"ring":2}},"bealbr01":{"pts":17298,"ten":{"WAS":11,"PHX":2,"LAC":1},"h":{"as":3,"a3":1,"ar1":1}},"portemi01":{"pts":6851,"ten":{"DEN":6,"BKN":1},"h":{"ring":1}},"carteje01":{"pts":2481,"ten":{"MEM":1,"PHX":2,"BKN":1,"MIL":2,"CHI":3,"ORL":1}},"leonsma01":{"pts":84,"ten":{"OKC":1,"GSW":1},"h":{"ring":1}},"avdijde01":{"pts":5645,"ten":{"WAS":4,"POR":2},"h":{"as":1}},"conlemi01":{"pts":16710,"ten":{"MEM":12,"UTA":4,"MIN":4},"h":{"as":1,"ad2":1}},"gilgesh01":{"pts":13410,"ten":{"LAC":1,"OKC":7},"h":{"mvp":1,"fmvp":1,"as":4,"ring":1,"scor":2,"a1":3,"ar2":1}},"hausesa01":{"pts":2609,"ten":{"BOS":5},"h":{"ring":1}},"williro04":{"pts":2089,"ten":{"BOS":5,"POR":3},"h":{"ad2":1}},"buzelma01":{"pts":1943,"ten":{"CHI":2},"h":{"ar2":1}},"kuminjo01":{"pts":3664,"ten":{"GSW":5,"ATL":1},"h":{"ring":1}},"ingrabr01":{"pts":11318,"ten":{"LAL":3,"NOP":6,"TOR":1},"h":{"as":2,"mip":1,"ar2":1}},"butleji01":{"pts":16662,"ten":{"CHI":6,"MIN":2,"PHI":1,"MIA":6,"GSW":2},"h":{"as":6,"mip":1,"a3":4,"a2":1,"ad2":5}},"middlkh01":{"pts":13558,"ten":{"DET":1,"MIL":12,"WAS":2,"DAL":1},"h":{"as":3,"ring":1}},"turnemy01":{"pts":9887,"ten":{"IND":10,"MIL":1},"h":{"ar2":1}},"braunch01":{"pts":2700,"ten":{"DEN":4},"h":{"ring":1}},"markkla01":{"pts":9317,"ten":{"CHI":4,"CLE":1,"UTA":4},"h":{"as":1,"mip":1,"ar1":1}},"aytonde01":{"pts":7441,"ten":{"PHX":5,"POR":2,"LAL":1},"h":{"ar1":1}},"thompkl01":{"pts":17349,"ten":{"GSW":11,"DAL":2},"h":{"as":5,"ring":4,"a3":2,"ad2":1,"ar1":1}},"thompam01":{"pts":3008,"ten":{"HOU":3},"h":{"ad1":1,"ar2":1}},"thybuma01":{"pts":1864,"ten":{"PHI":4,"POR":4},"h":{"ad2":2}},"ballla01":{"pts":6304,"ten":{"CHA":6},"h":{"as":1,"roy":1,"ar1":1}},"divindo01":{"pts":5462,"ten":{"MIL":4,"SAC":1,"GSW":1,"NYK":1,"MIN":2},"h":{"ring":1}},"jamesle01":{"pts":43435,"ten":{"CLE":11,"MIA":4,"LAL":8},"h":{"mvp":4,"fmvp":4,"as":22,"roy":1,"ring":4,"scor":1,"a2":4,"a1":13,"a3":4,"ad1":5,"ad2":1,"ar1":1}},"connapa01":{"pts":3689,"ten":{"POR":3,"MIL":7,"CHA":1},"h":{"ring":1}},"vucevni01":{"pts":17675,"ten":{"PHI":1,"ORL":9,"CHI":6,"BOS":1},"h":{"as":2}},"morrimo01":{"pts":4000,"ten":{"DEN":5,"WAS":1,"DET":1,"MIN":1,"PHX":1,"IND":1}},"suggsja01":{"pts":3390,"ten":{"ORL":5},"h":{"ad2":1}},"dosunay01":{"pts":3880,"ten":{"CHI":5,"MIN":1},"h":{"ar2":1}},"okogijo01":{"pts":2990,"ten":{"MIN":4,"PHX":3,"CHA":1,"HOU":1}},"randlju01":{"pts":15177,"ten":{"LAL":4,"NOP":1,"NYK":5,"MIN":2},"h":{"as":3,"mip":1,"a2":1,"a3":1}},"paytoga02":{"pts":2036,"ten":{"MIL":2,"LAL":1,"WAS":2,"GSW":6,"POR":1},"h":{"ring":1}},"merrisa01":{"pts":1805,"ten":{"MIL":1,"MEM":1,"CLE":4},"h":{"ring":1}},"mykhasv01":{"pts":2646,"ten":{"LAL":1,"DET":3,"OKC":1,"TOR":1,"NYK":1,"CHA":1,"BOS":1,"UTA":2},"h":{"ring":1}},"sarral01":{"pts":1653,"ten":{"WAS":2},"h":{"ar1":1}},"curryst01":{"pts":26538,"ten":{"GSW":17},"h":{"mvp":2,"fmvp":1,"as":12,"ring":4,"scor":2,"cpoy":1,"a2":5,"a1":4,"a3":2,"ar1":1}},"mathube01":{"pts":4268,"ten":{"IND":4,"LAC":1},"h":{"ar1":1}},"wiggian01":{"pts":15221,"ten":{"MIN":6,"GSW":6,"MIA":2},"h":{"as":1,"roy":1,"ring":1,"ar1":1}},"jacksja02":{"pts":8453,"ten":{"MEM":8,"UTA":1},"h":{"dpoy":1,"as":2,"ad1":2,"ad2":1,"ar1":1}},"barneha02":{"pts":14563,"ten":{"GSW":4,"DAL":3,"SAC":6,"SAS":2},"h":{"ring":1,"ar1":1}},"harrito02":{"pts":16439,"ten":{"MIL":2,"ORL":4,"DET":5,"LAC":2,"PHI":6}},"halibty01":{"pts":5836,"ten":{"SAC":2,"IND":4},"h":{"as":2,"a3":2,"ar1":1}},"irvinky01":{"pts":18428,"ten":{"CLE":6,"BOS":2,"BKN":4,"DAL":3},"h":{"as":9,"roy":1,"ring":1,"a3":2,"a2":1,"ar1":1}},"davisjd01":{"pts":139,"ten":{"BOS":3,"HOU":1},"h":{"ring":1}},"okorois01":{"pts":3289,"ten":{"CLE":5,"CHI":1},"h":{"ar2":1}},"holidjr01":{"pts":17295,"ten":{"PHI":4,"NOP":7,"MIL":3,"BOS":2,"POR":1},"h":{"as":2,"ring":2,"ad1":3,"ad2":3}},"townska01":{"pts":16391,"ten":{"MIN":9,"NYK":2},"h":{"as":6,"roy":1,"a3":3,"ar1":1}},"meltode01":{"pts":3832,"ten":{"PHX":1,"MEM":3,"PHI":2,"GSW":2}},"sextoco01":{"pts":8707,"ten":{"CLE":4,"UTA":3,"CHA":1,"CHI":1},"h":{"ar2":1}},"murraja01":{"pts":11528,"ten":{"DEN":9},"h":{"as":1,"ring":1,"ar2":1}},"bookede01":{"pts":18126,"ten":{"PHX":11},"h":{"as":5,"a1":1,"a3":1,"ar1":1}},"wallaca01":{"pts":1791,"ten":{"OKC":3},"h":{"ring":1,"ar2":1}},"baglema01":{"pts":4112,"ten":{"SAC":4,"DET":3,"WAS":3,"MEM":1,"DAL":1},"h":{"ar1":1}},"sengual01":{"pts":6051,"ten":{"HOU":5},"h":{"as":2}},"barnesc01":{"pts":6207,"ten":{"TOR":5},"h":{"as":2,"roy":1,"ar1":1}},"vandeja01":{"pts":2093,"ten":{"DEN":2,"MIN":3,"UTA":1,"LAL":4}},"grantje01":{"pts":10486,"ten":{"PHI":3,"OKC":3,"DEN":1,"DET":2,"POR":4}},"olynyke01":{"pts":8287,"ten":{"BOS":4,"MIA":4,"HOU":1,"DET":1,"UTA":2,"TOR":2,"NOP":1,"SAS":1},"h":{"ar2":1}},"foxde01":{"pts":12744,"ten":{"SAC":8,"SAS":2},"h":{"as":2,"cpoy":1,"a3":1}},"hylanbo01":{"pts":2365,"ten":{"DEN":2,"LAC":3,"MIN":2},"h":{"ar2":1}},"willipa01":{"pts":3144,"ten":{"CHI":6},"h":{"ar2":1}},"jaqueja01":{"pts":2615,"ten":{"MIA":3},"h":{"ar1":1}},"willizi01":{"pts":6584,"ten":{"NOP":6},"h":{"as":2,"ar1":1}},"valanjo01":{"pts":12840,"ten":{"TOR":7,"MEM":3,"NOP":3,"WAS":1,"SAC":1,"DEN":1},"h":{"ar2":1}},"giddejo01":{"pts":4861,"ten":{"OKC":3,"CHI":2},"h":{"ar2":1}},"risacza01":{"pts":1588,"ten":{"ATL":2},"h":{"ar1":1}},"joeis01":{"pts":3226,"ten":{"PHI":2,"OKC":4},"h":{"ring":1}},"watsope01":{"pts":1951,"ten":{"DEN":4},"h":{"ring":1}},"mccontj01":{"pts":5925,"ten":{"PHI":4,"IND":7}},"brunsja01":{"pts":10747,"ten":{"DAL":4,"NYK":4},"h":{"as":3,"cpoy":1,"a2":2}},"antetgi01":{"pts":21533,"ten":{"MIL":13},"h":{"mvp":2,"fmvp":1,"dpoy":1,"as":10,"ring":1,"mip":1,"a2":2,"a1":7,"ad2":1,"ad1":4,"ar2":1}},"castlst01":{"pts":2326,"ten":{"SAS":2},"h":{"roy":1,"ar1":1}},"willija07":{"pts":1310,"ten":{"OKC":4},"h":{"ring":1}},"moodymo01":{"pts":2517,"ten":{"GSW":5},"h":{"ring":1}},"livelde01":{"pts":827,"ten":{"DAL":3},"h":{"ar2":1}},"sabondo01":{"pts":10694,"ten":{"OKC":1,"IND":5,"SAC":5},"h":{"as":3,"a3":2}},"biyombi01":{"pts":4419,"ten":{"CHA":7,"TOR":1,"ORL":2,"PHX":2,"MEM":1,"OKC":1,"SAS":2}},"goberru01":{"pts":11291,"ten":{"UTA":9,"MIN":4},"h":{"dpoy":4,"as":3,"a2":1,"a3":3,"ad1":7,"ad2":1}},"wagnemo01":{"pts":3581,"ten":{"LAL":1,"WAS":2,"BOS":1,"ORL":6}},"payneca01":{"pts":3867,"ten":{"OKC":2,"CHI":3,"CLE":1,"PHX":4,"MIL":1,"PHI":2,"NYK":1}},"monkma01":{"pts":7220,"ten":{"CHA":4,"LAL":1,"SAC":4}},"russeda01":{"pts":11134,"ten":{"LAL":5,"BKN":3,"GSW":1,"MIN":4,"DAL":1},"h":{"as":1,"ar2":1}},"robindu01":{"pts":5739,"ten":{"MIA":7,"DET":1}},"holidaa01":{"pts":3209,"ten":{"IND":3,"WAS":1,"PHX":1,"ATL":1,"HOU":3}},"clingdo01":{"pts":1367,"ten":{"POR":2},"h":{"ar2":1}},"podzibr01":{"pts":2561,"ten":{"GSW":3},"h":{"ar1":1}},"bradlto01":{"pts":1017,"ten":{"UTA":3,"PHI":1,"OKC":1,"CHI":2,"IND":2,"ATL":1}},"jordade01":{"pts":9525,"ten":{"LAC":10,"DAL":1,"NYK":1,"BKN":2,"LAL":1,"PHI":1,"DEN":3,"NOP":1},"h":{"as":1,"ring":1,"a3":2,"a1":1,"ad1":2}},"cartewe01":{"pts":5484,"ten":{"CHI":3,"ORL":6}},"davisan02":{"pts":19383,"ten":{"NOP":7,"LAL":6,"DAL":2},"h":{"as":10,"ring":1,"a1":4,"a2":1,"ad2":2,"ad1":3,"ar1":1}},"brookdi01":{"pts":8100,"ten":{"MEM":6,"HOU":2,"PHX":1},"h":{"ad2":1}},"dunnkr01":{"pts":3716,"ten":{"MIN":1,"CHI":3,"ATL":1,"POR":1,"UTA":2,"LAC":2}},"siakapa01":{"pts":12815,"ten":{"TOR":8,"IND":3},"h":{"as":4,"ring":1,"mip":1,"a2":1,"a3":1}},"lillada01":{"pts":22604,"ten":{"POR":11,"MIL":2},"h":{"as":9,"roy":1,"a3":2,"a2":4,"a1":1,"ar1":1}},"edeyza01":{"pts":757,"ten":{"MEM":2},"h":{"ar1":1}},"eubandr01":{"pts":2405,"ten":{"SAS":4,"POR":2,"PHX":1,"UTA":1,"LAC":1,"SAC":1}},"poeltja01":{"pts":5811,"ten":{"TOR":6,"SAS":5}},"oubreke01":{"pts":9402,"ten":{"WAS":4,"PHX":2,"GSW":1,"CHA":2,"PHI":3}},"robinmi01":{"pts":2982,"ten":{"NYK":8},"h":{"ar2":1}},"murrake02":{"pts":3411,"ten":{"SAC":4},"h":{"ar1":1}},"smartma01":{"pts":7314,"ten":{"BOS":9,"MEM":2,"WAS":1,"LAL":1},"h":{"dpoy":1,"ad1":3,"ar2":1}},"bouchch01":{"pts":3625,"ten":{"GSW":1,"TOR":7,"BOS":1},"h":{"ring":2}},"embiijo01":{"pts":13548,"ten":{"PHI":10},"h":{"mvp":1,"as":7,"scor":2,"a2":4,"a1":1,"ad2":3,"ar1":1}},"antetth01":{"pts":530,"ten":{"NYK":1,"MIL":6},"h":{"ring":1}},"adamsst01":{"pts":6944,"ten":{"OKC":7,"NOP":1,"MEM":2,"HOU":2},"h":{"ar2":1}},"derozde01":{"pts":26710,"ten":{"TOR":9,"SAS":3,"CHI":3,"SAC":2},"h":{"as":6,"a3":1,"a2":2}},"colliza01":{"pts":3104,"ten":{"POR":3,"SAS":4,"CHI":2}}};
@@ -11856,15 +11801,6 @@ function tbAiPitch(now) {
 }
 function tbTick() { if (!G || G.phase === 'po' || G.phase === 'draft') return; const now = tbNow(); tbClean(); if (G.user != null) tbUserTick(now); tbAiTick(now); tbAiPitch(now); }
 
-/* 화면: 트레이드 화면 카드 — 우리 블록(상태)·리그에 알려진 블록(보도/소문 구분) */
-function tbCard() {
-  tbClean(); const u = me(), mine = tbOf(u), known = tbList().filter(x => x.src === 'ai' && x.news);
-  const R = typeof ensureRumor === 'function' ? ensureRumor() : [], srcOf = x => { const r = R.filter(z => z.kind === 'block' && z.pid === x.pid).pop(); return r ? (r.src === 'press' ? '기자 보도' : '업계 소문') : '소문'; };
-  const row = x => { const p = findPlayer(x.pid); return p ? `<div class="small clk lnk-row" data-a="player" data-v="${p.id}"><b>${esc(p.name)}</b> · ${ABBR[x.t]} · ${posKo(p)} ${p.age}세 · 추정 OVR ${ovrShow(p)} · ${fmt(p.sal)}×${p.years}년 <span class="dim">(${srcOf(x)})</span></div>` : ''; };
-  return `<div class="card mb-12"><h3>트레이드 블록 <span class="r small muted">우리 ${mine.length}명 · 알려진 다른 구단 ${known.length}명</span></h3>
-    <div class="small"><b>우리 팀</b> ${mine.length ? mine.map(x => { const p = findPlayer(x.pid); return p ? `<span class="pill clk lnk-row" data-a="player" data-v="${p.id}">${esc(p.name)} · ${x.news ? `문의 ${x.nq}건` : '보도 전'}</span>` : ''; }).join(' ') : '<span class="dim">올린 선수 없음 — 선수 카드에서 올릴 수 있습니다.</span>'}</div>
-    <div class="mt-6">${known.length ? known.slice(-12).reverse().map(row).join('') : '<div class="small muted">알려진 다른 구단 블록 선수가 없습니다.</div>'}</div>${tbOpen() ? '' : '<div class="small dim mt-6">지금은 트레이드할 수 없는 기간이라 블록 문의가 멈춰 있습니다.</div>'}</div>`;
-}
 
 /* NBA 컵(시즌 중 토너먼트, 2023-24 시작 · 실제 규정 2025-26 기준, NBA 공식 발표 2026-12-13 확인).
    - 컨퍼런스마다 5팀씩 3개 조(모두 6개 조). 조 편성은 지난 시즌 성적으로 나눈 5개 포트에서 한 팀씩(추첨).
@@ -13654,6 +13590,86 @@ function atCard(p) {
   const cat = R.cat.map(([c, rk, v]) => `<span class="pill">통산 ${AT_CAT[c][1]} ${v.toLocaleString('en-US')} · 역대 ${rk}위</span>`).join(' ');
   return `<div class="card mt-10"><h3>역대 순위 <span class="r small dim">실제 기록 + 게임 시즌</span></h3><div>역대 GOAT <b>${R.goat}위</b>${R.act ? ` · 현역 ${R.act}위` : ''} <span class="small dim">(점수 ${R.sc.toFixed(1)})</span></div>${cat ? `<div class="small mt-6">${cat}</div>` : ''}</div>`;
 }
+
+/* 화면 카드·표시 조각(2026-12-19 완전 분리 1단계): 엔진 파일 안에 남아 있던 HTML 그리기 함수를 옮겨 왔다.
+   엔진 상태를 읽기만 하고(그리기는 viewSandbox 격리 안에서 돈다) 문자열을 돌려준다. 엔진 파일에는 HTML이 없다(tests/headless_test.js H6). */
+'use strict';
+/* ── bio.js에서 옮김 ── */
+/* 선수 카드 한 줄: 생년월일(나이) · 키 · 몸무게 · 윙스팬 */
+function bioLine(p) {
+  const b = bdOf(p), B = bodyOf(p); if (!b && !B) return '';
+  const est = bdEst(p) ? ' <span class="dim small">(추정)</span>' : '';
+  const ws = B ? `${B.ws.toFixed(1)}cm <span class="dim small">(${B.ws - B.ht >= 0 ? '+' : ''}${(B.ws - B.ht).toFixed(1)} · ${BIO_WS_KO[B.wsS] || B.wsS}${B.wsY ? ' ' + B.wsY : ''})</span>` : '-';
+  const tag = p.body && (p.body.mut || p.body.brk) && typeof CMB_MUT_KO !== 'undefined' ? `<div class="small gold mt-4">스카우트 메모: ${p.body.mut ? CMB_MUT_KO[p.body.mut] : CMB_BRK_KO[p.body.brk]}</div>` : '';
+  const ch = (B && B.grew >= 1 ? `<div class="small mt-4">키 변화: 처음보다 +${B.grew.toFixed(1)}cm${p.bPos && p.bPos !== posP(p) ? ` · 경기 포지션 ${p.bPos}` : ''}</div>` : '') + (p.bChg && G && p.bChg.y === G.year ? `<div class="small mt-4">이번 시즌 몸 관리: ${BIO_CHG_KO[p.bChg.k]}(${p.bChg.kg > 0 ? '+' : ''}${p.bChg.kg}kg)</div>` : '');
+  return tag + ch + `<div class="kv small mt-8"><span>생년월일</span><b>${bdKo(b)} (만 ${ageNow(p)}세)${est}</b><span>키 · 몸무게</span><b>${B ? B.ht + 'cm' : '-'} · ${B && B.wt ? B.wt + 'kg' : '-'}</b><span>윙스팬</span><b>${ws}</b></div>`;
+}
+/* 실제 선수 시즌별 정규시즌 기록·수상(realhist.js, 화면 전용 — 능력치·경기 결과에 쓰지 않는다) */
+const RH_AW = [['ring', '우승'], ['fmvp', '파이널 MVP'], ['mvp', 'MVP'], ['dpoy', '올해의 수비수'], ['roy', '신인왕'], ['smoy', '식스맨'], ['mip', '기량발전상'], ['clutch', '클러치 선수'], ['scor', '득점왕'], ['as', '올스타']];
+const rhSeason = y => `${y - 1}-${String(y).slice(2)}`;
+function realHistCard(p) {
+  const id = p && p.real && p.real.bbr, H = id && typeof REALHIST !== 'undefined' ? REALHIST[id] : null; if (!H) return '';
+  const A = H.a || {}, pc = v => v == null ? '-' : (v * 100).toFixed(1), n1 = v => v == null ? '-' : v.toFixed(1);
+  const aw = RH_AW.filter(([k]) => A[k]).map(([k, t]) => `<span class="pill">${t} ${A[k].length}회 <span class="dim">${A[k].map(rhSeason).join(', ')}</span></span>`)
+    .concat([['nba', 'All-NBA'], ['def', 'All-Defense'], ['rook', 'All-Rookie']].filter(([k]) => A[k]).map(([k, t]) => `<span class="pill">${t} ${A[k].map(([y, n]) => `${rhSeason(y)} ${n === '1st' ? '1st' : n === '2nd' ? '2nd' : '3rd'}`).join(', ')}</span>`)).join(' ');
+  const rows = H.s.slice().reverse().map(r => `<tr><td>${rhSeason(r[0])}</td><td>${r[1]}</td><td class="r">${r[2]}</td><td class="r">${n1(r[4])}</td><td class="r">${n1(r[5])}</td><td class="r">${n1(r[6])}</td><td class="r">${n1(r[7])}</td><td class="r">${n1(r[8])}</td><td class="r">${n1(r[9])}</td><td class="r">${pc(r[10])}</td><td class="r">${pc(r[11])}</td><td class="r">${pc(r[12])}</td><td class="r">${pc(r[13])}</td></tr>`).join('');
+  return `<div class="card mt-10"><h3>실제 NBA 경력 <span class="r small dim">Basketball-Reference 기반 · 2026-12-01 기준</span></h3>${aw ? `<div class="small">${aw}</div>` : ''}
+  <div class="tblwrap mt-8"><table class="small"><tr><th>시즌</th><th>팀</th><th class="r">경기</th><th class="r">분</th><th class="r">득점</th><th class="r">리바</th><th class="r">어시</th><th class="r">스틸</th><th class="r">블록</th><th class="r">FG%</th><th class="r">3P%</th><th class="r">FT%</th><th class="r">TS%</th></tr>${rows}</table></div>
+  <div class="small dim mt-4">정규시즌 기록입니다. 플레이오프 시즌 기록은 원자료에 없어 넣지 못했고, 2025-26 시즌 수상·2026 파이널은 아직 반영되지 않았습니다(올스타·득점왕은 반영).</div></div>`;
+}
+/* ── tblock.js에서 옮김 ── */
+/* 화면: 트레이드 화면 카드 — 우리 블록(상태)·리그에 알려진 블록(보도/소문 구분) */
+function tbCard() {
+  tbClean(); const u = me(), mine = tbOf(u), known = tbList().filter(x => x.src === 'ai' && x.news);
+  const R = typeof ensureRumor === 'function' ? ensureRumor() : [], srcOf = x => { const r = R.filter(z => z.kind === 'block' && z.pid === x.pid).pop(); return r ? (r.src === 'press' ? '기자 보도' : '업계 소문') : '소문'; };
+  const row = x => { const p = findPlayer(x.pid); return p ? `<div class="small clk lnk-row" data-a="player" data-v="${p.id}"><b>${esc(p.name)}</b> · ${ABBR[x.t]} · ${posKo(p)} ${p.age}세 · 추정 OVR ${ovrShow(p)} · ${fmt(p.sal)}×${p.years}년 <span class="dim">(${srcOf(x)})</span></div>` : ''; };
+  return `<div class="card mb-12"><h3>트레이드 블록 <span class="r small muted">우리 ${mine.length}명 · 알려진 다른 구단 ${known.length}명</span></h3>
+    <div class="small"><b>우리 팀</b> ${mine.length ? mine.map(x => { const p = findPlayer(x.pid); return p ? `<span class="pill clk lnk-row" data-a="player" data-v="${p.id}">${esc(p.name)} · ${x.news ? `문의 ${x.nq}건` : '보도 전'}</span>` : ''; }).join(' ') : '<span class="dim">올린 선수 없음 — 선수 카드에서 올릴 수 있습니다.</span>'}</div>
+    <div class="mt-6">${known.length ? known.slice(-12).reverse().map(row).join('') : '<div class="small muted">알려진 다른 구단 블록 선수가 없습니다.</div>'}</div>${tbOpen() ? '' : '<div class="small dim mt-6">지금은 트레이드할 수 없는 기간이라 블록 문의가 멈춰 있습니다.</div>'}</div>`;
+}
+/* ── skills.js에서 옮김 ── */
+function skIrPart(p) { const s = skOf(p); const n = Object.values(s).reduce((a, v) => a + v[0], 0); const ir = p.ir || 0; return ir > 0 ? Math.min(ir, n * SK_IRB) : 0; }
+function skCard(p) {
+  const s = skOf(p), vis = skVisible(p), hid = skHidden(p);
+  if (!vis.length) return hid ? `<div class="small muted">특기: 스카우트 보고서가 쌓이면 드러납니다.</div>` : `<div class="small muted">눈에 띄는 특기가 없습니다.</div>`;
+  const by = {}; for (const c of vis) (by[SK_DEF[c][0]] = by[SK_DEF[c][0]] || []).push(c);
+  const fmtV = (v, u) => v == null ? '-' : u === '%' ? v.toFixed(1) + '%' : u === 'pp' ? (v > 0 ? '+' : '') + v.toFixed(1) + '%p' : String(v);
+  const rows = Object.keys(SK_GRP).filter(g => by[g]).map(g => `<div class="small mt-6"><b>${SK_GRP[g]}</b> ${by[g].sort((a, b) => s[b][0] - s[a][0]).map(c => {
+    const v = s[c], e = v.length > 2 ? v.slice(2) : skEv(p, c), ev = e ? SK_DEF[c][2].map(([l, u], i) => `${l} ${fmtV(e[i], u)}`).join(' · ') + (v[1] != null ? ` · 자격 선수 중 상위 ${100 - v[1]}%` : '') : v[1] != null ? `실제 기록 기준 · 자격 선수 중 상위 ${100 - v[1]}%` : '능력치로 판단(실제 기록 없음)';
+    return `<details class="skd"><summary>${esc(SK_DEF[c][1])} <span class="muted">${SK_TIER[v[0]]}</span></summary><div class="small dim">${esc(ev)}</div></details>`; }).join('')}</div>`).join('');
+  const part = skIrPart(p);
+  return `${rows}${hid && vis.length < Object.keys(s).length ? '<div class="small muted mt-6">스카우트가 더 지켜보면 특기가 더 드러날 수 있습니다.</div>' : ''}${part > .3 ? `<div class="small dim mt-6">특기가 능력치 밖 기여 중 약 ${part.toFixed(1)}점을 설명합니다(OVR은 그대로).</div>` : ''}`;
+}
+/* ── smoke.js에서 옮김 ── */
+function smkCard(sel) {   /* sel: 화면에서 고른 후보 id (app.js가 넘김) */
+  const d = G.draft; if (!d || G.phase !== 'draft' || d.i >= 60) return ''; const S = smkState(); if (!S) return '';
+  const open = S.R.filter(r => r.st === 'open' && r.i >= d.i).slice(0, 8), can = smkCanLeak(), rem = d.cls.filter(p => !p.drafted).sort((a, b) => b.board - a.board).slice(0, 30);
+  return `<div class="card mt-12"><h3>정보전 <span class="r small muted">드래프트 전 보도 · 연막</span></h3>
+  ${open.length ? open.map(r => `<div class="small">${r.i + 1}순위 ${ABBR[r.t]} → ${esc(r.nm)} <span class="dim">(${r.tier}등급 기자)</span></div>`).join('') : '<div class="small muted">남은 순번 보도가 없습니다.</div>'}
+  ${S.leak ? `<div class="small mt-6">우리 연막: ${esc(S.leak.nm)}${S.leak.out ? ' — 들통남' : ''}</div>` : can ? `<div class="row g6 fx-c mt-8"><select data-a="smksel">${rem.map(p => `<option value="${p.id}" ${sel === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><button class="btn s" data-a="smkleak">관심 흘리기</button><span class="small dim">드래프트당 1번 · 우리보다 앞 순번 구단이 반응할 수 있음</span></div>` : ''}</div>`;
+}
+/* ── swap.js에서 옮김 ── */
+/* 트레이드 화면 카드 */
+function swCard(aT, L = []) {   /* L: 화면에서 고른 스왑 [{y, dir}] (app.js가 넘김) */
+  if (typeof draftYearNow !== 'function') return ''; const u = me(), on = (y, dir) => L.some(x => x.y === y && x.dir === dir);
+  const rows = swYears().map(y => { const ok = swOwn1(u, y) && swOwn1(aT, y) && !swExists(y, u, aT);
+    return `<div class="small row g6 fx-c">${y} 1R ${ok ? `<button class="btn s ${on(y, 'get') ? 'p' : ''}" data-a="tsw" data-v="${y}" data-k="get">우리가 받기</button><button class="btn s ${on(y, 'give') ? 'p' : ''}" data-a="tsw" data-v="${y}" data-k="give">우리가 주기</button>` : '<span class="dim">불가 — 한쪽에 그해 자기 1라운드 지명권이 없거나 이미 스왑이 있음</span>'}</div>`; }).join('');
+  return `<div class="card mt-12"><h3>1라운드 스왑 권리 <span class="r small muted">받은 팀이 두 1R 중 높은 순번을 갖는다</span></h3>${rows}${L.length ? `<div class="small gold mt-6">고른 스왑: ${L.map(x => `${x.y} 1R ${x.dir === 'get' ? '우리가 받음' : '우리가 줌'}`).join(' · ')}</div>` : ''}<div class="small dim mt-4">스왑만으로는 한쪽 대가가 될 수 없습니다(선수·지명권·현금과 함께).</div></div>`;
+}
+/* ── wait.js에서 옮김 ── */
+const waitBanner = c => c.wait ? `<div class="card talkst mb-8 small">📨 ${c.wait.d} 제안 전달 — <b>${c.wait.when ? `${c.wait.when} 답` : `${waitLeft(c.wait)}일 안에 답`}</b>이 옵니다(소식함). 기다리는 동안 질문·소문 확인은 가능하고, 조건을 바꾸려면 먼저 철회하세요.</div>` : '';
+/* ── press.js에서 옮김 ── */
+const pressGreenTag = p => { const k = pressGreenOf(p); return k === 'in' ? ' <span class="small dim" title="그린룸 초청">🛋</span>' : k === 'out' ? ' <span class="small dim" title="자택 대기">🏠</span>' : ''; };
+/* ── load.js에서 옮김 ── */
+const rlBadges = z => [z.b2b ? '<span class="tag warn">B2B</span>' : '', z.tv ? '<span class="tag">전국 중계</span>' : '', z.road >= 3 ? `<span class="tag muted">원정 ${z.road}연속</span>` : '', z.alt ? '<span class="tag muted">고지대</span>' : ''].filter(Boolean).join(' ');
+/* ── engine.js에서 옮김 ── */
+const formTag = p => { const f = formOf(p); if (!f || f.k === 'norm') return ''; return f.k === 'hot' ? ` <span class="good small" title="최근 10경기 평균 ${f.p10.toFixed(1)}점 (시즌 ${f.ps.toFixed(1)}점)">▲</span>` : ` <span class="bad small" title="최근 10경기 평균 ${f.p10.toFixed(1)}점 (시즌 ${f.ps.toFixed(1)}점)">▼</span>`; };
+/* ── draftmock.js에서 옮김 ── */
+const mkTag = p => !p.mkD || !G.mock || G.mock.y !== p.draftYear ? '' : p.mkD > 0 ? ` <span class="good small">▲${p.mkD}</span>` : ` <span class="bad small">▼${-p.mkD}</span>`;
+/* ── combine.js에서 옮김 ── */
+const cmbMedTag = p => p.cmb && p.cmb.y === p.draftYear ? (cmbMedSeen(p) === 'hid' ? ' <span class="warn small" title="선수 측이 우리에게 메디컬 자료를 주지 않음">🔒</span>' : p.cmb.med === 'major' ? ' <span class="bad small" title="컴바인 메디컬 레드 플래그">🚩</span>' : p.cmb.med === 'minor' ? ' <span class="warn small" title="컴바인 메디컬 경미한 이슈">⚕</span>' : '') : '';
+/* ── cdetail.js에서 옮김 ── */
+const wvTag = p => { const w = G.wv && G.wv.find(x => x.p === p); return w ? ` <span class="small warn">웨이버 중 (${ABBR[w.from]} 방출 · 남은 계약 ${mon(w.snap.sal)} × ${w.snap.years}년)</span>` : p.wvc && wvTradeBlock(p) ? ` <span class="small warn">웨이버 클레임 — 30일 트레이드 불가</span>` : ''; };
 
 'use strict';
 /* UI — 단일 페이지. 상태 변경 후 render() 호출. */

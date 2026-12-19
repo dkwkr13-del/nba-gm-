@@ -12,7 +12,6 @@ function pressGreen() {
   return d.green;
 }
 const pressGreenOf = p => { const g = pressGreen(); return !g ? 'none' : g.in.includes(p.id) ? 'in' : g.out.includes(p.id) ? 'out' : 'none'; };
-const pressGreenTag = p => { const k = pressGreenOf(p); return k === 'in' ? ' <span class="small dim" title="그린룸 초청">🛋</span>' : k === 'out' ? ' <span class="small dim" title="자택 대기">🏠</span>' : ''; };
 const PRESS_K = { over: '오버드래프트 논란', surp: '서프라이즈 픽', slide: '슬라이드', dark: '깜짝 지명' };
 function pressKind(df) { return df >= 10 ? 'over' : df >= 5 ? 'surp' : df <= -5 ? 'slide' : null; }
 function pressHead(k, e, p) {

@@ -53,10 +53,3 @@ function smkBonus(t, p) {
   const tier = typeof teamScoutTier === 'function' ? teamScoutTier(t) : 'M', belief = { H: .35, M: .5, L: .65 }[tier] || .5;
   return hrand('smkb', G.year, t, p.id) < belief ? SMK_BON : 0;
 }
-function smkCard(sel) {   /* sel: 화면에서 고른 후보 id (app.js가 넘김) */
-  const d = G.draft; if (!d || G.phase !== 'draft' || d.i >= 60) return ''; const S = smkState(); if (!S) return '';
-  const open = S.R.filter(r => r.st === 'open' && r.i >= d.i).slice(0, 8), can = smkCanLeak(), rem = d.cls.filter(p => !p.drafted).sort((a, b) => b.board - a.board).slice(0, 30);
-  return `<div class="card mt-12"><h3>정보전 <span class="r small muted">드래프트 전 보도 · 연막</span></h3>
-  ${open.length ? open.map(r => `<div class="small">${r.i + 1}순위 ${ABBR[r.t]} → ${esc(r.nm)} <span class="dim">(${r.tier}등급 기자)</span></div>`).join('') : '<div class="small muted">남은 순번 보도가 없습니다.</div>'}
-  ${S.leak ? `<div class="small mt-6">우리 연막: ${esc(S.leak.nm)}${S.leak.out ? ' — 들통남' : ''}</div>` : can ? `<div class="row g6 fx-c mt-8"><select data-a="smksel">${rem.map(p => `<option value="${p.id}" ${sel === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><button class="btn s" data-a="smkleak">관심 흘리기</button><span class="small dim">드래프트당 1번 · 우리보다 앞 순번 구단이 반응할 수 있음</span></div>` : ''}</div>`;
-}

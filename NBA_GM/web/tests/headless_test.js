@@ -19,6 +19,11 @@ const strip = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
     for (const f of core) strip(fs.readFileSync(path.join(W, f), 'utf8')).split('\n').forEach((l, i) => { const m = l.match(BAD); if (m && !/typeof\s+\w+\s*[!=]==/.test(l.slice(Math.max(0, m.index - 30), m.index + m[0].length))) hit.push(`${f}:${i + 1} ${m[1]}`); });
     ok('H2', hit.length === 0, `브라우저·화면 이름 사용 ${hit.length}${hit.length ? ' ' + hit.slice(0, 5).join(' | ') : ''}`); }
 
+  // H6 엔진 파일에 HTML 조각이 없다(2026-12-19 완전 분리 1단계 — 화면 카드·표시 조각은 cards.js·views.js 등 화면 파일에)
+  { const TAG = /<(div|span|table|tr|td|th|h[1-6]|b|i|button|details|summary|select|option|input|label|section|p|br|small|em|strong|a)[\s>\/]/, hit = [];
+    for (const f of core) fs.readFileSync(path.join(W, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').split('\n').forEach((l, i) => { if (TAG.test(l)) hit.push(`${f}: ${l.trim().slice(0, 60)}`); });
+    ok('H6', hit.length === 0, `엔진 파일의 HTML 줄 ${hit.length}${hit.length ? ' ' + hit.slice(0, 4).join(' | ') : ''}`); }
+
   // H3 DOM 없는 node vm에서 새 게임 → 한 시즌 + 오프시즌을 오류 없이 진행하고, 같은 시드는 늘 같은 결과
   const E1 = loadCore(), t1 = Date.now(), r1 = runSeasons(E1, { seed: 11, team: 4, seasons: 1 }), s1 = (Date.now() - t1) / 1000;
   const E2 = loadCore(), r2 = runSeasons(E2, { seed: 11, team: 4, seasons: 1 });
