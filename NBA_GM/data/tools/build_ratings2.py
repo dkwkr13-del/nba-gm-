@@ -10,7 +10,8 @@
 방법
   1) 능력치마다 실제 기록 지표 몇 개를 리그 z점수로 묶는다(아래 F). 표본이 적으면 0 쪽으로 줄인다(출전분 / (출전분 + 600)).
   2) 운동능력(스피드·가속·횡이동·점프)은 컴바인 실측을 '데뷔 나이 기준값'으로만 쓰고, 지금 나이까지 실제 운동능력 하락 곡선으로 옮긴 뒤
-     최근 시즌 경기 지표(트래킹 이동 속도·드라이브·트랜지션·덩크·블록·디플렉션)와 섞는다. 컴바인 뒤 시간이 지날수록 경기 지표 비중이 커진다.
+     최근 시즌 경기 지표(속공 공격 수·드라이브·드라이브 자유투·덩크·림 시도 중 덩크 비율·블록·디플렉션·스틸, 같은 포지션 묶음 안에서 비교)와 섞는다.
+     트래킹 평균 이동 속도는 공격 쪽만 쓴다(0.2~0.3): 수비 이동 속도는 스타가 힘을 아껴 낮게 나와 운동능력이 아니라 역할·노력을 잰다. 컴바인 뒤 시간이 지날수록 경기 지표 비중이 커진다.
      컴바인 기록이 없으면 경기 지표 + 나이 곡선만 쓰고 'est'로 표시한다.
   3) 힘은 체중·키를 쓰지 않고 경기 지표(앤드원·슈팅 파울 유도·포스트업·박스아웃·드라이브 자유투)로만 정한다(체격은 OVR에 넣지 않는다는 원칙).
   4) z점수 → 능력치는 기존 능력치 분포의 같은 분위로 옮긴다(엔진이 기대하는 척도 유지, 순서만 실제 근거로 바꿈).
@@ -50,7 +51,7 @@ GRP = {}
 for (pid, s), r in TOT.items():
     mp = fl(r['mp']) or 0
     if mp <= 0: continue
-    w = W[s]; d = P[pid]; d['mp'] += mp * w; d['g'] += (fl(r['g']) or 0) * w; d['raw_mp'] += mp; d['raw_g'] += fl(r['g']) or 0
+    w = W[s]; d = P[pid]; d['mp'] += mp * w; d['mp25'] += mp if s == '2025' else 0; d['g'] += (fl(r['g']) or 0) * w; d['raw_mp'] += mp; d['raw_g'] += fl(r['g']) or 0
     d['age'] = max(d['age'], fl(r['age']) or 0)
     if s >= d.get('_ps', ''): d['_ps'] = s; GRP[pid] = 'G' if r['pos'][:2] in ('PG', 'SG') else 'W' if r['pos'][:2] == 'SF' else 'B'
     for c in ('fg','fga','x3p','x3pa','x2p','x2pa','ft','fta','orb','drb','ast','stl','blk','tov','pf','pts'):
@@ -152,6 +153,8 @@ for pid, d in P.items():
     x['offb_ppp'] = ppp('Cut', 'OffScreen', 'Handoff', 'Spotup'); x['post_ppp'] = ppp('Postup'); x['iso_ppp'] = ppp('Isolation'); x['pnr_ppp'] = ppp('PRBallHandler')
     for nm_, ks_ in (('spot', ('Spotup',)), ('offs', ('OffScreen',)), ('cut', ('Cut',)), ('putb', ('OffRebound',)), ('roll', ('PRRollMan',)), ('trn', ('Transition',)), ('pnr', ('PRBallHandler',)), ('iso', ('Isolation',)), ('postu', ('Postup',))):
         n_ = sum(pt[k][0] for k in ks_ if k in pt); x[nm_ + '_n'] = n_; x[nm_ + '_ppp'] = ppp(*ks_) if n_ >= 15 else None
+    x['tr36'] = math.log1p(x['trn_n'] / d['mp25'] * 36) if d['mp25'] > 300 else None   # 2024-25 속공 공격 수/36분(플레이타입 원자료가 그 시즌만 있음)
+    x['dk_rim'] = dk / max(20, ra)   # 림 시도 중 덩크 비율(드라이브가 많아도 점프가 낮으면 레이업)
     x['c3p'] = shrink(d['c3m'], d['c3a'], .38, 40); x['c3n'] = d['c3a'] / .6
     x['rim_fg'] = shrink(rm, ra, .66, 60); x['rim_n'] = ra; x['mid_n'] = d['Zx10_16_a'] + d['Zx16_3p_a']; x['cl_n'] = d['Zx3_10_a']
     x['dk_n'] = dk; x['and1_n'] = d['B_and1']; x['fta_n'] = d['fta']; x['fga_n'] = d['fga']; x['ftr'] = d['fta'] / max(1, d['fga'])
@@ -264,10 +267,10 @@ for pid, f in F.items():
     ath = {}
     g = GRP.get(pid, 'W')
     perf = {   # 같은 포지션 묶음 안에서 비교(덩크·블록은 빅맨이 많은 게 당연하므로) + 포지션 평균 차(컴바인 실측의 포지션별 평균)
-        'spd': POSOFF[g]['spd'] + comb_g(pid, [('tr_sh', .3), ('sp_def', .2), ('drv', .15), ('drv_fta', .1), ('dk36', .1), ('stl_percent', .15)]),
-        'acc': POSOFF[g]['acc'] + comb_g(pid, [('drv', .15), ('drv_fta', .25), ('stl_percent', .2), ('defl', .2), ('sp_def', .2)]),
-        'lat': POSOFF[g]['lat'] + comb_g(pid, [('defl', .25), ('stl_percent', .2), ('con3', .15), ('dfg_diff', .1, -1), ('sp_def', .3)]),
-        'vert': POSOFF[g]['vert'] + comb_g(pid, [('dk36', .5), ('blk_percent', .25), ('orb_percent', .15), ('v_rim', .1)]),
+        'spd': POSOFF[g]['spd'] + comb_g(pid, [('tr36', .3), ('drv', .1), ('drv_fta', .1), ('dk36', .1), ('stl_percent', .1), ('sp_off', .3)]),
+        'acc': POSOFF[g]['acc'] + comb_g(pid, [('drv', .15), ('drv_fta', .1), ('stl_percent', .1), ('defl', .15), ('sp_off', .5)]),
+        'lat': POSOFF[g]['lat'] + comb_g(pid, [('defl', .1), ('stl_percent', .1), ('con3', .1), ('dfg_diff', .2, -1), ('sp_off', .35), ('dlb', .15)]),
+        'vert': POSOFF[g]['vert'] + comb_g(pid, [('dk36', .35), ('dk_rim', .25), ('blk_percent', .2), ('orb_percent', .2)]),
     }
     cmbz = None
     if c:
