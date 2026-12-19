@@ -144,7 +144,16 @@ export function getFranchiseHistoricalTitles(teamAbbr: string): number {
 }
 
 function deriveSuggestedJerseyNumber(player: Player, takenNumbers: Set<number>): number {
-  // Deterministic jersey number seed from player name/id, avoiding already retired numbers
+  if (
+    typeof player.jerseyNumber === 'number' &&
+    player.jerseyNumber >= 0 &&
+    player.jerseyNumber <= 99 &&
+    player.jerseyNumber !== 6 &&
+    !takenNumbers.has(player.jerseyNumber)
+  ) {
+    return player.jerseyNumber;
+  }
+  // Deterministic jersey number seed from player name/id, avoiding already retired numbers and #6
   let hash = 0;
   for (let i = 0; i < player.name.length; i += 1) {
     hash = (hash * 31 + player.name.charCodeAt(i)) % 97;
@@ -153,10 +162,10 @@ function deriveSuggestedJerseyNumber(player: Player, takenNumbers: Set<number>):
   const startIdx = hash % preferredPool.length;
   for (let i = 0; i < preferredPool.length; i += 1) {
     const candidate = preferredPool[(startIdx + i) % preferredPool.length];
-    if (!takenNumbers.has(candidate)) return candidate;
+    if (candidate !== 6 && !takenNumbers.has(candidate)) return candidate;
   }
   for (let n = 1; n <= 99; n += 1) {
-    if (!takenNumbers.has(n)) return n;
+    if (n !== 6 && !takenNumbers.has(n)) return n;
   }
   return 99;
 }

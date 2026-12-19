@@ -16,6 +16,8 @@ import { computeTeamOvr } from '../utils/format';
 import { ensurePlayer2KProfile } from './badgeEngine';
 import { getRookieScaleSalary, getSecondRoundSalary, prospectToPlayer } from './offseasonEngine';
 import { detectProspectRegion, formatCeilingEstimate } from './scoutingEngine';
+import { assignJerseyNumberForTeam } from './jerseyNumberEngine';
+import { createInitialLeagueRecordsState } from './recordsEngine';
 
 function hashStr(str: string): number {
   let h = 2166136261;
@@ -457,6 +459,14 @@ export function callUpStashedRight(params: {
       ...(right.player.contractHistory ?? []).slice(0, 6),
     ],
   };
+
+  const jerseyRes = assignJerseyNumberForTeam({
+    player: calledUp,
+    teamId: nextTeam.id,
+    existingRoster: nextTeam.players,
+    leagueRecords: createInitialLeagueRecordsState(),
+  });
+  calledUp.jerseyNumber = jerseyRes.jerseyNumber;
 
   nextTeam.stashedRights = rights.filter((r) => r.id !== params.stashId);
   nextTeam.players.push(calledUp);

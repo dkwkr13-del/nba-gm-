@@ -64,6 +64,14 @@ export function RetiredJerseysPanel({
     [leagueRecords, activeTeam]
   );
 
+  const teamRetiredCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const j of leagueRecords?.retiredJerseys ?? []) {
+      map.set(j.teamId, (map.get(j.teamId) ?? 0) + 1);
+    }
+    return map;
+  }, [leagueRecords]);
+
   const retiredNumberMap = useMemo(() => {
     const map = new Map<number, (typeof teamRetiredList)[number]>();
     for (const j of teamRetiredList) {
@@ -71,6 +79,16 @@ export function RetiredJerseysPanel({
     }
     return map;
   }, [teamRetiredList]);
+
+  const activeRosterNumberMap = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const p of activeTeam?.players ?? []) {
+      if (typeof p.jerseyNumber === 'number') {
+        map.set(p.jerseyNumber, p.name);
+      }
+    }
+    return map;
+  }, [activeTeam]);
 
   const visibleJerseys = useMemo(() => {
     const base =
@@ -187,7 +205,7 @@ export function RetiredJerseysPanel({
             >
               {sortedTeams.map((t) => (
                 <option key={t.id} value={t.id} style={{ background: '#0a0e1a', color: '#f8fafc' }}>
-                  {t.abbr} — {t.name}
+                  {t.abbr} — {t.name} ({teamRetiredCountMap.get(t.id) ?? 0}명)
                 </option>
               ))}
             </select>
@@ -415,14 +433,19 @@ export function RetiredJerseysPanel({
           {/* 0~99 Jersey Number Lock Map for Active Team */}
           {activeTeam && (
             <div className="panel" style={{ borderTop: '3px solid #38bdf8' }}>
-              <div className="panel-header" style={{ justifyContent: 'space-between' }}>
+              <div className="panel-header" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                 <h3 className="panel-title">
                   <Lock size={14} color="#38bdf8" />
                   {activeTeam.abbr} 영구결번 번호판 맵 (0~99)
                 </h3>
-                <span className="badge badge-amber font-mono">
-                  봉인 {teamRetiredList.length}개
-                </span>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <span className="badge badge-amber font-mono">
+                    봉인 {teamRetiredList.length}개
+                  </span>
+                  <span className="badge badge-sky font-mono" title="신인 드래프트 · FA · 트레이드 영입 시 영구결번 및 #6 자동 제외">
+                    충돌방지 ON
+                  </span>
+                </div>
               </div>
               <div className="panel-body">
                 <div
@@ -435,36 +458,55 @@ export function RetiredJerseysPanel({
                 >
                   {Array.from({ length: 100 }, (_, num) => {
                     const entry = retiredNumberMap.get(num);
+                    const isLeagueRetired = !entry && num === 6;
+                    const activePlayerName = !entry && !isLeagueRetired ? activeRosterNumberMap.get(num) : undefined;
+                    const titleText = entry
+                      ? `#${num} ${entry.playerName} (${entry.retiredSeason} 구단 영구결번 · 클릭하여 확인)`
+                      : isLeagueRetired
+                        ? '#6 Bill Russell (NBA 전 구단 영구결번 · 신인/FA 자동 배정 제외)'
+                        : activePlayerName
+                          ? `#${num} ${activePlayerName} 현역 착용 중 (신규 헌액 클릭 시 자동 채움)`
+                          : `#${num} 사용 가능 (클릭 시 아래 헌액 폼 번호 자동 입력)`;
                     return (
                       <button
                         key={num}
                         type="button"
-                        title={
-                          entry
-                            ? `#${num} ${entry.playerName} (${entry.retiredSeason} 영구결번)`
-                            : `#${num} 사용 가능 (클릭 시 아래 헌액 폼 번호 자동 입력)`
-                        }
+                        title={titleText}
                         onClick={() => {
                           if (entry) {
                             setSpotlightId(entry.id);
-                          } else {
+                          } else if (!isLeagueRetired) {
                             setJerseyNumber(String(num));
                           }
                         }}
                         className="font-mono"
                         style={{
-                          cursor: 'pointer',
+                          cursor: isLeagueRetired ? 'not-allowed' : 'pointer',
                           padding: '4px 0',
                           borderRadius: 5,
                           fontSize: 10.5,
-                          fontWeight: entry ? 900 : 600,
+                          fontWeight: entry || isLeagueRetired ? 900 : activePlayerName ? 700 : 600,
                           background: entry
                             ? 'linear-gradient(135deg, rgba(253,185,39,0.34), rgba(217,119,6,0.28))'
-                            : 'rgba(15,23,42,0.7)',
+                            : isLeagueRetired
+                              ? 'linear-gradient(135deg, rgba(56,189,248,0.28), rgba(2,132,199,0.24))'
+                              : activePlayerName
+                                ? 'rgba(74, 222, 128, 0.14)'
+                                : 'rgba(15,23,42,0.7)',
                           border: entry
                             ? '1px solid #fdb927'
-                            : '1px solid rgba(148,163,184,0.14)',
-                          color: entry ? '#fef08a' : '#64748b',
+                            : isLeagueRetired
+                              ? '1px solid #38bdf8'
+                              : activePlayerName
+                                ? '1px solid rgba(74, 222, 128, 0.55)'
+                                : '1px solid rgba(148,163,184,0.14)',
+                          color: entry
+                            ? '#fef08a'
+                            : isLeagueRetired
+                              ? '#bae6fd'
+                              : activePlayerName
+                                ? '#86efac'
+                                : '#64748b',
                         }}
                       >
                         {num}
@@ -472,8 +514,23 @@ export function RetiredJerseysPanel({
                     );
                   })}
                 </div>
-                <div style={{ fontSize: 10.5, color: '#94a3b8', marginTop: 8 }}>
-                  금색 번호는 영구결번 봉인 완료(클릭 시 레전드 확인), 빈 번호 클릭 시 신규 헌액 폼에 자동 입력됩니다.
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: 10,
+                    flexWrap: 'wrap',
+                    fontSize: 10.5,
+                    color: '#94a3b8',
+                    marginTop: 8,
+                    alignItems: 'center',
+                  }}
+                >
+                  <span><strong style={{ color: '#fde68a' }}>■ 금색</strong>: 구단 영구결번</span>
+                  <span><strong style={{ color: '#7dd3fc' }}>■ 하늘색 #6</strong>: NBA 전 구단 봉인</span>
+                  <span><strong style={{ color: '#86efac' }}>■ 녹색</strong>: 현역 로스터 착용 ({activeRosterNumberMap.size}명)</span>
+                </div>
+                <div style={{ fontSize: 10.5, color: '#64748b', marginTop: 4 }}>
+                  신인 드래프트 · FA · 트레이드 영입 시 영구결번과 #6, 현역 중복 번호는 자동으로 제외 배정됩니다.
                 </div>
               </div>
             </div>

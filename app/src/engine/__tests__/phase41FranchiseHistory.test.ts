@@ -185,7 +185,7 @@ describe('Phase 41: Franchise History Archive & Retired Jerseys Tab Separation',
       nbaCup: st.nbaCup,
     });
 
-    expect(profile.retiredJerseyCount).toBe(4); // Kobe, Magic, Kareem + Luka #77
+    expect(profile.retiredJerseyCount).toBe(9); // 8 seeded LAL legends + Luka #77
     expect(profile.keyMoments.some((m) => m.category === 'jersey' && m.title.includes('#77'))).toBe(true);
     expect(profile.keyMoments.some((m) => m.category === 'ceremony')).toBe(true);
   });

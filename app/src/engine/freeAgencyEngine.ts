@@ -18,6 +18,8 @@ import type {
 } from '../types/game';
 import { addDaysIso, computeTeamOvr, formatMillions, formatMoney } from '../utils/format';
 import { buildFaTradeRestriction, evaluatePlayerMaxTier } from './cbaRulesEngine';
+import { assignJerseyNumberForTeam } from './jerseyNumberEngine';
+import { createInitialLeagueRecordsState } from './recordsEngine';
 import {
   countOwnedPicksInSlot,
   getTeamLiveStance,
@@ -817,6 +819,14 @@ export function finalizeFaSigningOnState(params: {
     ],
   };
 
+  const jerseyRes = assignJerseyNumberForTeam({
+    player: newPlayer,
+    teamId: team.id,
+    existingRoster: team.players,
+    leagueRecords: createInitialLeagueRecordsState(),
+  });
+  newPlayer.jerseyNumber = jerseyRes.jerseyNumber;
+
   team.players.push(newPlayer);
   team.payroll = team.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
   team.teamOvr = computeTeamOvr(team.players);
@@ -1150,7 +1160,17 @@ export function applySignAndTrade(params: {
 
   recTeam.players = recTeam.players.filter((p) => !outIdSet.has(p.id));
   if (recTeam.starterIds) recTeam.starterIds = recTeam.starterIds.filter((id) => !outIdSet.has(id));
-  origTeam.players.push(...outPlayers);
+  const baseRecordsForSt = createInitialLeagueRecordsState();
+  for (const op of outPlayers) {
+    const jRes = assignJerseyNumberForTeam({
+      player: op,
+      teamId: origTeam.id,
+      existingRoster: origTeam.players,
+      leagueRecords: baseRecordsForSt,
+    });
+    op.jerseyNumber = jRes.jerseyNumber;
+    origTeam.players.push(op);
+  }
 
   for (const pk of proposal.sendPicks) {
     const srcBucket = pk.round === '1R' ? recTeam.picks.firstRound : recTeam.picks.secondRound;

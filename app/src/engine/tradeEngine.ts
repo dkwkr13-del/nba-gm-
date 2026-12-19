@@ -21,6 +21,8 @@ import {
   getTeamTradeCashStatus,
 } from './cbaRulesEngine';
 import { buildTeamGmProfile, computeGmTradeModifiers } from './gmTendencyEngine';
+import { assignJerseyNumberForTeam } from './jerseyNumberEngine';
+import { createInitialLeagueRecordsState } from './recordsEngine';
 import {
   computePickValueMultiplier,
   createStructuredPickObligation,
@@ -1051,6 +1053,13 @@ export function applyMultiTeamTrade(
       },
       ...(mv.player.contractHistory ?? []),
     ];
+    const jerseyRes = assignJerseyNumberForTeam({
+      player: mv.player,
+      teamId: dst.id,
+      existingRoster: dst.players,
+      leagueRecords: createInitialLeagueRecordsState(),
+    });
+    mv.player.jerseyNumber = jerseyRes.jerseyNumber;
     dst.players.push(mv.player);
     if (!mv.player.isTwoWay) {
       dst.payroll += mv.player.salary;

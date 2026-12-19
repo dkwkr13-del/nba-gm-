@@ -383,6 +383,27 @@ export function PlayerProfileModal({ playerId, onClose }: PlayerProfileModalProp
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {typeof activePlayer?.jerseyNumber === 'number' && (
+                  <span
+                    id="player-profile-jersey-number"
+                    className="font-mono"
+                    title={`등번호 #${activePlayer.jerseyNumber} (영구결번 및 #6 자동 충돌 방지)`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '2px 8px',
+                      borderRadius: 6,
+                      fontSize: 15,
+                      fontWeight: 900,
+                      background: 'rgba(253, 185, 39, 0.16)',
+                      border: '1px solid rgba(253, 185, 39, 0.5)',
+                      color: '#fde68a',
+                    }}
+                  >
+                    #{activePlayer.jerseyNumber}
+                  </span>
+                )}
                 <h2 className="panel-title" style={{ fontSize: 22 }}>
                   {displayName}
                 </h2>

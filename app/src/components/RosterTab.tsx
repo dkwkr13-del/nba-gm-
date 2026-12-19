@@ -238,17 +238,40 @@ export function RosterTab() {
                       onClick={() => setSelectedPlayerId(p.id)}
                     >
                       <td>
-                        <button
-                          className="player-link"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedPlayerId(p.id);
-                            openPlayerProfile(p.id);
-                          }}
-                          title="선수 스카우팅 카드 · 계약 히스토리 열기"
-                        >
-                          {p.name}
-                        </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          {typeof p.jerseyNumber === 'number' && (
+                            <span
+                              className="font-mono"
+                              title={`등번호 #${p.jerseyNumber} (구단 영구결번 및 #6 자동 충돌 방지 적용)`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                minWidth: 26,
+                                padding: '1px 5px',
+                                borderRadius: 5,
+                                fontSize: 11,
+                                fontWeight: 800,
+                                background: 'rgba(253, 185, 39, 0.12)',
+                                border: '1px solid rgba(253, 185, 39, 0.34)',
+                                color: '#fde68a',
+                              }}
+                            >
+                              #{p.jerseyNumber}
+                            </span>
+                          )}
+                          <button
+                            className="player-link"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedPlayerId(p.id);
+                              openPlayerProfile(p.id);
+                            }}
+                            title="선수 스카우팅 카드 · 계약 히스토리 열기"
+                          >
+                            {p.name}
+                          </button>
+                        </div>
                         <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{p.contract}</div>
                       </td>
                       <td>

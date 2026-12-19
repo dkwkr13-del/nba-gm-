@@ -351,10 +351,16 @@ import {
 } from '../engine/newsEngine';
 import {
   createInitialLeagueRecordsState,
+  migrateLeagueRecordsSeededJerseys,
   retireFranchiseJersey,
   updateRecordsFromGameResult,
   updateTeamSeasonWinsRecord,
 } from '../engine/recordsEngine';
+import {
+  applyCollisionFreeJerseyNumber,
+  ensureLeagueJerseyNumbers,
+  resolveJerseyCollisionsAfterRetirement,
+} from '../engine/jerseyNumberEngine';
 import {
   applyExtensionSigning,
   parsePlayerContractSchedule,
@@ -392,7 +398,7 @@ const initialData = rawLeagueData as unknown as LeagueDataFile;
 const HYDRATED_DRAFT_2027 = hydrateDraftClassArchetypes(initialData.draft2027, 2027, { respectDocCodes: true });
 
 function cloneInitialTeams(): Team[] {
-  return structuredClone(initialData.teams).map((t) => ({
+  const cloned = structuredClone(initialData.teams).map((t) => ({
     ...t,
     wins: 0,
     losses: 0,
@@ -405,6 +411,7 @@ function cloneInitialTeams(): Team[] {
     streak: 0,
     last10: [],
   }));
+  return ensureLeagueJerseyNumbers(cloned, createInitialLeagueRecordsState());
 }
 
 function cloneInitialFAs(): FreeAgent[] {
@@ -1946,6 +1953,7 @@ function executeSingleDraftPick(
     waiveTwoWayPlayerId?: string;
     seasonStartYear?: number;
     refreshTradeOffers?: boolean;
+    leagueRecords?: LeagueRecordsState | null;
   }
 ): { teams: Team[]; offseason: OffseasonState; log: string } {
   const nextTeams = structuredClone(teams);
@@ -2001,7 +2009,7 @@ function executeSingleDraftPick(
     });
     team.stashedRights = [...(team.stashedRights ?? []), stashed];
   } else {
-    const newPlayer = prospectToPlayer(chosen, team.abbr, pickNumber, offseason.draftYear, sal, effectiveContract);
+    const rawNewPlayer = prospectToPlayer(chosen, team.abbr, pickNumber, offseason.draftYear, sal, effectiveContract);
 
     if (effectiveContract === 'two_way') {
       if (tw.length >= 3) {
@@ -2021,6 +2029,12 @@ function executeSingleDraftPick(
       }
     }
 
+    const { player: newPlayer } = applyCollisionFreeJerseyNumber({
+      player: rawNewPlayer,
+      teamId: team.id,
+      existingRoster: team.players,
+      leagueRecords: options?.leagueRecords ?? createInitialLeagueRecordsState(),
+    });
     team.players.push(newPlayer);
     team.payroll = team.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0) + team.deadCap;
     team.teamOvr = computeTeamOvr(team.players);
@@ -2617,7 +2631,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return;
     }
 
-    const newPlayer: Player = {
+    const rawNewPlayer: Player = {
       id: `${team.abbr.toLowerCase()}-${fa.id}`,
       name: fa.name,
       pos: fa.pos,
@@ -2637,6 +2651,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       injury: null,
     };
 
+    const { player: newPlayer, assignment: jerseyAssign } = applyCollisionFreeJerseyNumber({
+      player: rawNewPlayer,
+      teamId: team.id,
+      existingRoster: team.players,
+      leagueRecords: state.leagueRecords,
+    });
+
     const nextPlayers = [...team.players, newPlayer];
     const nextTeam: Team = {
       ...team,
@@ -2649,11 +2670,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
     nextTeams[teamIdx] = nextTeam;
 
     const nextFAs = state.freeAgents.filter((f) => f.id !== faId);
+    const jerseyNote = jerseyAssign.reassigned
+      ? ` · 등번호 #${jerseyAssign.jerseyNumber} 자동 배정 (${jerseyAssign.reason ?? '충돌 회피'})`
+      : ` · 등번호 #${jerseyAssign.jerseyNumber}`;
     const log: ActivityLog = {
       id: `log-sign-${Date.now()}`,
       date: state.currentDate,
       type: 'signing',
-      message: `${fa.name} (${fa.pos}, OVR ${fa.ovr}) 영입 — ${contractLabel} (${formatMoney(newPlayer.salary)})`,
+      message: `${fa.name} (${fa.pos}, OVR ${fa.ovr}) 영입 — ${contractLabel} (${formatMoney(newPlayer.salary)})${jerseyNote}`,
     };
 
     const faNews = generateFaSigningNews({
@@ -3064,7 +3088,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     const contractLabel = `1yr/DPE (${state.season})`;
-    const newPlayer: Player = {
+    const rawNewPlayer: Player = {
       id: `${team.abbr.toLowerCase()}-dpe-${fa.id}`,
       name: fa.name,
       pos: fa.pos,
@@ -3094,6 +3118,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       ],
     };
 
+    const { player: newPlayer } = applyCollisionFreeJerseyNumber({
+      player: rawNewPlayer,
+      teamId: team.id,
+      existingRoster: team.players,
+      leagueRecords: state.leagueRecords,
+    });
     const nextPlayers = [...team.players, newPlayer];
     const nextTeam: Team = {
       ...team,
@@ -3114,7 +3144,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       id: `log-dpe-sign-${Date.now()}`,
       date: state.currentDate,
       type: 'signing',
-      message: `🏥 [DPE 영입] ${fa.name} (${fa.pos}, OVR ${fa.ovr}) — 1년 ${formatMoney(offerSalary)} 계약 완료 (DPE 소진)`,
+      message: `🏥 [DPE 영입] #${newPlayer.jerseyNumber} ${fa.name} (${fa.pos}, OVR ${fa.ovr}) — 1년 ${formatMoney(offerSalary)} 계약 완료 (DPE 소진)`,
     };
     const faNews = generateFaSigningNews({
       playerName: fa.name,
@@ -3132,7 +3162,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       freeAgents: nextFAs,
       newsFeed: mergeNewsUpdates(state.newsFeed, faNews),
       logs: [log, ...state.logs].slice(0, 200),
-      toast: { message: `🏥 DPE 예외조항으로 ${fa.name} 1년 계약 체결 완료!`, tone: 'success' },
+      toast: { message: `🏥 DPE 예외조항으로 #${newPlayer.jerseyNumber} ${fa.name} 1년 계약 체결 완료!`, tone: 'success' },
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
     return true;
@@ -3162,7 +3192,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       ? `10일 하드십 (${check.nextStint}차 · ~${check.expiresDate})`
       : `10일 단기 (${check.nextStint}차 · ~${check.expiresDate})`;
 
-    const newPlayer: Player = {
+    const rawNewPlayer: Player = {
       id: `${team.abbr.toLowerCase()}-10d-${fa.id}`,
       name: fa.name,
       pos: fa.pos,
@@ -3200,6 +3230,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       ],
     };
 
+    const { player: newPlayer } = applyCollisionFreeJerseyNumber({
+      player: rawNewPlayer,
+      teamId: team.id,
+      existingRoster: team.players,
+      leagueRecords: state.leagueRecords,
+    });
     const nextPlayers = [...team.players, newPlayer];
     const pKey = getTenDayPlayerKey(fa.name);
     const nextHistory = {
@@ -6127,7 +6163,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       team.players = team.players.filter((p) => p.id !== waiveTwoWayPlayerId);
     }
 
-    const rookie = prospectToPlayer(
+    const rawRookie = prospectToPlayer(
       prospect,
       team.abbr,
       0,
@@ -6135,6 +6171,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       state.cba.twoWaySalary,
       'two_way'
     );
+    const { player: rookie } = applyCollisionFreeJerseyNumber({
+      player: rawRookie,
+      teamId: team.id,
+      existingRoster: team.players,
+      leagueRecords: state.leagueRecords,
+    });
     team.players.push(rookie);
     team.teamOvr = computeTeamOvr(team.players);
 
@@ -6148,7 +6190,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       id: `log-udfa-${Date.now()}`,
       date: state.currentDate,
       type: 'signing',
-      message: `[UDFA 투웨이 영입] ${team.abbr} — 언드래프트 신인 ${prospect.name} (${prospect.pos}) 투웨이 계약 체결`,
+      message: `[UDFA 투웨이 영입] ${team.abbr} — 언드래프트 신인 #${rookie.jerseyNumber} ${prospect.name} (${prospect.pos}) 투웨이 계약 체결`,
     };
 
     set({
@@ -7258,7 +7300,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
         : generateSeasonSchedule(teams, yr * 100 + 7, yr);
       const restoredCup =
         snap.state.nbaCup ?? reconstructNbaCupFromSchedule(snap.state.season, teams, restoredSchedule, yr);
-      const staffTeams = teams.map((t) => ensureTeamLockerProfile(ensureTeamStaff(t)));
+      const restoredLeagueRecords = migrateLeagueRecordsSeededJerseys(
+        snap.state.leagueRecords ?? createInitialLeagueRecordsState()
+      );
+      const staffTeams = ensureLeagueJerseyNumbers(
+        teams.map((t) => ensureTeamLockerProfile(ensureTeamStaff(t))),
+        restoredLeagueRecords
+      );
       const restoredUserTeam = staffTeams.find((t) => t.id === snap.state.userTeamId);
       const restoredFrontOffice =
         snap.state.frontOffice ??
@@ -7366,7 +7414,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           (restoredUserTeam ? createInitialBusinessState(restoredUserTeam) : null),
         gmCareer: snap.state.gmCareer ?? createInitialGmCareerState(),
         preseasonReport: snap.state.preseasonReport ?? null,
-        leagueRecords: snap.state.leagueRecords ?? createInitialLeagueRecordsState(),
+        leagueRecords: restoredLeagueRecords,
         newsFeed:
           snap.state.newsFeed ??
           createInitialNewsFeed(staffTeams, snap.state.userTeamId, snap.state.season, snap.state.currentDate),
@@ -7576,7 +7624,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!destTeam) return false;
 
     const rookieSal = getRookieScaleSalary(Math.max(1, Math.min(30, input.targetDraftRank ?? 1)));
-    const newPlayer = prospectToPlayer(prospect, destTeam.abbr, 1, draftYear, rookieSal, 'rookie_scale_1r');
+    const rawNewPlayer = prospectToPlayer(prospect, destTeam.abbr, 1, draftYear, rookieSal, 'rookie_scale_1r');
+    const { player: newPlayer } = applyCollisionFreeJerseyNumber({
+      player: rawNewPlayer,
+      teamId: destTeam.id,
+      existingRoster: destTeam.players,
+      leagueRecords: state.leagueRecords,
+    });
     newPlayer.contractHistory = [
       {
         season: state.season,
@@ -8737,10 +8791,28 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentDate: state.currentDate,
     });
 
+    const collisionRes = resolveJerseyCollisionsAfterRetirement({
+      team: userTeam,
+      retiredNumber: res.added.jerseyNumber,
+      honoreePlayerId: res.added.playerId,
+      leagueRecords: res.state,
+    });
+    const nextTeams =
+      collisionRes.reassignments.length > 0
+        ? state.teams.map((t) => (t.id === userTeam.id ? collisionRes.team : t))
+        : state.teams;
+    const extraLogs: ActivityLog[] = collisionRes.reassignments.map((r, idx) => ({
+      id: `log-jersey-reassign-${Date.now()}-${idx}`,
+      date: state.currentDate,
+      type: 'system',
+      message: `👕 [등번호 자동 충돌 방지] ${userTeam.abbr} ${r.playerName}: #${r.previousNumber} → #${r.newNumber} (${r.reason})`,
+    }));
+
     set({
+      teams: nextTeams,
       leagueRecords: res.state,
       activeCeremony: jerseyCeremony,
-      logs: [log, ...state.logs].slice(0, 200),
+      logs: [log, ...extraLogs, ...state.logs].slice(0, 200),
       inbox: [inboxMsg, ...state.inbox].slice(0, 80),
       toast: {
         message: `🏛️ ${userTeam.abbr} #${res.added.jerseyNumber} ${res.added.playerName} 영구결번 세리머니가 시작됩니다!`,

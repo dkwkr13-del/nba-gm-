@@ -314,6 +314,8 @@ export interface PoisonPillInfo {
 export interface Player {
   id: string;
   name: string;
+  /** Phase 42-C: 선수 등번호 (0..99 · 구단 영구결번 및 팀 내 중복 자동 충돌 방지 연동) */
+  jerseyNumber?: number;
   pos: string;
   age: number;
   /** NBA 공식 연차 (Years of Service: 0 = 루키) */
