@@ -33,11 +33,11 @@ function aiVal0(t, p, mo) {
 function isCore(t, p) { if (isRight(p)) return false; const ev = q => freshRight(q) && typeof aiView === 'function' ? aiView(t, q).est : q.est, top = G.teams[t].slice().sort((a, b) => ev(b) - ev(a)).slice(0, 2);   /* 방금 지명한 신인은 그 팀 자체 관측으로 비교(우리 스카우트 추정 아님) */ return top.includes(p) || (teamMode(t) === 'rebuild' && p.age <= 23 && p.est >= 74) || (typeof AIPL_ON !== 'undefined' && AIPL_ON && typeof plRebuilding === 'function' && plRebuilding(t) && p.age <= 23 && p.est >= 66 && aiView(t, p).ceil >= 82); }   /* 리빌딩·탱킹 팀은 자체 스카우팅이 천장 높게 보는 젊은 선수도 핵심으로 본다 */
 const csOf = d => [Math.max(0, +(d && d.cs && d.cs[0]) || 0), Math.max(0, +(d && d.cs && d.cs[1]) || 0)];   /* [우리가 보내는 현금, 받는 현금] ($M, 룰_트레이드FA §78-E) */
 const prOf = d => { const o = {}; for (const id of (d && d.gp) || []) if (d.pr && d.pr[id]) o[id] = { n: +d.pr[id].n, fb: d.pr[id].fb }; return o; };   /* 우리가 보내는 지명권에 붙인 보호 조건(아래 protErr) */
-const DC = d => ({ give: (d.give || []).slice(), get: (d.get || []).slice(), gp: (d.gp || []).slice(), tp: (d.tp || []).slice(), cs: csOf(d), pr: prOf(d) });
-const dealHas = (d, s) => s === 'give' ? d.give.length + (d.gp || []).length + (csOf(d)[0] > 0) : d.get.length + (d.tp || []).length + (csOf(d)[1] > 0);
-const dealSig = d => d ? [d.give, d.get, d.gp || [], d.tp || []].map(a => a.map(String).sort().join(',')).join('|') + '|' + csOf(d).map(x => x.toFixed(3)).join(',') + (Object.keys(prOf(d)).length ? '|' + Object.entries(prOf(d)).sort().map(([k, v]) => k + v.n + v.fb).join(',') : '') : '';
-const sideStr = (d, s) => [...(s === 'give' ? d.give : d.get).map(id => { const p = findPlayer(id); return p ? p.name : '?'; }), ...((s === 'give' ? d.gp : d.tp) || []).map(id => pickName(id, true) + (s === 'give' ? protTxt(prOf(d)[id]) : '')), ...(csOf(d)[s === 'give' ? 0 : 1] > 0 ? ['현금 ' + fmtC(csOf(d)[s === 'give' ? 0 : 1])] : [])].join(', ') || '없음';
-const legalD = (d, T) => { const pr = prOf(d); for (const id in pr) { const e = protErr(me(), pickById(id), pr[id], d.gp); if (e) return { ok: false, msg: e }; } return tradeLegal(me(), d.give, T, d.get, d.gp || [], d.tp || [], csOf(d)); };
+const DC = d => ({ give: (d.give || []).slice(), get: (d.get || []).slice(), gp: (d.gp || []).slice(), tp: (d.tp || []).slice(), cs: csOf(d), pr: prOf(d), sw: (d.sw || []).map(x => ({ y: x.y, dir: x.dir })), swT: d.swT });   /* sw: 1R 스왑 권리(swap.js) — dir 'get' 우리가 받음 · 'give' 우리가 줌 */
+const dealHas = (d, s) => (s === 'give' ? d.give.length + (d.gp || []).length + (csOf(d)[0] > 0) : d.get.length + (d.tp || []).length + (csOf(d)[1] > 0)) + (d.sw || []).filter(x => x.dir === s).length;
+const dealSig = d => d ? [d.give, d.get, d.gp || [], d.tp || []].map(a => a.map(String).sort().join(',')).join('|') + '|' + csOf(d).map(x => x.toFixed(3)).join(',') + (Object.keys(prOf(d)).length ? '|' + Object.entries(prOf(d)).sort().map(([k, v]) => k + v.n + v.fb).join(',') : '') + ((d.sw || []).length ? '|sw' + d.sw.map(x => x.y + x.dir).sort().join(',') : '') : '';
+const sideStr = (d, s) => [...(s === 'give' ? d.give : d.get).map(id => { const p = findPlayer(id); return p ? p.name : '?'; }), ...((s === 'give' ? d.gp : d.tp) || []).map(id => pickName(id, true) + (s === 'give' ? protTxt(prOf(d)[id]) : '')), ...(csOf(d)[s === 'give' ? 0 : 1] > 0 ? ['현금 ' + fmtC(csOf(d)[s === 'give' ? 0 : 1])] : []), ...(typeof swName === 'function' ? (d.sw || []).filter(x => x.dir === s).map(x => swName(x, me(), d.swT)) : [])].join(', ') || '없음';
+const legalD = (d, T) => { const pr = prOf(d); for (const id in pr) { const e = protErr(me(), pickById(id), pr[id], d.gp); if (e) return { ok: false, msg: e }; } if ((d.sw || []).length && typeof swErr === 'function') { const e = swErr(me(), T, d.sw); if (e) return { ok: false, msg: e }; } return tradeLegal(me(), d.give, T, d.get, d.gp || [], d.tp || [], csOf(d)); };
 function fixC(c) { for (const k of ['deal', 'offer', 'last', 'tent']) if (c[k]) { c[k].gp = c[k].gp || []; c[k].tp = c[k].tp || []; c[k].cs = csOf(c[k]); } }
 const namesOf = ids => ids.map(id => { const p = findPlayer(id); return p ? p.name : '?'; }).join(', ') || '없음';
 
@@ -114,7 +114,8 @@ function tradeLegal(uT, give, aT, get, gp = [], tp = [], cs = [0, 0]) {   /* cs 
 // 상대 단장의 내부 평가 (숨은 값 — 화면 노출 금지)
 function tradeView(c, deal) {
   const gm = G.people[c.who], e = withProt(prOf(deal), () => aiTradeEval(c.team, deal.give.map(findPlayer), deal.get.map(findPlayer), deal.gp || [], deal.tp || [])), rv = c.hid.rival;   /* 보호 조건이 붙은 픽은 그 조건으로 가치 평가 */
-  { const cs = csOf(deal); e.gain += CASH_V * (cs[0] - cs[1]) / price(G.year); }   /* 현금: 받는 돈은 +, 내는 돈은 − (연봉 부담과 같은 비율, market.js 연봉 덜기와 같음) */
+  { const cs = csOf(deal); e.gain += CASH_V * (cs[0] - cs[1]) / price(G.year); }
+  if ((deal.sw || []).length && typeof swGain === 'function') e.gain += swGain(c.team, deal, me());   /* 1R 스왑 권리(swap.js) */   /* 현금: 받는 돈은 +, 내는 돈은 − (연봉 부담과 같은 비율, market.js 연봉 덜기와 같음) */
   let need = e.need + memOf(gm.id, 'trade_lowball').length * 1.5 - (c.hid.bonus || 0); if (rv) need = Math.max(need, rv.gain + .5);   // 다른 구단의 실제 제안보다 나아야 함
   const own = c.hid.own && c.hid.own === dealSig(deal); return Object.assign(e, { need, ok: own || e.gain >= need });
 }
@@ -137,11 +138,11 @@ function newTradeConv(t, give, get, msgId, theirs, gp = [], tp = [], cs = [0, 0]
   if (typeof AIPL_ON !== 'undefined' && AIPL_ON && typeof aiPlan === 'function' && PL_SAY[aiPlan(t)]) L.push(PL_SAY[aiPlan(t)]);
   say1(c, 'them', L.join(' ')); G.convs.push(c); return c;
 }
-function openTradeTalk(t, give, get, gp = [], tp = [], cs = [0, 0], pr = {}) {   // 트레이드 화면에서 협상 시작/재개
-  ensureTalk(); const old = G.convs.find(c => c.topic === 'trade' && c.team === t && c.st !== 'closed'), nd = DC({ give, get, gp, tp, cs, pr });
-  if (old) { fixC(old); if ((give.length || get.length || gp.length || tp.length || csOf(nd)[0] > 0 || csOf(nd)[1] > 0) && dealSig(nd) !== dealSig(old.deal)) { old.deal = nd; if (old.st === 'tentative') { old.st = 'open'; old.tent = null; say1(old, 'sys', '조건을 고쳐서 합의 직전 상태가 풀렸습니다. 새 조건은 다시 제안해야 합니다.'); } } return old; }
+function openTradeTalk(t, give, get, gp = [], tp = [], cs = [0, 0], pr = {}, sw = []) {   // 트레이드 화면에서 협상 시작/재개
+  ensureTalk(); const old = G.convs.find(c => c.topic === 'trade' && c.team === t && c.st !== 'closed'), nd = DC({ give, get, gp, tp, cs, pr, sw, swT: t });
+  if (old) { fixC(old); if ((give.length || get.length || gp.length || tp.length || csOf(nd)[0] > 0 || csOf(nd)[1] > 0 || sw.length) && dealSig(nd) !== dealSig(old.deal)) { old.deal = nd; if (old.st === 'tentative') { old.st = 'open'; old.tent = null; say1(old, 'sys', '조건을 고쳐서 합의 직전 상태가 풀렸습니다. 새 조건은 다시 제안해야 합니다.'); } } return old; }
   if (G.phase === 'reg' && G.flags.deadlinePassed) return null; if (G.phase === 'po' || (G.phase === 'draft' && (!G.draft || G.draft.done))) return null;
-  const c = newTradeConv(t, give, get, null, false, gp, tp, cs); if (c && Object.keys(prOf(nd)).length) { c.deal.pr = prOf(nd); if (c.hid.rival && typeof rivalFor === 'function') c.hid.rival = rivalFor(c); } return c;
+  const c = newTradeConv(t, give, get, null, false, gp, tp, cs); if (c && sw.length) { c.deal.sw = nd.sw; c.deal.swT = t; } if (c && Object.keys(prOf(nd)).length) { c.deal.pr = prOf(nd); if (c.hid.rival && typeof rivalFor === 'function') c.hid.rival = rivalFor(c); } return c;
 }
 
 // ── 가능한 행동 ──
@@ -279,6 +280,7 @@ function cmdTrade(c, gm) {
   const gS = sideStr(t, 'give'), tS = sideStr(t, 'get'); protApply(prOf(t), lg.kg.map(k => k.id));   /* 보호 조건 확정 */
   for (const k of lg.kg) { k.own = aT; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[aT]} 이동`; } for (const k of lg.kt) { k.own = uT; k.note = (k.note ? k.note + ' · ' : '') + `${dateStr()} 트레이드로 ${ABBR[uT]} 이동`; }
   if (lg.cU > 0) cashMove(uT, aT, lg.cU); if (lg.cA > 0) cashMove(aT, uT, lg.cA);
+  if ((t.sw || []).length && typeof swApply === 'function') swApply(uT, aT, t);
   if (typeof curPickPush === 'function') curPickPush(); if (G.phase === 'draft' && typeof dtNoteTrade === 'function') dtNoteTrade(uT, aT, lg, 'user');
   assignRoles(uT); assignRoles(aT); say(`트레이드: ${gS} ↔ ${tS} (${ABBR[aT]})`, 'trade');
   G.tradeLog = G.tradeLog || []; G.tradeLog.push({ d: dateStr(), y: G.year, with: aT, give: gS.split(', '), get: tS.split(', '), conv: c.id, turns: c.turns.length, cash: lg.cU > 0 || lg.cA > 0 ? [lg.cU, lg.cA] : undefined });

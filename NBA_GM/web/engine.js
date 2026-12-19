@@ -294,10 +294,10 @@ function makeClass(year) {
        실제 예: 앤서니 베넷·하심 타비트(1·2순위), 그렉 오든(부상). 공개 관측(상한·현재)은 그대로라 드래프트 전에는 보이지 않는다. 해시라 주 난수열 불변 */
     if (ceil >= 77 && hrand('tbust', year, hk) < (ceil >= 82 ? .08 : .10)) { const ref = raw > TB_KNEE ? TB_KNEE + (raw - TB_KNEE) * TB_SLOPE : raw; peak = Math.min(peak, ref + 1.5 * hrand('tbusta', year, hk) - .5); }   /* 기준 = 기본 압축값의 입단 OVR(압축 상수를 바꿔도 정점은 그대로 — rookiebal B0) */
     const sig = P.EST_SIG[age] + (overseas ? 2 : 0);
-    const ec = ceil + (gauss(0, sig) + gauss(0, 5)) * P.BOARD_NZ, en = now + gauss(0, sig * .6);   /* 공개 빅보드 = 30개 구단 관측의 합의라 한 구단 관측(scouting.js aiView, 오차 sig×0.33~0.6)보다 나쁘지 않다(예전엔 오차가 훨씬 커서 빅보드만 따르는 1~3순위가 4~10순위보다 못했다) */
+    const vis = BOARD_DEV * nrmH('dev', year, hk) * 4, ec = ceil + vis + (gauss(0, sig) + gauss(0, 5)) * P.BOARD_NZ, en = now + gauss(0, sig * .6);   /* 공개 빅보드 = 30개 구단 관측의 합의라 한 구단 관측(scouting.js aiView, 오차 sig×0.33~0.6)보다 나쁘지 않다(예전엔 오차가 훨씬 커서 빅보드만 따르는 1~3순위가 4~10순위보다 못했다) */
     const board = .5 * ec + .35 * en + .15 * (en + (age - 20) * 2.5) - (age - 20) * (P.BOARD_AGE || 0);
     const lat = rnd() < .22 ? uni(.04, .09) : 0;
-    pool.push({ id, name: mkName(), age, ovr: now, peak, tc: ceil, sig, dp: dname, arch, arch2, est: en, estCeil: ec, board, en0: en, usgVis: usgCeil(peak, arch) - lat * .3, uo: peak, latent: lat,
+    pool.push({ id, name: mkName(), age, ovr: now, peak, tc: ceil + vis, sig, dp: dname, arch, arch2, est: en, estCeil: ec, board, en0: en, usgVis: usgCeil(peak, arch) - lat * .3, uo: peak, latent: lat,
       ts: .555 + (peak - 78) * .002 + gauss(0, .02), medH, draftYear: year, team: null, sal: 0, years: 0, rookie: false, hist: [], flag: [], avail: 1, overseas, maxOvr: now, pick: null,
       usg: 0, mpg: 0, ppg: 0, lastPpg: null, lastUsg: null, lastMpg: null, roleBoost: 0, ss: null, mood: 70, m: 1 });
     const q = pool[pool.length - 1]; q.gpos = genPos(q); if (overseas) natName(q, year, hk);
@@ -326,6 +326,9 @@ function makeFiller(t, ovr) {
    (4시드 × 15시즌: 30세 −0.26·32세 −0.62·33세 −0.79 — 표 −0.5·−1.0·−1.3). 리그 평균이 표와 같아지게 보정한 값이다 */
 const driftExp = a => a <= 22 ? 2.2 : a <= 25 ? 1.0 : a <= 26 ? .5 : a <= 28 ? 0 : a <= 29 ? -.3 : a <= 30 ? -.65 : a <= 31 ? -.95 : a <= 32 ? -1.25 : a <= 33 ? -1.6 : a <= 34 ? -2.0 : a <= 35 ? -2.4 : a <= 36 ? -3.1 : a <= 37 ? -3.8 : -4.8;
 const DEV_ADD = 3;
+/* 스카우트가 보는 숨은 발달(2026-12-19): 지명 뒤 발달 편차 N(0,4) 중 절반은 인터뷰·워크아웃·성장 추세로 30개 구단 합의(빅보드·관측 상한 tc)에 드러난다(늦게 피는 5%는 그대로 숨음).
+   될 선수가 더 높은 순번에 뽑혀 1~3순위 올스타 40% → 50%(실제 1989~2019 1순위 63%·2~3순위 40~45%), 5~10년차 2라운더 로스터 잔류 29% → 27%(실제 시작 로스터 22%·버클리 분석 약 20%) */
+const BOARD_DEV = .5;
 const TB_KNEE = P.RK_KNEE, TB_SLOPE = P.RK_SLOPE;   /* 숨은 버스트 정점 기준(입단 압축 기본값) */
 const TOP_ADD = 1.5;   /* 클래스 최상위(정점 80+)는 최대 +1.5(85+에서): 3시드 × 15시즌 1~3순위 올스타가 28%로 실제(1989~2019 1순위 63%)의 절반이었다. +2.5는 15시즌 뒤 85+ 42명·90+ 16명(실제 27·7)으로 불어서 1.5 + 스타 쇠퇴 강화로 85+ 34·90+ 11, 1~3순위 올스타 40% */
 /* 늦게 크는 선수(대기만성형, 2026-12-18): 약 8%는 개발 곡선이 2년 늦다 — 26세에 멈추지 않고 28세까지 크고, 24세에 정점이 2~5 더 열린다.
@@ -369,7 +372,8 @@ function grow(p, rb = 0, mrb = 0) {
   if (ls && a === 24 && !p.lbG) { p.lbG = 1; p.peak += 2 + 3 * hrand('lbla', p.id); }
   if (a <= 26 + ls) step = (p.peak - p.ovr) * fr + gauss(0, 1.0);
   else { const du = durable(p), ad = a - declineShift(p) - (du ? 4 : 0); let d = driftExp(Math.max(27, ad)); if (d < 0 && p.flag.includes('major_inj')) d *= 1.5;   /* 큰 부상 경험: 쇠퇴 ×1.5(§55) */
-    if (d < 0) d *= du ? .75 : clamp(1 + (p.ovr - 74) / 9, .6, 2.4);   /* 높은 곳에서 더 떨어진다(2026-12-18 긴 시즌 점검, 2026-12-19 강화: 32~34세 OVR 80+가 15시즌 뒤 20명 → 15명, 실제 시작 7~8명): OVR 74는 표 그대로, 80이면 ×1.67, 86이면 ×2.33, 87+ ×2.4(상한) — 일정 비율 하락이면 15시즌 뒤 32~34세 상위 30명이 실제보다 6 높았다(29~31세 대비 실제 −4.9, 게임 −1.3) */
+    if (d < 0) d *= du ? .75 : clamp(1 + (p.ovr - 74) / 9, .6, 2.4);
+    if (!du && ad >= 27 && ad <= 33) d -= .35 * clamp((p.ovr - 78) / 6, 0, 1);   /* 스타는 27세부터 조금씩(2026-12-19): 실제 2K 80+ 인원은 25~26세에 가장 많고 27세부터 줄어든다. 없을 때 15시즌 뒤 29~31세 상위 30명이 26~28세보다 높았다(86.1 대 83.6, 실제 82.5 대 83.3). 넣은 뒤(4시드) 85+ 42 → 34(시작 27), 90+ 16 → 9.6(시작 7), 32~34세 80+ 20 → 13 */   /* 높은 곳에서 더 떨어진다(2026-12-18 긴 시즌 점검, 2026-12-19 강화: 32~34세 OVR 80+가 15시즌 뒤 20명 → 15명, 실제 시작 7~8명): OVR 74는 표 그대로, 80이면 ×1.67, 86이면 ×2.33, 87+ ×2.4(상한) — 일정 비율 하락이면 15시즌 뒤 32~34세 상위 30명이 실제보다 6 높았다(29~31세 대비 실제 −4.9, 게임 −1.3) */
     /* 27세+: 해마다의 출렁임(z·부진한 오프시즌)은 누적되지 않고 0.6씩 이어지다 사라진다(AR(1), 2026-12-12). 평균 변화 = 나이 곡선 그대로,
        연간 변화 표준편차 = DRIFT_SD 그대로(z 표준편차 ×0.9). 종전 무작위 보행은 5시즌에 편차가 √5배로 쌓여 상위 꼬리가 부풀었다(85+ 52 → 73명, 8시드).
        인원 상한은 없다: 실제처럼 좋은 해·나쁜 해가 다음 해로 일부만 이어질 뿐이다. */
@@ -564,10 +568,10 @@ function lotteryOrder() {
   const r2 = []; for (let i = 0; i < order.length;) { let j = i; while (j + 1 < order.length && G.wins[order[j + 1]] === G.wins[order[i]]) j++; const g = order.slice(i, j + 1); r2.push(...g.slice(1), g[0]); i = j + 1; }
   return top.concat(order.filter(t => !grp[t])).concat(r2);
 }
-function draftSetup(cls) { G.draft = { cls, seq: lotteryOrder(), i: 0, log: [], salt: RNG.s >>> 0 }; { const H = lotHist(), Y = typeof draftYearNow === "function" ? draftYearNow() : 2027 + G.year; H[Y] = G.draft.seq.slice(0, 5); for (const y in H) if (+y < Y - 2) delete H[y]; } if (typeof resolveDraftPicks === 'function') resolveDraftPicks(G.draft); G.drafted = cls; }
+function draftSetup(cls) { G.draft = { cls, seq: typeof lotSeq === 'function' ? lotSeq() : lotteryOrder(), i: 0, log: [], salt: RNG.s >>> 0 }; { const H = lotHist(), Y = typeof draftYearNow === "function" ? draftYearNow() : 2027 + G.year; H[Y] = G.draft.seq.slice(0, 5); for (const y in H) if (+y < Y - 2) delete H[y]; } if (typeof resolveDraftPicks === 'function') resolveDraftPicks(G.draft); G.drafted = cls; }
 function draftApply(i, p) {
   const d = G.draft, t = d.seq[i]; p.team = t; p.rookie = true; p.pick = i + 1; p.drafted = true; p.sal = rookieSal(i + 1, G.year + 1); p.years = i < 30 ? 4 : r2Years(i + 1, p.id); if (i < 30 && typeof rookieContract === 'function') rookieContract(p, p.sal); else if (i >= 30) r2Contract(p, G.year + 1);
-  G.teams[t].push(p); if (G.picks && G.picks.some(k => k.cur)) { G.picks = G.picks.filter(k => !(k.cur && k.slot === i)); curPickVoid(id => id === curPickId(draftYearNow(), i)); } d.log.push({ n: i + 1, t, via: d.via ? d.via[i] : null, id: p.id, name: p.name, age: p.age, arch: p.arch, est: p.est, ec: p.estCeil }); if (typeof draftNote === 'function') draftNote(d.log[d.log.length - 1], p);
+  G.teams[t].push(p); if (typeof stOnDraft === 'function') stOnDraft(p, t); if (typeof smkOnPick === 'function') smkOnPick(i, p); if (G.picks && G.picks.some(k => k.cur)) { G.picks = G.picks.filter(k => !(k.cur && k.slot === i)); curPickVoid(id => id === curPickId(draftYearNow(), i)); } d.log.push({ n: i + 1, t, via: d.via ? d.via[i] : null, id: p.id, name: p.name, age: p.age, arch: p.arch, est: p.est, ec: p.estCeil }); if (typeof draftNote === 'function') draftNote(d.log[d.log.length - 1], p);
 }
 function aiPickAt(i) { if (typeof dtAIBefore === 'function') dtAIBefore(i); if (typeof aiPass === 'function' && aiPass(i)) { draftSlotPass(i, false); d_adv(); return; } const p = (typeof aiDraftChoice === 'function' && G.draft.seq[i] !== G.user ? aiDraftChoice(i) : null) || G.draft.cls.find(x => !x.drafted); draftApply(i, p); if (typeof dtRightsAI === 'function') dtRightsAI(i, p); d_adv(); }   // AI 구단 자체 보드 (scouting.js)
 function d_adv() { G.draft.i++; }

@@ -43,7 +43,7 @@ function wkAIPlan() {
   for (const [t, sl] of teams) { let n = 0; const want = sl.length ? WK_MAX - Math.floor(hrand('wkn', G.year, t) * 3) : 3;   // 지명권이 없는 구단은 미지명 영입용 3명
     const C = cls.slice(0, 60).map((p, i) => [p, i + 1]).filter(([, r]) => sl.length ? sl.some(s => r >= s - 3 && r <= s + 10) : r >= 30)
       .sort((a, b) => hrand('wkp', G.year, t, a[0].id) - hrand('wkp', G.year, t, b[0].id));
-    for (const [p] of C) { if (n >= want) break; if ((cnt[p.id] || 0) >= WK_PLAYER_MAX) continue; (ai[p.id] = ai[p.id] || []).push(t); cnt[p.id] = (cnt[p.id] || 0) + 1; n++; } }
+    for (const [p] of C) { if (n >= want) break; if ((cnt[p.id] || 0) >= WK_PLAYER_MAX || (typeof stAvoid === 'function' && stAvoid(t, p))) continue; (ai[p.id] = ai[p.id] || []).push(t); cnt[p.id] = (cnt[p.id] || 0) + 1; n++; } }
   W.ai = ai; return W;
 }
 const wkAICount = pid => { const W = wkAIPlan(); return W && W.ai ? (W.ai[pid] || []).length : 0; };
@@ -64,6 +64,7 @@ function wkInvite(pid) {
 }
 /* 에이전트 판단 (숨은 계산, 해시). 반환 null = 수락, 아니면 거절 사유 */
 function wkAgent(p, rank) {
+  if (typeof stAvoid === 'function' && stAvoid(G.user, p)) return { why: '에이전트가 우리 구단과는 워크아웃을 하지 않겠다고 통보했습니다(메디컬 자료도 주지 않는 구단 명단에 우리가 들어 있습니다).', cold: true };
   if (wkAICount(p.id) >= WK_PLAYER_MAX) return { why: `이미 ${WK_PLAYER_MAX}개 구단 워크아웃 일정이 잡혀 더 받지 않는다고 합니다(체력·일정 관리).` };
   const best = wkSlots(G.user)[0] || 61, gap = best - rank;
   if (rank <= 5 && gap > 8) return { why: '에이전트가 지명 예상 범위 밖 구단의 워크아웃은 받지 않겠다고 합니다. 상위 지명이 유력한 선수라 일정을 몇 구단으로 좁혔습니다.' };

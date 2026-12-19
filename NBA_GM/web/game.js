@@ -176,7 +176,7 @@ function endReg() {
 function finishSeasonIdle() {   // 무직(휴식) 시즌 말: 리그 기록·AI 정산·드래프트 준비만(우리 구단 평가 없음)
   const S = G.S, po = G.po, aw = awards(); G.awardsLast = aw; G.awardsLine = awardsLine(aw); if (typeof honorsSeason === 'function') honorsSeason(aw); G.champs.push({ y: seasonLabel(), t: po.champ });
   const wins = {}; for (let t = 0; t < 30; t++) wins[t] = S.rec[t][0]; G.labelsLast = labelsAndHist(wins); if (typeof finAIRest === 'function') finAIRest();
-  say(`🏆 ${seasonLabel()} 우승: ${teamName(po.champ)}`, 'hot'); refineScout(G.scout, .6); draftSetup(G.scout); G.scout = null; G.phase = 'draft'; G.t = 0; if (typeof curPickSync === 'function') curPickSync(); if (typeof cmbEnsure === 'function') cmbEnsure(); if (typeof wkFlush === 'function') wkFlush();
+  say(`🏆 ${seasonLabel()} 우승: ${teamName(po.champ)}`, 'hot'); refineScout(G.scout, .6); draftSetup(G.scout); G.scout = null; G.phase = 'draft'; G.t = 0; if (typeof smkSetup === 'function') smkSetup(); if (typeof curPickSync === 'function') curPickSync(); if (typeof cmbEnsure === 'function') cmbEnsure(); if (typeof wkFlush === 'function') wkFlush();
   if (typeof careerSeasonEnd === 'function') careerSeasonEnd(null);
 }
 /* 새 게임 시작(엔진 진입점, 2026-12-15): 화면이든 화면 없는 실행기(sim_node.js)든 이 함수 하나로 같은 게임을 만든다.
@@ -189,13 +189,13 @@ function newGame(user, seed, mode) {
 function poReveal() {
   const po = G.po;
   if (po.mode === 'day') {   // 경기별 진행: 하루에 진행 중인 시리즈마다 1경기
-    const r = po.ran, done = poPlayDay(); if (done === 'pause') return 'pause'; G.t = po.day; for (const s of done) say(`[${po.rounds[s.round]}] ${ABBR[s.w]} def. ${ABBR[s.l]} ${s.x}-${s.y}`, s.w === me() || s.l === me() ? 'hot' : 'news');
+    const r = po.ran, done = poPlayDay(); if (done === 'pause') return 'pause'; G.t = po.day; if (typeof lotTick === 'function') lotTick(); for (const s of done) say(`[${po.rounds[s.round]}] ${ABBR[s.w]} def. ${ABBR[s.l]} ${s.x}-${s.y}`, s.w === me() || s.l === me() ? 'hot' : 'news');
     if (po.ran > r) { G.poShown = po.ran; if (r === 3 && po.fmvp) say(`🏅 파이널 MVP: ${po.fmvp.n} (${ABBR[po.fmvp.t]}) — 파이널 평균 ${(po.fmvp.pts / po.fmvp.g).toFixed(1)}점 ${(po.fmvp.reb / po.fmvp.g).toFixed(1)}리바 ${(po.fmvp.ast / po.fmvp.g).toFixed(1)}어시`, 'hot'); if (po.ran >= 4) finishSeason(); }
     return; }
   const r = G.poShown; if (typeof poRound === 'function') poRound(r); const names = po.rounds[r];
   for (const s of po.series.filter(x => x.round === r)) say(`[${names}] ${ABBR[s.w]} def. ${ABBR[s.l]} ${s.x}-${s.y}`, s.w === me() || s.l === me() ? 'hot' : 'news');
   if (r === 3 && po.fmvp) say(`🏅 파이널 MVP: ${po.fmvp.n} (${ABBR[po.fmvp.t]}) — 파이널 평균 ${(po.fmvp.pts / po.fmvp.g).toFixed(1)}점 ${(po.fmvp.reb / po.fmvp.g).toFixed(1)}리바 ${(po.fmvp.ast / po.fmvp.g).toFixed(1)}어시`, 'hot');
-  G.poShown++; G.t = G.poShown; if (G.poShown >= 4) finishSeason();
+  G.poShown++; G.t = G.poShown; if (typeof lotTick === 'function') lotTick(); if (G.poShown >= 4) finishSeason();
 }
 function finishSeason() {
   if (G.user == null) { finishSeasonIdle(); return; }
@@ -211,7 +211,7 @@ function finishSeason() {
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 평가`, body: `성적 ${W}승 ${L}패 · ${r1}\n목표: ${G.goal.txt}\n구단주 반응: 신임이 ${dWords(res.dOwner)} — ${ownerWords(G.metrics.owner)}.` });
   if (G.over) { say('구단주가 GM 교체를 결정했습니다.', 'hot'); }
   if (typeof gmWarnSeason === 'function') gmWarnSeason(res);
-  refineScout(G.scout, .6); draftSetup(G.scout); G.scout = null; G.phase = 'draft'; G.t = 0; if (typeof curPickSync === 'function') curPickSync(); if (typeof cmbEnsure === 'function') cmbEnsure(); if (typeof wkFlush === 'function') wkFlush();
+  refineScout(G.scout, .6); draftSetup(G.scout); G.scout = null; G.phase = 'draft'; G.t = 0; if (typeof smkSetup === 'function') smkSetup(); if (typeof curPickSync === 'function') curPickSync(); if (typeof cmbEnsure === 'function') cmbEnsure(); if (typeof wkFlush === 'function') wkFlush();
   if (typeof careerSeasonEnd === 'function') careerSeasonEnd(res);
   addMsg({ from: '스카우트팀', title: '신인 드래프트가 열립니다', body: `우리 팀 지명 순번: ${G.draft.seq.map((t, i) => t === me() ? (i + 1) + '번' + (G.draft.via && G.draft.via[i] != null ? `(${ABBR[G.draft.via[i]]}에서 받은 픽)` : '') : null).filter(Boolean).join(', ') || '없음'}.${G.draft.pickEv && G.draft.pickEv.length ? '\n\n지명권 정산:\n' + G.draft.pickEv.join('\n') : ''}\n영입·계약 > 신인 드래프트에서 드래프트룸을 여세요.` });
 }
@@ -225,6 +225,7 @@ function draftUserPick(id) {
 }
 function draftRecommend() { const rem = G.draft.cls.filter(x => !x.drafted); return rem.slice().sort((a, b) => (.5 * b.estCeil + .5 * b.est) - (.5 * a.estCeil + .5 * a.est))[0]; }
 function draftFinish() {
+  if (typeof smkWrap === 'function') smkWrap();
   if (typeof dhSnap === 'function') dhSnap(); if (typeof scoutPurge === 'function') scoutPurge(); if (typeof draftSummary === 'function') draftSummary(); if (typeof pressRoundup === 'function') pressRoundup(); if (typeof dhRefresh === 'function') dhRefresh(); draftEnd(); offseasonRest(); if (typeof dhArchive === 'function') dhArchive(); G.year++; if (typeof capNews === 'function') capNews(); if (typeof wkEnd === 'function') wkEnd(); G.phase = 'off'; G.t = 0; G.draft.done = true; if (typeof dtCloseDraft === 'function') dtCloseDraft(); if (typeof slSetup === 'function') slSetup(); if (typeof cbaOffseason === 'function') cbaOffseason(); if (typeof trqRoll === 'function' && G.picks) trqRoll('off');   /* 트레이드 요청: FA 개장 무렵(market.js) */
   if (G.user == null) return;   /* 무직(휴식) 시즌: 우리 구단 안내 없음 */
   const rk = G.teams[me()].filter(p => p.draftYear === G.year - 1 && p.pick);
@@ -278,7 +279,7 @@ function tradeProposal() {
 }
 
 // ── 진행 ──
-function stepOne() { const r = stepCore(); if (r === 'pause') return r; if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof tixDay === 'function') tixDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof pstTick === 'function') pstTick(); if (r && typeof wkTick === 'function') wkTick(); if (r && typeof cmbTick === 'function') cmbTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); if (r && typeof wvTick === 'function') wvTick(); if (r && typeof cbaxTick === 'function') cbaxTick(); if (r && typeof tbTick === 'function') tbTick(); return r; }
+function stepOne() { const r = stepCore(); if (r === 'pause') return r; if (r && typeof aiPlanTick === 'function') aiPlanTick(); if (r && typeof finDay === 'function') finDay(); if (r && typeof tixDay === 'function') tixDay(); if (r && typeof scoutTick === 'function') scoutTick(); if (r && typeof pstTick === 'function') pstTick(); if (r && typeof wkTick === 'function') wkTick(); if (r && typeof cmbTick === 'function') cmbTick(); if (r && typeof lotTick === 'function') lotTick(); if (r && typeof tkTick === 'function') tkTick(); if (r && typeof aiMarketTick === 'function') aiMarketTick(); if (r && typeof chemDay === 'function') chemDay(); if (r && typeof rumorTick === 'function') rumorTick(); if (r && typeof waitTick === 'function') waitTick(); if (r && typeof dr2Tick === 'function') dr2Tick(); if (r && typeof wtScan === 'function') wtScan(); if (r && typeof expireTradeConvs === 'function') expireTradeConvs(); if (r && typeof wvTick === 'function') wvTick(); if (r && typeof cbaxTick === 'function') cbaxTick(); if (r && typeof tbTick === 'function') tbTick(); return r; }
 function stepCore() {
   if (G.over) return false; const ph = G.phase, cp = typeof coPend === 'function' && coPend(); if (!cp) G.clock = (G.clock || 0) + 1;   /* 직접 지휘로 멈췄던 날을 이어 갈 때는 하루를 다시 세지 않는다 */
   if (ph === 'pre') { G.t++; genEvents(); if (typeof faExtTick === 'function') faExtTick(); if (typeof campTick === 'function') campTick(); else if (G.t === 10 && typeof e10Camp === 'function') e10Camp(); if (G.t >= 22) startReg(); return true; }

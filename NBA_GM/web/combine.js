@@ -15,7 +15,8 @@
    - 인터뷰 등급(S/A/B/C)은 우리 구단 15분 면담 결과(비공개, 성격 축에서 말로). 숨은 값(실제 OVR·medH·확률)은 화면에 내지 않는다. 난수 미사용(hrand). */
 const CMB_INV = 80, CMB_DAY = 12;
 const CMB_GR = s => s >= 90 ? [5, '컴바인 킹'] : s >= 80 ? [4, '컴바인 엘리트'] : s >= 65 ? [3, '컴바인 통과'] : s >= 50 ? [2, '컴바인 우려'] : [1, '컴바인 폭탄'];
-const CMB_MED_KO = { clean: '클린', minor: '경미한 이슈', major: '중대한 이슈(레드 플래그)', na: '미확보' };
+const CMB_MED_KO = { clean: '클린', minor: '경미한 이슈', major: '중대한 이슈(레드 플래그)', na: '미확보', hid: '미공유(선수 측 거부)' };
+const cmbMedSeen = p => typeof stAvoid === 'function' && G && G.user != null && stAvoid(G.user, p) ? 'hid' : p.cmb.med;   /* 우리 구단이 보는 메디컬(steer.js: 선수 측이 자료를 주지 않은 구단은 모름) */
 const cmbStars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
 const cmbH = (p, k) => hrand('cmb', p.id, k);
 /* 신체(공개): 포지션별 기준 + 해시. 등록 신장(대학·소속팀 발표)은 실측보다 1~3cm 크게 적히는 일이 흔하다 */
@@ -84,7 +85,7 @@ function cmbRun(cls) {
     if (c && !c.skip) { m = c.sur ? 10 + Math.floor(hrand('cmbsm', y, p.id) * 11) : cmbMove(c.sc, rk, hrand('cmbmv', y, p.id)); if (c.med === 'major') m -= 5 + Math.floor(hrand('cmbrf', y, p.id) * 6); c.mv = m; c.gr = CMB_GR(c.sc)[0]; if (c.gr === 5) ev.king.push(p.id); }
     tgt.set(p, rk - m + (m > 0 ? -.5 : m < 0 ? .5 : 0)); }
   cls.sort((a, b) => tgt.get(a) - tgt.get(b) || rk0.get(a) - rk0.get(b)); cls.forEach((p, i) => { p.board = vals[i]; if (p.cmb) p.cmb.rk1 = i + 1; });
-  G.cmb = { y, d: dateStr(), ev }; cmbNews(cls); if (typeof eeWithdraw === 'function') eeWithdraw(cls); if (typeof bustWarn === 'function') bustWarn(cls); return G.cmb;
+  G.cmb = { y, d: dateStr(), ev }; cmbNews(cls); if (typeof eeWithdraw === 'function') eeWithdraw(cls); if (typeof bustWarn === 'function') bustWarn(cls); if (typeof stSetup === 'function') stSetup(cls); return G.cmb;
 }
 function cmbNews(cls) {
   const E = G.cmb.ev, F = id => cls.find(p => p.id === id), nm = id => (F(id) || {}).name;
@@ -102,11 +103,11 @@ function cmbTick() { if (G && G.phase === 'po' && G.scout && (!G.cmb || G.cmb.y 
 function cmbEnsure() { if (G && G.phase === 'draft' && G.draft && G.draft.i === 0 && !G.draft.log.length) { const c = G.draft.cls; if (c && c.length && (!G.cmb || G.cmb.y !== c[0].draftYear)) cmbRun(c); } }
 
 /* 우리 워크아웃의 의료진 검사: 컴바인 메디컬이 없는 선수만(다른 해시 — 우리 의료진 판단) */
-function cmbOurMed(p) { const c = p.cmb; if (c && c.med !== 'na') return null; return cmbMedical(p, 'wk' + G.user); }
+function cmbOurMed(p) { const c = p.cmb; if (typeof stAvoid === 'function' && stAvoid(G.user, p)) return null; if (c && c.med !== 'na') return null; return cmbMedical(p, 'wk' + G.user); }
 /* AI 지명 점수 보정: 공개 메디컬 소견 × 팀별 위험 회피 성향 */
-function cmbAIPenalty(t, p) { const c = p.cmb; if (!c || c.y !== p.draftYear) return 0; const av = .5 + hrand('medav', t); return c.med === 'major' ? -2 * av : c.med === 'minor' ? -.6 * av : 0; }
+function cmbAIPenalty(t, p) { const c = p.cmb; if (!c || c.y !== p.draftYear) return 0; if (typeof stAIPenalty === 'function') { const v = stAIPenalty(t, p); if (v != null) return v; } const av = .5 + hrand('medav', t); return c.med === 'major' ? -2 * av : c.med === 'minor' ? -.6 * av : 0; }
 /* 정규시즌 부상 확률 배율: 숨은 부상 이력, 입단 뒤 3시즌 */
 function medInjMul(p) { const m = p.medH; if (!m || p.draftYear == null || p.real) return 1; const k = G.year - p.draftYear; return k >= 1 && k <= 3 ? (m === 2 ? 1.4 : 1.15) : 1; }
 
 // ── 화면 ──
-const cmbMedTag = p => p.cmb && p.cmb.y === p.draftYear ? (p.cmb.med === 'major' ? ' <span class="bad small" title="컴바인 메디컬 레드 플래그">🚩</span>' : p.cmb.med === 'minor' ? ' <span class="warn small" title="컴바인 메디컬 경미한 이슈">⚕</span>' : '') : '';
+const cmbMedTag = p => p.cmb && p.cmb.y === p.draftYear ? (cmbMedSeen(p) === 'hid' ? ' <span class="warn small" title="선수 측이 우리에게 메디컬 자료를 주지 않음">🔒</span>' : p.cmb.med === 'major' ? ' <span class="bad small" title="컴바인 메디컬 레드 플래그">🚩</span>' : p.cmb.med === 'minor' ? ' <span class="warn small" title="컴바인 메디컬 경미한 이슈">⚕</span>' : '') : '';
