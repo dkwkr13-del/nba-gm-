@@ -76,6 +76,7 @@ function resolveEffect(m, key, auto) {
   else if ((m.type === 'slot_cap' || m.type === 'holdout') && typeof slotByMsg === 'function') slotByMsg(m, key);
   else if (m.type === 'rfa_match' && typeof rfaMatchByMsg === 'function') rfaMatchByMsg(m, key);
   else if (m.type === 'rk_opt' && typeof rkOptByMsg === 'function') rkOptByMsg(m, key);
+  else if (m.type && m.type.startsWith('lg_') && typeof lgByMsg === 'function') lgByMsg(m, key);
   else if (m.type === 'guar_disp' && typeof ng2ByMsg === 'function') ng2ByMsg(m, key);
   else if (m.type === 'interview') { if (d.kind === 'draft' && key !== 'do') M.media = clampN(M.media - 1, 0, 100); if (d.kind === 'contra' && key !== 'do') { M.media = clampN(M.media - 3, 0, 100); const s = (G.pubSay || []).find(x => x.id === d.sid); if (s) { s.ans = '답변 회피'; if (s.rep && typeof rmRelAdd === 'function') rmRelAdd(s.rep, -4, '기자회견 불응'); } say('[언론] 단장, 발언 번복 질문에 답변 회피', 'news'); } /* 참여한 인터뷰는 모달에서 이미 반영 */ }
   else if (m.type === 'tw_exp' && typeof twExpDecide === 'function') twExpDecide(m, key);
@@ -163,7 +164,7 @@ function startReg() {
   if (typeof e10Finalize === 'function') e10Finalize();
   aiRosterFloor(); if (typeof floorFill === 'function') for (let t = 0; t < 30; t++) floorFill(t);
   if (typeof kickSeason === 'function') kickSeason();   /* 트레이드 키커: 바뀐 계약 정리·AI 새 계약 키커(cdetail.js) */
-  G.S = newSeason(); injCarryIn(G.S); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof stfSeasonStart === 'function') stfSeasonStart(G.S); if (typeof cbaSeasonStart === 'function') cbaSeasonStart(); if (typeof floorOpen === 'function') floorOpen(); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd(); if (typeof cupSetup === 'function') cupSetup(G.S);
+  G.S = newSeason(); injCarryIn(G.S); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof stfSeasonStart === 'function') stfSeasonStart(G.S); if (typeof cbaSeasonStart === 'function') cbaSeasonStart(); if (typeof floorOpen === 'function') floorOpen(); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd(); if (typeof cupSetup === 'function') cupSetup(G.S); if (typeof lgSeasonStart === 'function') lgSeasonStart();
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 개막`, body: '개막했습니다. 목표 달성을 기대합니다.' }); say(`${seasonLabel()} 시즌 개막!`, 'hot');
 }
 function endReg() {
@@ -191,12 +192,12 @@ function poReveal() {
   const po = G.po;
   if (po.mode === 'day') {   // 경기별 진행: 하루에 진행 중인 시리즈마다 1경기
     const r = po.ran, done = poPlayDay(); if (done === 'pause') return 'pause'; G.t = po.day; if (typeof lotTick === 'function') lotTick(); for (const s of done) say(`[${po.rounds[s.round]}] ${ABBR[s.w]} def. ${ABBR[s.l]} ${s.x}-${s.y}`, s.w === me() || s.l === me() ? 'hot' : 'news');
-    if (typeof awvTick === 'function') awvTick(); if (po.ran > r) { G.poShown = po.ran; if (r === 3 && po.fmvp) say(`🏅 파이널 MVP: ${po.fmvp.n} (${ABBR[po.fmvp.t]}) — 파이널 평균 ${(po.fmvp.pts / po.fmvp.g).toFixed(1)}점 ${(po.fmvp.reb / po.fmvp.g).toFixed(1)}리바 ${(po.fmvp.ast / po.fmvp.g).toFixed(1)}어시`, 'hot'); if (po.ran >= 4) finishSeason(); }
+    if (typeof awvTick === 'function') awvTick(); if (typeof lgHofTick === 'function') lgHofTick(); if (po.ran > r) { G.poShown = po.ran; if (r === 3 && po.fmvp) say(`🏅 파이널 MVP: ${po.fmvp.n} (${ABBR[po.fmvp.t]}) — 파이널 평균 ${(po.fmvp.pts / po.fmvp.g).toFixed(1)}점 ${(po.fmvp.reb / po.fmvp.g).toFixed(1)}리바 ${(po.fmvp.ast / po.fmvp.g).toFixed(1)}어시`, 'hot'); if (po.ran >= 4) finishSeason(); }
     return; }
   const r = G.poShown; if (typeof poRound === 'function') poRound(r); const names = po.rounds[r];
   for (const s of po.series.filter(x => x.round === r)) say(`[${names}] ${ABBR[s.w]} def. ${ABBR[s.l]} ${s.x}-${s.y}`, s.w === me() || s.l === me() ? 'hot' : 'news');
   if (r === 3 && po.fmvp) say(`🏅 파이널 MVP: ${po.fmvp.n} (${ABBR[po.fmvp.t]}) — 파이널 평균 ${(po.fmvp.pts / po.fmvp.g).toFixed(1)}점 ${(po.fmvp.reb / po.fmvp.g).toFixed(1)}리바 ${(po.fmvp.ast / po.fmvp.g).toFixed(1)}어시`, 'hot');
-  G.poShown++; G.t = G.poShown; if (typeof awvTick === 'function') awvTick(G.poShown >= 4); if (typeof lotTick === 'function') lotTick(); if (G.poShown >= 4) finishSeason();
+  G.poShown++; G.t = G.poShown; if (typeof awvTick === 'function') awvTick(G.poShown >= 4); if (typeof lgHofTick === 'function') lgHofTick(); if (typeof lotTick === 'function') lotTick(); if (G.poShown >= 4) finishSeason();
 }
 function finishSeason() {
   if (G.user == null) { finishSeasonIdle(); return; }

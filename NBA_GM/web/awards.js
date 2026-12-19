@@ -266,11 +266,11 @@ function awvDay(S) {   /* engine 하루 진행 끝(S.day가 이미 1 늘어난 �
 
 /* ── 명예의 전당 점수(레거시 포인트, 룰_시즌수상 §18 표): 우승 15·파이널 MVP 12·MVP 10·DPOY 6·올NBA 1팀 5·2·3팀 3·올스타 2·올루키 1팀 1 +
    신인왕 2·올디펜시브 1팀 2·2팀 1·식스맨 1·기량발전 1·클러치 1(표에 없는 상 — 설계 추정, 작게) · 통산 득점 1만점당 2 */
-function hofPts(p) {
-  const h = p && p.hon; if (!p) return 0; const c = k => (h && h[k]) || 0;
-  const rings = G.champs ? (p.hist || []).filter(x => G.champs.some(cc => cc.y === seasonLabel(x[0]) && cc.t === x[3])).length : 0;
+function hofPts(p) {   /* 실제 선수는 2025-26까지의 실제 경력(realhon.js)을 더한다 */
+  const h = p && p.hon; if (!p) return 0; const RH = p.real && p.real.bbr && typeof REALHON !== 'undefined' ? REALHON[p.real.bbr] : null, rh = (RH && RH.h) || {}, c = k => ((h && h[k]) || 0) + (rh[k] || 0);
+  const rings = (G.champs ? (p.hist || []).filter(x => G.champs.some(cc => cc.y === seasonLabel(x[0]) && cc.t === x[3])).length : 0) + (rh.ring || 0);
   let s = rings * 15 + c('fmvp') * 12 + c('mvp') * 10 + c('dpoy') * 6 + c('a1') * 5 + (c('a2') + c('a3')) * 3 + c('as') * 2 + c('ar1') + c('roy') * 2 + c('ad1') * 2 + c('ad2') + c('smoy') + c('mip') + c('cpoy');
-  const tp = (p.hist || []).reduce((a, x) => a + (Array.isArray(x[7]) ? x[7][2] : 0), 0); s += Math.floor(tp / 10000) * 2; return s;   /* 통산 득점: 게임 속 시즌 기록(p.hist[7]) */
+  const tp = (p.hist || []).reduce((a, x) => a + (Array.isArray(x[7]) ? x[7][2] : 0), 0) + (RH ? RH.pts : 0); s += Math.floor(tp / 10000) * 2; return s;   /* 통산 득점: 게임 속 시즌 기록(p.hist[7]) */
 }
 const hofWord = v => v >= 75 ? '입성 확실' : v >= 50 ? '유력' : v >= 30 ? '후보' : '';
 if (typeof module !== 'undefined') module.exports = { awvAdv, awvVote };

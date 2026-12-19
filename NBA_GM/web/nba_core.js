@@ -1,4 +1,4 @@
-/* NBA 단장 게임 엔진 묶음(화면 없음) — build.py가 만든다. 직접 고치지 말 것. 파일: fmt.js engine.js realdata.js real.js ratings.js bio.js game.js save.js picks.js swap.js talk.js trade_talk.js market.js chem.js persona.js aichem.js aiplan.js aineg.js rumor.js wait.js famkt.js twoway.js scouting.js pstat.js college.js oleague.js ingame.js workout.js combine.js steer.js smoke.js lotnight.js tankw.js draftmock.js owner.js finance.js tix.js deadcap.js summer.js dtrade.js camp.js press.js stash.js overseas.js rookie.js drafthist.js career.js staff.js growev.js coach.js tactics.js gamecenter.js timeout.js fatigue.js load.js stafftalk.js cba.js cdetail.js awards.js cbax.js labor.js tblock.js cup.js surg.js asw.js notify.js */
+/* NBA 단장 게임 엔진 묶음(화면 없음) — build.py가 만든다. 직접 고치지 말 것. 파일: fmt.js engine.js realdata.js real.js ratings.js bio.js game.js save.js picks.js swap.js talk.js trade_talk.js market.js chem.js persona.js aichem.js aiplan.js aineg.js rumor.js wait.js famkt.js twoway.js scouting.js pstat.js college.js oleague.js ingame.js workout.js combine.js steer.js smoke.js lotnight.js tankw.js draftmock.js owner.js finance.js tix.js deadcap.js summer.js dtrade.js camp.js press.js stash.js overseas.js rookie.js drafthist.js career.js staff.js growev.js coach.js tactics.js gamecenter.js timeout.js fatigue.js load.js stafftalk.js cba.js cdetail.js realhon.js awards.js legacy.js cbax.js labor.js tblock.js cup.js surg.js asw.js notify.js */
 'use strict';
 /* 글자 다듬기(엔진·화면 공용, 2026-12-15 엔진·화면 분리). 엔진도 소식·기사 문구를 만들 때 쓰므로 화면 파일이 아니라 엔진 묶음에 들어간다.
    순수 함수만 둔다: 상태를 읽거나 바꾸지 않는다(posKo는 선수의 포지션 글자만 읽는다). */
@@ -686,11 +686,11 @@ function offseasonRest(inst) {
         if (p.ext && p.years <= 0) { if (typeof extActivate === 'function') extActivate(p, Y); else { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; p.sched = null; p.rookie = false; } }   /* 연장 조건(인상·옵션·키커): cdetail.js */
         else if (sch && p.years > 0 && p.sched.length > 1) { p.sched.shift(); p.sal = p.sched[0]; }   // 실제 계약: 확정 연봉표 그대로 (명목 $)
         else { p.sched = null; if (p.years > 0 && !p.rookie) p.sal *= raiseOf(p); } }
-      if (rnd() < retireProb(p, R)) { R.splice(R.indexOf(p), 1); { const hp = typeof hofPts === 'function' ? hofPts(p) : 0; G.retired.push(`${p.name} (${p.age}세, ${typeof ABBR !== 'undefined' ? ABBR[+t] : t}${hp >= 30 ? ` · 명예의 전당 점수 ${hp}` : ''})`); if (hp >= 50) say(`${p.name} 은퇴 — 명예의 전당 점수 ${hp}(${hofWord(hp)})`, 'hot'); } if (G.retired.length > 40) G.retired.shift();
+      const ru = rnd(), rp = retireProb(p, R); if (typeof lgRetDecide === 'function' ? lgRetDecide(p, +t, ru, rp) : ru < rp) { R.splice(R.indexOf(p), 1); if (typeof lgRetired === 'function') lgRetired(p, +t); { const hp = typeof hofPts === 'function' ? hofPts(p) : 0; G.retired.push(`${p.name} (${p.age}세, ${typeof ABBR !== 'undefined' ? ABBR[+t] : t}${hp >= 30 ? ` · 명예의 전당 점수 ${hp}` : ''})`); if (hp >= 50) say(`${p.name} 은퇴 — 명예의 전당 점수 ${hp}(${hofWord(hp)})`, 'hot'); } if (G.retired.length > 40) G.retired.shift();
         if (+t === G.user && typeof addMsg === 'function') addMsg({ from: '구단 프런트', title: `은퇴 발표: ${p.name}`, body: `${p.name}(${p.age}세)이(가) 현역 은퇴를 발표했습니다. 로스터 자리가 하나 비었습니다.` });
         if (+t === G.user || (p.lastPpg || 0) >= 10 || (p.real && p.age >= 35)) say(`[은퇴] ${p.name}(${p.age}세)이(가) 은퇴를 발표했습니다${+t === G.user ? ' — 우리 구단 선수' : ''}`, +t === G.user ? 'hot' : 'news'); }
     } }
-  for (const p of G.fa.slice()) { grow(p); if (p.ovr < 60 || (p.age >= 30 && p.ovr < 66) || rnd() < retireProb(p, null)) G.fa.splice(G.fa.indexOf(p), 1); }   /* FA: 일자리 없는 노장·은퇴 확률(아래) */
+  for (const p of G.fa.slice()) { grow(p); if (p.ovr < 60 || (p.age >= 30 && p.ovr < 66) || rnd() < retireProb(p, null)) { G.fa.splice(G.fa.indexOf(p), 1); if (typeof lgRetired === 'function') lgRetired(p, null); } }   /* FA: 일자리 없는 노장·은퇴 확률(아래) */
   if (typeof bioOffseason === 'function') bioOffseason();   /* 젊은 선수 키 성장·비시즌 몸 관리(bio.js, 해시 — 주 난수열 불변) */
   if (G.user != null && G.teams[G.user]) for (const p of G.teams[G.user]) {   /* §55: 우리 선수 은퇴는 1시즌 전에 말로 예고(확률·수치 비노출) */
     if (p.age < 34 || p.retHint === Y) continue; const nx = retireProb(Object.assign({}, p, { age: p.age + 1 }), G.teams[G.user]);
@@ -931,10 +931,13 @@ function minFit(m, T, cap, prop) {   /* 출전 계획을 팀 합 T에 맞춘다.
 const MF_TOP = 44;   /* minFit 가중: 이 분에 가까울수록 덜 깎는다 */
 function pxMins(S, t, R, fo) {   /* 정규 시간 출전 분(합 240) — boxFor와 같은 규칙, 난수만 엔진 전용 */
   const po = !!S.poOn && typeof poGMPG === 'function', M0 = po ? poGMPG(t) : P.GMPG, gs = () => Math.sqrt(-2 * Math.log(1 - R())) * Math.cos(2 * Math.PI * R());
-  let act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, M0).slice(0, 10), M = M0;
+  let act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, M0), M = M0;
+  if (!po && typeof lgHomePid === 'function') { const lp = lgHomePid(S, t), li = lp == null ? -1 : act.findIndex(p => p.id === lp); if (li >= 10) act = act.slice(0, 9).concat([act[li]]); }   /* 마지막 홈경기 레전드는 로테이션에 넣는다(legacy.js) */
+  act = act.slice(0, 10);
   if (po && typeof poMins === 'function') { const Mm = poMins(S, t, act); act = act.filter((p, i) => Mm[i] >= 2); M = Mm.filter(m => m >= 2); } else if (po) act = act.slice(0, M0.filter(m => m > 0).length);
   const CAP = po ? 46 : 42; let mins = act.map((p, i) => (!po && typeof rtMin === 'function' ? rtMin(rtSync(p), M[i]) : M[i]) * Math.max(.6, 1 + .1 * gs())); mins = minFit(mins, 240, CAP, po);
   if (S.poOn && typeof poMinsAdj === 'function') mins = poMinsAdj(S, t, act, mins);
+  if (!po && typeof lgMins === 'function') { mins = lgRoleMins(t, act, mins); mins = lgMins(S, t, act, mins, CAP); }   /* 레전드 마지막 시즌 역할·마지막 홈경기(legacy.js) */
   const fi = fo != null ? act.findIndex(p => p.id === fo) : -1;
   if (fi >= 0) { const keep = Math.max(6, Math.round(mins[fi] * (.5 + .35 * hrand(hsalt(), 'gfom', G.year, typeof gcK === 'function' ? gcK(S) : S.day, t, fo)))), d = mins[fi] - keep;
     if (d > 0) { mins[fi] = keep; const os = mins.reduce((a, m, i) => i === fi ? a : a + m, 0); mins = mins.map((m, i) => i === fi ? m : Math.min(CAP, m + d * m / os)); } }
@@ -971,6 +974,7 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
     const SL = pxSlots(m.mins, m.act.map(p => p.est), m.fi, { pn: X.map(x => x.pn), bh: X.map(x => x.bh) }), tu0 = X.map(x => x.uw), f0 = 48 / tu0.reduce((a, u, i) => a + u * m.mins[i], 0), fb = 48 / X.reduce((a, x, i) => a + x.u * m.mins[i], 0), tu = tu0.map((u, i) => u * Math.pow(fb, USG_ABS * X[i].u / .2)),   /* 몰아 주기 정도는 전술 전 사용률로 잰 결장 공백(fb)만 본다 — 전술(모션의 평탄화 등)이 바꾼 합이 몰아 주기를 키우지 않게 */ c = 48 / tu.reduce((a, u, i) => a + u * m.mins[i], 0), tgt = tu.map(u => u * c);
     { let ex = 0; tgt.forEach((u, i) => { const lim = Math.max(tu0[i] * f0, USG_GMAX); if (u > lim) { ex += (u - lim) * m.mins[i]; tgt[i] = lim; } });   /* 몰아 주기의 한계: 그날 1분당 몫 .40(실제 한 시즌 최고 사용률 약 .38) — 넘친 몫은 나머지에 비례 */
       if (ex > 0) { const W = tgt.reduce((a, u, i) => a + (u < USG_GMAX ? u * m.mins[i] : 0), 0); if (W > 0) tgt.forEach((u, i) => { if (u < USG_GMAX) tgt[i] = u + ex * u / W; }); } }
+    if (!po && typeof lgUsg === 'function') lgUsg(S, t, m.act, tgt, m.mins);   /* 마지막 홈경기 슛 몰아주기(legacy.js) */
     /* 사용률 목표 보정: 실제 사용률은 '그 선수가 뛴 라인업 안에서의 몫'이다. 게임의 1분 배치에서 각자 몫이 목표(역할 사용률, 팀 합 1로 정규화)와 같아지도록 가중치를 맞춘다(3회 반복) */
     /* 컷인·킥아웃은 고른 선수의 슛을 다른 선수에게 넘긴다 — 몫 계산에 그 이동(기대값)을 넣어 최종 사용률이 목표와 같게 한다(슛 단계까지 가는 비율 약 0.8) */
     const rd = X.map(x => .8 * (PX.ct + (1 - Math.min(.9, x.t3 * PX.hc3)) * x.cw[1] * PX.hpB * PX.koB));
@@ -1185,7 +1189,7 @@ function playDay() {
   const DL = S.sched[S.day];
   for (let gi = C ? C.gi : 0; gi < DL.length; gi++) { const [h, a] = DL[gi], cont = C && C.gi === gi;
     if (!cont) rivPreGame(S, h, a); if (!cont && typeof coWant === 'function' && coWant(h, a)) { coBegin('reg', S, h, a, { gi }); return 'pause'; }
-    const r = cont ? coFinish(S) : playGame(S, h, a); if (typeof rlPost === 'function') rlPost(S, h, a, r); const w = r.ph > r.pa ? h : a, l = w === h ? a : h; S.rec[w][0]++; S.rec[l][1]++; tbRec(S, w, l, Math.abs(r.ph - r.pa)); awTeamRec(S, h, a, r);
+    const r = cont ? coFinish(S) : playGame(S, h, a); if (typeof rlPost === 'function') rlPost(S, h, a, r); const w = r.ph > r.pa ? h : a, l = w === h ? a : h; S.rec[w][0]++; S.rec[l][1]++; tbRec(S, w, l, Math.abs(r.ph - r.pa)); awTeamRec(S, h, a, r); if (typeof lgGame === 'function') lgGame(S, h, a, r);
     S.streak[w] = Math.max(0, S.streak[w]) + 1; S.streak[l] = Math.min(0, S.streak[l]) - 1;
     if (S.streak[w] === 10) say(`${ABBR[w]} 10연승!`, 'hot'); if (S.streak[l] === -10) say(`${ABBR[l]} 10연패...`);
     G.lastDay.push({ h, a, ph: r.ph, pa: r.pa });
@@ -1195,7 +1199,7 @@ function playDay() {
   if (typeof cupAfterDay === 'function') cupAfterDay(S);   // NBA 컵(cup.js): 컵 경기 기록·다음 라운드 대진
   delete S._rl;
   if (typeof twDay === 'function') twDay(S);
-  S.day++; if (typeof awvDay === 'function') awvDay(S); if (typeof gevForm === 'function') gevForm(S); if (typeof coachDay === 'function') coachDay(S); if (typeof rlAfterDay === 'function') rlAfterDay(S);
+  S.day++; if (typeof awvDay === 'function') awvDay(S); if (typeof lgDay === 'function') lgDay(S); if (typeof gevForm === 'function') gevForm(S); if (typeof coachDay === 'function') coachDay(S); if (typeof rlAfterDay === 'function') rlAfterDay(S);
   if (S.day === 20 && !S.checked20) { S.checked20 = true; let f = 0; for (const t in G.teams) for (const p of G.teams[t]) { const ss = p.ss; if (!ss || ss.g < 12 || p.lastPpg == null) continue; const pp = ss.pts / ss.g; if (pp - p.lastPpg >= 6 && (p.lastMpg || 0) >= 8 && f < 6) { f++; say(`20경기 점검: ${p.name}(${ABBR[t]}) 평득 ${p.lastPpg.toFixed(1)} → ${pp.toFixed(1)} — 역할 확대로 폭발 중`, 'role'); } }
     refineScout(G.scout, .85); }
   if (S.day === DEADLINE_DAY && !S.deadlineDone) doDeadline();
@@ -1266,7 +1270,7 @@ function doDeadline() {
 function pickAllstar() {
   const S = G.S, sel = { E: [], W: [] }; const asSc = p => p.ss.pts / p.ss.g + (p.ovr - 70) * .9 - (p.pick && p.draftYear === G.year - 1 ? P.AS_ROOKIE : 0);   /* 신인은 투표·감독 선정에서 실적 있는 선수보다 불리(설계 추정, 실제 신인 올스타는 극히 드묾) */
   const pl = allPlayers().filter(p => p.ss && p.ss.g >= 20).sort((a, b) => asSc(b) - asSc(a));
-  for (const p of pl) { const c = conf(p.team); if (sel[c].length < 12) sel[c].push(p.id); } S.allstar = sel; if (typeof honorsAS === 'function') honorsAS(sel);
+  for (const p of pl) { const c = conf(p.team); if (sel[c].length < 12) sel[c].push(p.id); } if (typeof lgAllStar === 'function') lgAllStar(sel); S.allstar = sel; if (typeof honorsAS === 'function') honorsAS(sel);
   const nm = id => findPlayer(id).name; say(`올스타 선정: 동부 ${sel.E.slice(0, 3).map(nm).join(', ')} … / 서부 ${sel.W.slice(0, 3).map(nm).join(', ')} …`, 'hot');
   if (sel[conf(G.user)].some(id => findPlayer(id).team === G.user)) { const mine = sel[conf(G.user)].map(findPlayer).filter(p => p.team === G.user); say(`우리 팀 올스타: ${mine.map(p => p.name).join(', ')}`, 'hot'); G.metrics.fan = Math.min(100, G.metrics.fan + 2); }
 }
@@ -1869,6 +1873,7 @@ function resolveEffect(m, key, auto) {
   else if ((m.type === 'slot_cap' || m.type === 'holdout') && typeof slotByMsg === 'function') slotByMsg(m, key);
   else if (m.type === 'rfa_match' && typeof rfaMatchByMsg === 'function') rfaMatchByMsg(m, key);
   else if (m.type === 'rk_opt' && typeof rkOptByMsg === 'function') rkOptByMsg(m, key);
+  else if (m.type && m.type.startsWith('lg_') && typeof lgByMsg === 'function') lgByMsg(m, key);
   else if (m.type === 'guar_disp' && typeof ng2ByMsg === 'function') ng2ByMsg(m, key);
   else if (m.type === 'interview') { if (d.kind === 'draft' && key !== 'do') M.media = clampN(M.media - 1, 0, 100); if (d.kind === 'contra' && key !== 'do') { M.media = clampN(M.media - 3, 0, 100); const s = (G.pubSay || []).find(x => x.id === d.sid); if (s) { s.ans = '답변 회피'; if (s.rep && typeof rmRelAdd === 'function') rmRelAdd(s.rep, -4, '기자회견 불응'); } say('[언론] 단장, 발언 번복 질문에 답변 회피', 'news'); } /* 참여한 인터뷰는 모달에서 이미 반영 */ }
   else if (m.type === 'tw_exp' && typeof twExpDecide === 'function') twExpDecide(m, key);
@@ -1956,7 +1961,7 @@ function startReg() {
   if (typeof e10Finalize === 'function') e10Finalize();
   aiRosterFloor(); if (typeof floorFill === 'function') for (let t = 0; t < 30; t++) floorFill(t);
   if (typeof kickSeason === 'function') kickSeason();   /* 트레이드 키커: 바뀐 계약 정리·AI 새 계약 키커(cdetail.js) */
-  G.S = newSeason(); injCarryIn(G.S); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof stfSeasonStart === 'function') stfSeasonStart(G.S); if (typeof cbaSeasonStart === 'function') cbaSeasonStart(); if (typeof floorOpen === 'function') floorOpen(); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd(); if (typeof cupSetup === 'function') cupSetup(G.S);
+  G.S = newSeason(); injCarryIn(G.S); G.S.roles = beginSeason(); G.phase = 'reg'; G.userLog = []; G.flags.deadlinePassed = false; if (typeof campReg === 'function') campReg(); if (typeof stfSeasonStart === 'function') stfSeasonStart(G.S); if (typeof cbaSeasonStart === 'function') cbaSeasonStart(); if (typeof floorOpen === 'function') floorOpen(); if (typeof slotHoldoutEnd === 'function') slotHoldoutEnd(); if (typeof cupSetup === 'function') cupSetup(G.S); if (typeof lgSeasonStart === 'function') lgSeasonStart();
   addMsg({ from: '구단주실', title: `${seasonLabel()} 시즌 개막`, body: '개막했습니다. 목표 달성을 기대합니다.' }); say(`${seasonLabel()} 시즌 개막!`, 'hot');
 }
 function endReg() {
@@ -1984,12 +1989,12 @@ function poReveal() {
   const po = G.po;
   if (po.mode === 'day') {   // 경기별 진행: 하루에 진행 중인 시리즈마다 1경기
     const r = po.ran, done = poPlayDay(); if (done === 'pause') return 'pause'; G.t = po.day; if (typeof lotTick === 'function') lotTick(); for (const s of done) say(`[${po.rounds[s.round]}] ${ABBR[s.w]} def. ${ABBR[s.l]} ${s.x}-${s.y}`, s.w === me() || s.l === me() ? 'hot' : 'news');
-    if (typeof awvTick === 'function') awvTick(); if (po.ran > r) { G.poShown = po.ran; if (r === 3 && po.fmvp) say(`🏅 파이널 MVP: ${po.fmvp.n} (${ABBR[po.fmvp.t]}) — 파이널 평균 ${(po.fmvp.pts / po.fmvp.g).toFixed(1)}점 ${(po.fmvp.reb / po.fmvp.g).toFixed(1)}리바 ${(po.fmvp.ast / po.fmvp.g).toFixed(1)}어시`, 'hot'); if (po.ran >= 4) finishSeason(); }
+    if (typeof awvTick === 'function') awvTick(); if (typeof lgHofTick === 'function') lgHofTick(); if (po.ran > r) { G.poShown = po.ran; if (r === 3 && po.fmvp) say(`🏅 파이널 MVP: ${po.fmvp.n} (${ABBR[po.fmvp.t]}) — 파이널 평균 ${(po.fmvp.pts / po.fmvp.g).toFixed(1)}점 ${(po.fmvp.reb / po.fmvp.g).toFixed(1)}리바 ${(po.fmvp.ast / po.fmvp.g).toFixed(1)}어시`, 'hot'); if (po.ran >= 4) finishSeason(); }
     return; }
   const r = G.poShown; if (typeof poRound === 'function') poRound(r); const names = po.rounds[r];
   for (const s of po.series.filter(x => x.round === r)) say(`[${names}] ${ABBR[s.w]} def. ${ABBR[s.l]} ${s.x}-${s.y}`, s.w === me() || s.l === me() ? 'hot' : 'news');
   if (r === 3 && po.fmvp) say(`🏅 파이널 MVP: ${po.fmvp.n} (${ABBR[po.fmvp.t]}) — 파이널 평균 ${(po.fmvp.pts / po.fmvp.g).toFixed(1)}점 ${(po.fmvp.reb / po.fmvp.g).toFixed(1)}리바 ${(po.fmvp.ast / po.fmvp.g).toFixed(1)}어시`, 'hot');
-  G.poShown++; G.t = G.poShown; if (typeof awvTick === 'function') awvTick(G.poShown >= 4); if (typeof lotTick === 'function') lotTick(); if (G.poShown >= 4) finishSeason();
+  G.poShown++; G.t = G.poShown; if (typeof awvTick === 'function') awvTick(G.poShown >= 4); if (typeof lgHofTick === 'function') lgHofTick(); if (typeof lotTick === 'function') lotTick(); if (G.poShown >= 4) finishSeason();
 }
 function finishSeason() {
   if (G.user == null) { finishSeasonIdle(); return; }
@@ -6773,7 +6778,7 @@ function finStatement(o) {   // 우리(기본) 또는 AI(o.t) 구단의 시즌 �
   const t = o.t != null ? o.t : me(), user = t === me(), k = price(G.year), m = mktOf(t), M = G.metrics, g = o.W + o.L > 0 ? o.W / (o.W + o.L) : .5, stars = G.teams[t].filter(p => p.est >= 82).length, Ea = facE(t, 'arena'), f = ensureFin(), ob = user ? ensureOwner() : null, fan = user ? M.fan : o.fan;
   const tx = user && typeof tixAdj === 'function' ? tixAdj(f, fan, g, Ea) : { gate: 1, oth: 1 };   /* 입장권 가격(tix.js) */
   const rev = { gate: GATE0 * k * m * (.65 + .7 * fan / 100) * (.8 + .4 * g) * (1 + .04 * Ea) * tx.gate, tv: TV0 * k * (.95 + .1 * g), spon: SPON0 * k * Math.pow(m, 1.2) * (.85 + .3 * g) * (1 + .05 * Math.min(3, stars)) * (1 + .03 * Ea),
-    oth: OTH0 * k * m * (1 + .08 * Math.min(3, stars)) * tx.oth + (user ? (f.cur.cash || 0) : 0), po: o.made ? ((o.champ ? 4 : o.round + 1) * 9 + (o.champ ? 15 : 0)) * k * m : 0, dist: o.dist || 0, trc: user ? (f.cur.trc || 0) : ((f.cur.trcAI || {})[t] || 0) };
+    oth: OTH0 * k * m * (1 + .08 * Math.min(3, stars)) * tx.oth + (user ? (f.cur.cash || 0) : 0), fw: user ? (f.cur.fw || 0) : 0,   /* fw: 레전드 페어웰 원정 매진(legacy.js) */ po: o.made ? ((o.champ ? 4 : o.round + 1) * 9 + (o.champ ? 15 : 0)) * k * m : 0, dist: o.dist || 0, trc: user ? (f.cur.trc || 0) : ((f.cur.trcAI || {})[t] || 0) };
   const exp = { pay: o.payAvg - (o.deadAvg || 0), dead: o.deadAvg || 0, tax: taxOf(o.payEnd, user ? finRepeater() : finRepeaterAI(t)), ops: OPS0 * k * (.5 + .5 * m) - (typeof stfPay === 'function' ? STF_BASE * k : 0), staff: typeof stfPay === 'function' ? stfPay(t, user) : 0, fac: FAC_KEYS.reduce((a2, q) => a2 + FAC_OPS[q][facLvl(t, q) - 1] * k, 0),
     scout: user ? scoutCost() + (ob ? ob.tripSp : 0) : OWN_ARCH[ownerArchOf(t)].sc * k, capex: user ? f.cur.capex : (f.cur.capexAI[t] || 0), e10: user ? (f.cur.e10 || 0) : 0, osb: user ? (f.cur.osb || 0) : 0, floor: user ? (f.cur.floor || 0) : ((f.cur.floorAI || {})[t] || 0), inc: user ? (f.cur.inc || 0) : 0 };   /* inc: 수상 보너스 지급(awards.js) */
   const gf = typeof lbGF === 'function' ? lbGF() : 1; if (gf < 1) { for (const q of ['gate', 'tv', 'spon', 'oth']) rev[q] *= gf; exp.pay *= gf; exp.tax *= gf; }   /* 직장 폐쇄 단축 시즌: 취소된 경기만큼 수입·연봉·사치세가 줄어든다(labor.js) */
@@ -10328,6 +10333,9 @@ function wvTick(all) {   // 진행 1번마다(game.js stepOne): 48시간 지난 
 function wvTradeBlock(p) { const c = p && p.wvc; if (!c || c.y !== G.year) return false; if (G.phase === 'off' || G.phase === 'pre') return c.d < 0; if (G.phase !== 'reg' || !G.S) return false; return G.S.day < (c.d < 0 ? 14 : c.d + 14); }
 const wvTag = p => { const w = G.wv && G.wv.find(x => x.p === p); return w ? ` <span class="small warn">웨이버 중 (${ABBR[w.from]} 방출 · 남은 계약 ${mon(w.snap.sal)} × ${w.snap.years}년)</span>` : p.wvc && wvTradeBlock(p) ? ` <span class="small warn">웨이버 클레임 — 30일 트레이드 불가</span>` : ''; };
 
+// 자동 생성: data/tools/build_realhon.py — 실제 선수 경력 수상·통산 득점·구단별 시즌 수(2025-26 시즌까지, B-Ref 기반 realhist.js 요약). 명예의 전당 점수·은퇴 행사용(엔진)
+const REALHON = {"willike04":{"pts":2855,"ten":{"NOP":2,"OKC":6},"h":{"ring":1}},"maxeyty01":{"pts":8180,"ten":{"PHI":6},"h":{"as":2,"mip":1}},"wellsja01":{"pts":1684,"ten":{"MEM":2},"h":{"ar1":1}},"huertke01":{"pts":6293,"ten":{"ATL":4,"SAC":3,"CHI":2,"DET":1},"h":{"ar2":1}},"carlsbr01":{"pts":365,"ten":{"OKC":2},"h":{"ring":1}},"easonta01":{"pts":2292,"ten":{"HOU":4},"h":{"ar2":1}},"niangge01":{"pts":4044,"ten":{"IND":1,"UTA":4,"PHI":2,"CLE":2,"ATL":1}},"edwaran01":{"pts":10850,"ten":{"MIN":6},"h":{"as":4,"a2":2,"ar1":1}},"banede01":{"pts":7224,"ten":{"MEM":5,"ORL":1},"h":{"ar2":1}},"joneshe01":{"pts":2928,"ten":{"NOP":5},"h":{"ad1":1,"ar2":1}},"tillmxa01":{"pts":1435,"ten":{"MEM":4,"BOS":3,"CHA":1},"h":{"ring":1}},"looneke01":{"pts":3027,"ten":{"GSW":10,"NOP":1},"h":{"ring":3}},"brownbr01":{"pts":4686,"ten":{"DET":2,"BKN":2,"DEN":2,"IND":1,"TOR":2,"NOP":1},"h":{"ring":1}},"hardati02":{"pts":12244,"ten":{"NYK":4,"ATL":2,"DAL":6,"DET":1,"DEN":1},"h":{"ar1":1}},"kesslwa01":{"pts":1915,"ten":{"UTA":4},"h":{"ar1":1}},"gordoaa01":{"pts":10341,"ten":{"ORL":7,"DEN":6},"h":{"ring":1}},"leverca01":{"pts":7717,"ten":{"BKN":5,"IND":2,"CLE":4,"ATL":1,"DET":1}},"princta02":{"pts":5983,"ten":{"ATL":3,"BKN":2,"CLE":1,"MIN":2,"LAL":1,"MIL":2}},"capelca01":{"pts":8246,"ten":{"HOU":7,"ATL":5}},"bridgmi01":{"pts":9381,"ten":{"PHX":5,"BKN":2,"NYK":2},"h":{"ad1":1}},"clarkjo01":{"pts":12641,"ten":{"LAL":4,"CLE":3,"UTA":6,"NYK":1},"h":{"smoy":1,"ar1":1}},"powelno01":{"pts":9427,"ten":{"TOR":6,"POR":2,"LAC":4,"MIA":1},"h":{"as":1,"ring":1}},"lopezbr01":{"pts":18162,"ten":{"BKN":9,"LAL":1,"MIL":7,"LAC":1},"h":{"as":1,"ring":1,"ad2":1,"ad1":1,"ar1":1}},"zubaciv01":{"pts":6635,"ten":{"LAL":3,"LAC":8,"IND":1},"h":{"ad2":1}},"mitchdo01":{"pts":15287,"ten":{"UTA":5,"CLE":4},"h":{"as":7,"a2":1,"a1":1,"ar1":1}},"allenja01":{"pts":8160,"ten":{"BKN":4,"CLE":6},"h":{"as":1}},"whitede01":{"pts":7674,"ten":{"SAS":5,"BOS":5},"h":{"ring":1,"ad2":2}},"georgke01":{"pts":3375,"ten":{"UTA":3},"h":{"ar2":1}},"trentga02":{"pts":6221,"ten":{"POR":3,"TOR":4,"MIL":2}},"duranke01":{"pts":32600,"ten":{"OKC":9,"GSW":3,"BKN":3,"PHX":3,"HOU":1},"h":{"mvp":1,"fmvp":2,"as":16,"roy":1,"ring":2,"scor":4,"a1":6,"a2":5,"ar1":1}},"simonan01":{"pts":6628,"ten":{"POR":7,"BOS":1,"CHI":1}},"leonaka01":{"pts":16544,"ten":{"SAS":7,"TOR":1,"LAC":6},"h":{"fmvp":2,"dpoy":2,"as":7,"ring":2,"a1":3,"a2":3,"ad2":4,"ad1":3,"ar1":1}},"kornelu01":{"pts":2284,"ten":{"NYK":2,"CHI":2,"BOS":5,"CLE":1,"MIL":1,"SAS":1},"h":{"ring":1}},"porzikr01":{"pts":10378,"ten":{"NYK":3,"DAL":3,"WAS":2,"BOS":2,"ATL":1,"GSW":1},"h":{"as":1,"ring":1,"ar1":1}},"hieldbu01":{"pts":11129,"ten":{"NOP":1,"SAC":6,"IND":3,"PHI":1,"GSW":2,"ATL":1},"h":{"ar1":1}},"portibo01":{"pts":8731,"ten":{"CHI":4,"WAS":1,"NYK":1,"MIL":6},"h":{"ring":1}},"allengr01":{"pts":5087,"ten":{"UTA":1,"MEM":2,"MIL":2,"PHX":3}},"johnsja05":{"pts":3641,"ten":{"ATL":5},"h":{"as":1}},"jacksgg01":{"pts":1597,"ten":{"MEM":3},"h":{"ar2":1}},"lavinza01":{"pts":14332,"ten":{"MIN":3,"CHI":8,"SAC":2},"h":{"as":2,"ar2":1}},"mccolcj01":{"pts":16831,"ten":{"POR":9,"NOP":4,"WAS":1,"ATL":1},"h":{"mip":1}},"georgpa01":{"pts":19326,"ten":{"IND":7,"OKC":2,"LAC":5,"PHI":2},"h":{"as":9,"mip":1,"a3":5,"a1":1,"ad2":2,"ad1":2,"ar2":1}},"missiyv01":{"pts":1040,"ten":{"NOP":2},"h":{"ar2":1}},"onealro01":{"pts":5010,"ten":{"UTA":5,"BKN":2,"PHX":3}},"quickim01":{"pts":5686,"ten":{"NYK":4,"TOR":3},"h":{"ar2":1}},"bogdabo01":{"pts":7346,"ten":{"SAC":3,"ATL":5,"LAC":2},"h":{"ar2":1}},"jonesde02":{"pts":4089,"ten":{"PHX":2,"MIA":3,"POR":1,"CHI":2,"DAL":1,"LAC":2}},"kuzmaky01":{"pts":10105,"ten":{"LAL":4,"WAS":4,"MIL":2},"h":{"ring":1,"ar1":1}},"wareke01":{"pts":1450,"ten":{"MIA":2},"h":{"ar2":1}},"adebaba01":{"pts":10396,"ten":{"MIA":9},"h":{"as":3,"ad2":4,"ad1":1}},"washipj01":{"pts":5924,"ten":{"CHA":5,"DAL":3},"h":{"ar2":1}},"carusal01":{"pts":3213,"ten":{"LAL":4,"CHI":3,"OKC":2},"h":{"ring":2,"ad1":1,"ad2":1}},"youngtr01":{"pts":12484,"ten":{"ATL":8,"WAS":1},"h":{"as":4,"a3":1,"ar1":1}},"wiggiaa01":{"pts":2952,"ten":{"OKC":5},"h":{"ring":1}},"mcderdo01":{"pts":6159,"ten":{"CHI":3,"OKC":1,"NYK":1,"DAL":1,"IND":4,"SAS":3,"SAC":2}},"tateja01":{"pts":2576,"ten":{"HOU":6},"h":{"ar1":1}},"hardeja01":{"pts":29339,"ten":{"OKC":3,"HOU":9,"BKN":2,"PHI":2,"LAC":3,"CLE":1},"h":{"mvp":1,"as":11,"scor":3,"smoy":1,"a3":2,"a1":6,"ar2":1}},"poolejo01":{"pts":7466,"ten":{"GSW":4,"WAS":2,"NOP":1},"h":{"ring":1}},"iveyja01":{"pts":3234,"ten":{"DET":4,"CHI":1},"h":{"ar2":1}},"pritcpa01":{"pts":4491,"ten":{"BOS":6},"h":{"ring":1,"smoy":1}},"durenja01":{"pts":3737,"ten":{"DET":4},"h":{"as":1,"ar2":1}},"dortlu01":{"pts":5015,"ten":{"OKC":7},"h":{"ring":1,"ad1":1}},"curryse01":{"pts":5548,"ten":{"MEM":1,"CLE":1,"PHX":1,"SAC":1,"DAL":3,"POR":1,"PHI":2,"BKN":2,"CHA":2,"GSW":1}},"anunoog01":{"pts":7453,"ten":{"TOR":7,"NYK":3},"h":{"ring":1,"ad2":1}},"moranja01":{"pts":7332,"ten":{"MEM":7},"h":{"as":2,"roy":1,"mip":1,"a2":1,"ar1":1}},"simmobe01":{"pts":5015,"ten":{"PHI":4,"BKN":3,"LAC":1},"h":{"as":3,"roy":1,"a3":1,"ad1":2,"ar1":1}},"anderky01":{"pts":5146,"ten":{"SAS":4,"MEM":5,"MIN":3,"GSW":1,"MIA":1,"UTA":1}},"bryanth01":{"pts":3324,"ten":{"LAL":2,"WAS":4,"DEN":1,"MIA":2,"IND":1,"CLE":1},"h":{"ring":1}},"drumman01":{"pts":11681,"ten":{"DET":8,"CLE":2,"LAL":1,"PHI":3,"BKN":1,"CHI":2},"h":{"as":2,"a3":1,"ar2":1}},"quetane01":{"pts":1296,"ten":{"SAC":2,"BOS":3},"h":{"ring":1}},"vanvlfr01":{"pts":8202,"ten":{"TOR":7,"HOU":2},"h":{"as":1,"ring":1}},"harteis01":{"pts":3026,"ten":{"HOU":2,"DEN":1,"CLE":1,"LAC":1,"NYK":2,"OKC":2},"h":{"ring":1}},"greenja05":{"pts":6738,"ten":{"HOU":4,"PHX":1},"h":{"ar1":1}},"holmgch01":{"pts":3013,"ten":{"OKC":3},"h":{"as":1,"ring":1,"ar1":1}},"hartjo01":{"pts":6259,"ten":{"LAL":2,"NOP":3,"POR":2,"NYK":4}},"herroty01":{"pts":7661,"ten":{"MIA":7},"h":{"as":1,"smoy":1,"ar2":1}},"whiteco01":{"pts":7281,"ten":{"CHI":7,"CHA":1},"h":{"ar2":1}},"daniedy01":{"pts":2554,"ten":{"NOP":2,"ATL":2},"h":{"mip":1,"ad1":1}},"batumni01":{"pts":11549,"ten":{"POR":7,"CHA":5,"LAC":6,"PHI":1}},"mitchaj01":{"pts":1009,"ten":{"OKC":2},"h":{"ring":1}},"reidna01":{"pts":5752,"ten":{"MIN":7},"h":{"smoy":1}},"finnedo01":{"pts":5018,"ten":{"DAL":7,"BKN":3,"LAL":1,"HOU":1}},"garlada01":{"pts":8048,"ten":{"CLE":7,"LAC":1},"h":{"as":2}},"plumlma01":{"pts":6943,"ten":{"BKN":2,"POR":2,"DEN":4,"DET":1,"CHA":3,"LAC":2,"PHX":1,"SAS":1},"h":{"ar1":1}},"tatumja01":{"pts":14127,"ten":{"BOS":9},"h":{"as":6,"ring":1,"a3":1,"a1":4,"ar1":1}},"camarto01":{"pts":2505,"ten":{"POR":3},"h":{"ad2":1}},"bambamo01":{"pts":2469,"ten":{"ORL":5,"LAL":1,"PHI":1,"LAC":1,"NOP":1,"TOR":1,"UTA":1}},"harriga01":{"pts":6569,"ten":{"DEN":7,"ORL":5,"MIL":1}},"doncilu01":{"pts":15023,"ten":{"DAL":7,"LAL":2},"h":{"as":6,"roy":1,"scor":1,"a1":5,"ar1":1}},"schrode01":{"pts":12492,"ten":{"ATL":5,"OKC":2,"LAL":2,"BOS":1,"HOU":1,"TOR":1,"BKN":2,"GSW":1,"DET":1,"SAC":1,"CLE":1}},"beysa01":{"pts":5374,"ten":{"DET":3,"ATL":2,"NOP":1},"h":{"ar1":1}},"cunnica01":{"pts":6116,"ten":{"DET":5},"h":{"as":2,"a3":1,"ar1":1}},"smithja05":{"pts":3964,"ten":{"HOU":4},"h":{"ar2":1}},"brownja02":{"pts":13468,"ten":{"BOS":10},"h":{"fmvp":1,"as":5,"ring":1,"a2":1,"ar2":1}},"poweldw01":{"pts":4966,"ten":{"BOS":1,"DAL":12}},"greendr01":{"pts":8236,"ten":{"GSW":14},"h":{"dpoy":1,"as":4,"ring":4,"a2":1,"a3":1,"ad1":5,"ad2":4}},"horfoal01":{"pts":15076,"ten":{"ATL":9,"BOS":7,"PHI":1,"OKC":1,"GSW":1},"h":{"as":5,"ring":1,"a3":1,"ad2":1,"ar1":1}},"diengou01":{"pts":897,"ten":{"OKC":4,"MIL":1},"h":{"ring":1}},"kennalu01":{"pts":5176,"ten":{"DET":3,"LAC":3,"MEM":3,"ATL":1,"LAL":1}},"peterdr01":{"pts":71,"ten":{"BOS":2,"CHA":1},"h":{"ring":1}},"wembavi01":{"pts":4237,"ten":{"SAS":3},"h":{"as":2,"roy":1,"ad1":1,"ar1":1}},"sochaje01":{"pts":2248,"ten":{"SAS":4,"NYK":1},"h":{"ar2":1}},"carrica01":{"pts":1681,"ten":{"WAS":2},"h":{"ar2":1}},"hachiru01":{"pts":5094,"ten":{"WAS":4,"LAL":4},"h":{"ar2":1}},"lylestr01":{"pts":4929,"ten":{"UTA":2,"DEN":2,"SAS":2,"DET":1,"SAC":4}},"klebima01":{"pts":2908,"ten":{"DAL":8,"LAL":1}},"collijo01":{"pts":8491,"ten":{"ATL":6,"UTA":2,"LAC":1},"h":{"ar2":1}},"walshjo01":{"pts":466,"ten":{"BOS":3},"h":{"ring":1}},"wagnefr01":{"pts":6260,"ten":{"ORL":5},"h":{"ar1":1}},"nancela02":{"pts":4334,"ten":{"LAL":3,"CLE":5,"POR":1,"NOP":3,"ATL":1}},"balllo01":{"pts":3424,"ten":{"LAL":2,"NOP":2,"CHI":2,"CLE":1},"h":{"ar2":1}},"nurkiju01":{"pts":7433,"ten":{"DEN":3,"POR":7,"PHX":2,"CHA":1,"UTA":1},"h":{"ar2":1}},"stewais01":{"pts":3205,"ten":{"DET":6},"h":{"ar2":1}},"millebr02":{"pts":3160,"ten":{"CHA":3},"h":{"ar1":1}},"shamela01":{"pts":3786,"ten":{"PHI":1,"LAC":2,"BKN":1,"PHX":2,"WAS":1,"NYK":2},"h":{"ar2":1}},"mobleev01":{"pts":5596,"ten":{"CLE":5},"h":{"dpoy":1,"as":1,"a2":1,"ad1":2,"ar1":1}},"jonesty01":{"pts":5453,"ten":{"MIN":4,"MEM":4,"WAS":1,"PHX":1,"ORL":1,"DAL":1,"DEN":1}},"willija06":{"pts":4468,"ten":{"OKC":4},"h":{"as":1,"ring":1,"a3":1,"ad2":1,"ar1":1}},"nnajize01":{"pts":1241,"ten":{"DEN":6},"h":{"ring":1}},"jokicni01":{"pts":18022,"ten":{"DEN":11},"h":{"mvp":3,"fmvp":1,"as":8,"ring":1,"a1":5,"a2":2,"ar1":1}},"murrade01":{"pts":8040,"ten":{"SAS":5,"ATL":2,"NOP":2},"h":{"as":1,"ad2":1}},"mcdanja02":{"pts":4865,"ten":{"MIN":6},"h":{"ad2":1}},"banchpa01":{"pts":6038,"ten":{"ORL":4},"h":{"as":1,"roy":1,"ar1":1}},"caldwke01":{"pts":10585,"ten":{"DET":4,"LAL":4,"WAS":1,"DEN":2,"ORL":1,"MEM":1},"h":{"ring":2}},"bealbr01":{"pts":17298,"ten":{"WAS":11,"PHX":2,"LAC":1},"h":{"as":3,"a3":1,"ar1":1}},"portemi01":{"pts":6851,"ten":{"DEN":6,"BKN":1},"h":{"ring":1}},"carteje01":{"pts":2481,"ten":{"MEM":1,"PHX":2,"BKN":1,"MIL":2,"CHI":3,"ORL":1}},"leonsma01":{"pts":84,"ten":{"OKC":1,"GSW":1},"h":{"ring":1}},"avdijde01":{"pts":5645,"ten":{"WAS":4,"POR":2},"h":{"as":1}},"conlemi01":{"pts":16710,"ten":{"MEM":12,"UTA":4,"MIN":4},"h":{"as":1,"ad2":1}},"gilgesh01":{"pts":13410,"ten":{"LAC":1,"OKC":7},"h":{"mvp":1,"fmvp":1,"as":4,"ring":1,"scor":2,"a1":3,"ar2":1}},"hausesa01":{"pts":2609,"ten":{"BOS":5},"h":{"ring":1}},"williro04":{"pts":2089,"ten":{"BOS":5,"POR":3},"h":{"ad2":1}},"buzelma01":{"pts":1943,"ten":{"CHI":2},"h":{"ar2":1}},"kuminjo01":{"pts":3664,"ten":{"GSW":5,"ATL":1},"h":{"ring":1}},"ingrabr01":{"pts":11318,"ten":{"LAL":3,"NOP":6,"TOR":1},"h":{"as":2,"mip":1,"ar2":1}},"butleji01":{"pts":16662,"ten":{"CHI":6,"MIN":2,"PHI":1,"MIA":6,"GSW":2},"h":{"as":6,"mip":1,"a3":4,"a2":1,"ad2":5}},"middlkh01":{"pts":13558,"ten":{"DET":1,"MIL":12,"WAS":2,"DAL":1},"h":{"as":3,"ring":1}},"turnemy01":{"pts":9887,"ten":{"IND":10,"MIL":1},"h":{"ar2":1}},"braunch01":{"pts":2700,"ten":{"DEN":4},"h":{"ring":1}},"markkla01":{"pts":9317,"ten":{"CHI":4,"CLE":1,"UTA":4},"h":{"as":1,"mip":1,"ar1":1}},"aytonde01":{"pts":7441,"ten":{"PHX":5,"POR":2,"LAL":1},"h":{"ar1":1}},"thompkl01":{"pts":17349,"ten":{"GSW":11,"DAL":2},"h":{"as":5,"ring":4,"a3":2,"ad2":1,"ar1":1}},"thompam01":{"pts":3008,"ten":{"HOU":3},"h":{"ad1":1,"ar2":1}},"thybuma01":{"pts":1864,"ten":{"PHI":4,"POR":4},"h":{"ad2":2}},"ballla01":{"pts":6304,"ten":{"CHA":6},"h":{"as":1,"roy":1,"ar1":1}},"divindo01":{"pts":5462,"ten":{"MIL":4,"SAC":1,"GSW":1,"NYK":1,"MIN":2},"h":{"ring":1}},"jamesle01":{"pts":43435,"ten":{"CLE":11,"MIA":4,"LAL":8},"h":{"mvp":4,"fmvp":4,"as":22,"roy":1,"ring":4,"scor":1,"a2":4,"a1":13,"a3":4,"ad1":5,"ad2":1,"ar1":1}},"connapa01":{"pts":3689,"ten":{"POR":3,"MIL":7,"CHA":1},"h":{"ring":1}},"vucevni01":{"pts":17675,"ten":{"PHI":1,"ORL":9,"CHI":6,"BOS":1},"h":{"as":2}},"morrimo01":{"pts":4000,"ten":{"DEN":5,"WAS":1,"DET":1,"MIN":1,"PHX":1,"IND":1}},"suggsja01":{"pts":3390,"ten":{"ORL":5},"h":{"ad2":1}},"dosunay01":{"pts":3880,"ten":{"CHI":5,"MIN":1},"h":{"ar2":1}},"okogijo01":{"pts":2990,"ten":{"MIN":4,"PHX":3,"CHA":1,"HOU":1}},"randlju01":{"pts":15177,"ten":{"LAL":4,"NOP":1,"NYK":5,"MIN":2},"h":{"as":3,"mip":1,"a2":1,"a3":1}},"paytoga02":{"pts":2036,"ten":{"MIL":2,"LAL":1,"WAS":2,"GSW":6,"POR":1},"h":{"ring":1}},"merrisa01":{"pts":1805,"ten":{"MIL":1,"MEM":1,"CLE":4},"h":{"ring":1}},"mykhasv01":{"pts":2646,"ten":{"LAL":1,"DET":3,"OKC":1,"TOR":1,"NYK":1,"CHA":1,"BOS":1,"UTA":2},"h":{"ring":1}},"sarral01":{"pts":1653,"ten":{"WAS":2},"h":{"ar1":1}},"curryst01":{"pts":26538,"ten":{"GSW":17},"h":{"mvp":2,"fmvp":1,"as":12,"ring":4,"scor":2,"cpoy":1,"a2":5,"a1":4,"a3":2,"ar1":1}},"mathube01":{"pts":4268,"ten":{"IND":4,"LAC":1},"h":{"ar1":1}},"wiggian01":{"pts":15221,"ten":{"MIN":6,"GSW":6,"MIA":2},"h":{"as":1,"roy":1,"ring":1,"ar1":1}},"jacksja02":{"pts":8453,"ten":{"MEM":8,"UTA":1},"h":{"dpoy":1,"as":2,"ad1":2,"ad2":1,"ar1":1}},"barneha02":{"pts":14563,"ten":{"GSW":4,"DAL":3,"SAC":6,"SAS":2},"h":{"ring":1,"ar1":1}},"harrito02":{"pts":16439,"ten":{"MIL":2,"ORL":4,"DET":5,"LAC":2,"PHI":6}},"halibty01":{"pts":5836,"ten":{"SAC":2,"IND":4},"h":{"as":2,"a3":2,"ar1":1}},"irvinky01":{"pts":18428,"ten":{"CLE":6,"BOS":2,"BKN":4,"DAL":3},"h":{"as":9,"roy":1,"ring":1,"a3":2,"a2":1,"ar1":1}},"davisjd01":{"pts":139,"ten":{"BOS":3,"HOU":1},"h":{"ring":1}},"okorois01":{"pts":3289,"ten":{"CLE":5,"CHI":1},"h":{"ar2":1}},"holidjr01":{"pts":17295,"ten":{"PHI":4,"NOP":7,"MIL":3,"BOS":2,"POR":1},"h":{"as":2,"ring":2,"ad1":3,"ad2":3}},"townska01":{"pts":16391,"ten":{"MIN":9,"NYK":2},"h":{"as":6,"roy":1,"a3":3,"ar1":1}},"meltode01":{"pts":3832,"ten":{"PHX":1,"MEM":3,"PHI":2,"GSW":2}},"sextoco01":{"pts":8707,"ten":{"CLE":4,"UTA":3,"CHA":1,"CHI":1},"h":{"ar2":1}},"murraja01":{"pts":11528,"ten":{"DEN":9},"h":{"as":1,"ring":1,"ar2":1}},"bookede01":{"pts":18126,"ten":{"PHX":11},"h":{"as":5,"a1":1,"a3":1,"ar1":1}},"wallaca01":{"pts":1791,"ten":{"OKC":3},"h":{"ring":1,"ar2":1}},"baglema01":{"pts":4112,"ten":{"SAC":4,"DET":3,"WAS":3,"MEM":1,"DAL":1},"h":{"ar1":1}},"sengual01":{"pts":6051,"ten":{"HOU":5},"h":{"as":2}},"barnesc01":{"pts":6207,"ten":{"TOR":5},"h":{"as":2,"roy":1,"ar1":1}},"vandeja01":{"pts":2093,"ten":{"DEN":2,"MIN":3,"UTA":1,"LAL":4}},"grantje01":{"pts":10486,"ten":{"PHI":3,"OKC":3,"DEN":1,"DET":2,"POR":4}},"olynyke01":{"pts":8287,"ten":{"BOS":4,"MIA":4,"HOU":1,"DET":1,"UTA":2,"TOR":2,"NOP":1,"SAS":1},"h":{"ar2":1}},"foxde01":{"pts":12744,"ten":{"SAC":8,"SAS":2},"h":{"as":2,"cpoy":1,"a3":1}},"hylanbo01":{"pts":2365,"ten":{"DEN":2,"LAC":3,"MIN":2},"h":{"ar2":1}},"willipa01":{"pts":3144,"ten":{"CHI":6},"h":{"ar2":1}},"jaqueja01":{"pts":2615,"ten":{"MIA":3},"h":{"ar1":1}},"willizi01":{"pts":6584,"ten":{"NOP":6},"h":{"as":2,"ar1":1}},"valanjo01":{"pts":12840,"ten":{"TOR":7,"MEM":3,"NOP":3,"WAS":1,"SAC":1,"DEN":1},"h":{"ar2":1}},"giddejo01":{"pts":4861,"ten":{"OKC":3,"CHI":2},"h":{"ar2":1}},"risacza01":{"pts":1588,"ten":{"ATL":2},"h":{"ar1":1}},"joeis01":{"pts":3226,"ten":{"PHI":2,"OKC":4},"h":{"ring":1}},"watsope01":{"pts":1951,"ten":{"DEN":4},"h":{"ring":1}},"mccontj01":{"pts":5925,"ten":{"PHI":4,"IND":7}},"brunsja01":{"pts":10747,"ten":{"DAL":4,"NYK":4},"h":{"as":3,"cpoy":1,"a2":2}},"antetgi01":{"pts":21533,"ten":{"MIL":13},"h":{"mvp":2,"fmvp":1,"dpoy":1,"as":10,"ring":1,"mip":1,"a2":2,"a1":7,"ad2":1,"ad1":4,"ar2":1}},"castlst01":{"pts":2326,"ten":{"SAS":2},"h":{"roy":1,"ar1":1}},"willija07":{"pts":1310,"ten":{"OKC":4},"h":{"ring":1}},"moodymo01":{"pts":2517,"ten":{"GSW":5},"h":{"ring":1}},"livelde01":{"pts":827,"ten":{"DAL":3},"h":{"ar2":1}},"sabondo01":{"pts":10694,"ten":{"OKC":1,"IND":5,"SAC":5},"h":{"as":3,"a3":2}},"biyombi01":{"pts":4419,"ten":{"CHA":7,"TOR":1,"ORL":2,"PHX":2,"MEM":1,"OKC":1,"SAS":2}},"goberru01":{"pts":11291,"ten":{"UTA":9,"MIN":4},"h":{"dpoy":4,"as":3,"a2":1,"a3":3,"ad1":7,"ad2":1}},"wagnemo01":{"pts":3581,"ten":{"LAL":1,"WAS":2,"BOS":1,"ORL":6}},"payneca01":{"pts":3867,"ten":{"OKC":2,"CHI":3,"CLE":1,"PHX":4,"MIL":1,"PHI":2,"NYK":1}},"monkma01":{"pts":7220,"ten":{"CHA":4,"LAL":1,"SAC":4}},"russeda01":{"pts":11134,"ten":{"LAL":5,"BKN":3,"GSW":1,"MIN":4,"DAL":1},"h":{"as":1,"ar2":1}},"robindu01":{"pts":5739,"ten":{"MIA":7,"DET":1}},"holidaa01":{"pts":3209,"ten":{"IND":3,"WAS":1,"PHX":1,"ATL":1,"HOU":3}},"clingdo01":{"pts":1367,"ten":{"POR":2},"h":{"ar2":1}},"podzibr01":{"pts":2561,"ten":{"GSW":3},"h":{"ar1":1}},"bradlto01":{"pts":1017,"ten":{"UTA":3,"PHI":1,"OKC":1,"CHI":2,"IND":2,"ATL":1}},"jordade01":{"pts":9525,"ten":{"LAC":10,"DAL":1,"NYK":1,"BKN":2,"LAL":1,"PHI":1,"DEN":3,"NOP":1},"h":{"as":1,"ring":1,"a3":2,"a1":1,"ad1":2}},"cartewe01":{"pts":5484,"ten":{"CHI":3,"ORL":6}},"davisan02":{"pts":19383,"ten":{"NOP":7,"LAL":6,"DAL":2},"h":{"as":10,"ring":1,"a1":4,"a2":1,"ad2":2,"ad1":3,"ar1":1}},"brookdi01":{"pts":8100,"ten":{"MEM":6,"HOU":2,"PHX":1},"h":{"ad2":1}},"dunnkr01":{"pts":3716,"ten":{"MIN":1,"CHI":3,"ATL":1,"POR":1,"UTA":2,"LAC":2}},"siakapa01":{"pts":12815,"ten":{"TOR":8,"IND":3},"h":{"as":4,"ring":1,"mip":1,"a2":1,"a3":1}},"lillada01":{"pts":22604,"ten":{"POR":11,"MIL":2},"h":{"as":9,"roy":1,"a3":2,"a2":4,"a1":1,"ar1":1}},"edeyza01":{"pts":757,"ten":{"MEM":2},"h":{"ar1":1}},"eubandr01":{"pts":2405,"ten":{"SAS":4,"POR":2,"PHX":1,"UTA":1,"LAC":1,"SAC":1}},"poeltja01":{"pts":5811,"ten":{"TOR":6,"SAS":5}},"oubreke01":{"pts":9402,"ten":{"WAS":4,"PHX":2,"GSW":1,"CHA":2,"PHI":3}},"robinmi01":{"pts":2982,"ten":{"NYK":8},"h":{"ar2":1}},"murrake02":{"pts":3411,"ten":{"SAC":4},"h":{"ar1":1}},"smartma01":{"pts":7314,"ten":{"BOS":9,"MEM":2,"WAS":1,"LAL":1},"h":{"dpoy":1,"ad1":3,"ar2":1}},"bouchch01":{"pts":3625,"ten":{"GSW":1,"TOR":7,"BOS":1},"h":{"ring":2}},"embiijo01":{"pts":13548,"ten":{"PHI":10},"h":{"mvp":1,"as":7,"scor":2,"a2":4,"a1":1,"ad2":3,"ar1":1}},"antetth01":{"pts":530,"ten":{"NYK":1,"MIL":6},"h":{"ring":1}},"adamsst01":{"pts":6944,"ten":{"OKC":7,"NOP":1,"MEM":2,"HOU":2},"h":{"ar2":1}},"derozde01":{"pts":26710,"ten":{"TOR":9,"SAS":3,"CHI":3,"SAC":2},"h":{"as":6,"a3":1,"a2":2}},"colliza01":{"pts":3104,"ten":{"POR":3,"SAS":4,"CHI":2}}};
+
 'use strict';
 /* 시즌 수상 — 실제 NBA 기자 투표 방식(2026-12-19). cba.js·coach.js 다음에 로드. 주 난수 미사용(투표 난수는 시즌·상마다 해시 시드 → pxRng).
    ─ 투표인단: 기자·방송인 100명(실제 NBA 2017-18~ 100명 패널). 배점은 실제와 같다
@@ -10596,11 +10604,11 @@ function awvDay(S) {   /* engine 하루 진행 끝(S.day가 이미 1 늘어난 �
 
 /* ── 명예의 전당 점수(레거시 포인트, 룰_시즌수상 §18 표): 우승 15·파이널 MVP 12·MVP 10·DPOY 6·올NBA 1팀 5·2·3팀 3·올스타 2·올루키 1팀 1 +
    신인왕 2·올디펜시브 1팀 2·2팀 1·식스맨 1·기량발전 1·클러치 1(표에 없는 상 — 설계 추정, 작게) · 통산 득점 1만점당 2 */
-function hofPts(p) {
-  const h = p && p.hon; if (!p) return 0; const c = k => (h && h[k]) || 0;
-  const rings = G.champs ? (p.hist || []).filter(x => G.champs.some(cc => cc.y === seasonLabel(x[0]) && cc.t === x[3])).length : 0;
+function hofPts(p) {   /* 실제 선수는 2025-26까지의 실제 경력(realhon.js)을 더한다 */
+  const h = p && p.hon; if (!p) return 0; const RH = p.real && p.real.bbr && typeof REALHON !== 'undefined' ? REALHON[p.real.bbr] : null, rh = (RH && RH.h) || {}, c = k => ((h && h[k]) || 0) + (rh[k] || 0);
+  const rings = (G.champs ? (p.hist || []).filter(x => G.champs.some(cc => cc.y === seasonLabel(x[0]) && cc.t === x[3])).length : 0) + (rh.ring || 0);
   let s = rings * 15 + c('fmvp') * 12 + c('mvp') * 10 + c('dpoy') * 6 + c('a1') * 5 + (c('a2') + c('a3')) * 3 + c('as') * 2 + c('ar1') + c('roy') * 2 + c('ad1') * 2 + c('ad2') + c('smoy') + c('mip') + c('cpoy');
-  const tp = (p.hist || []).reduce((a, x) => a + (Array.isArray(x[7]) ? x[7][2] : 0), 0); s += Math.floor(tp / 10000) * 2; return s;   /* 통산 득점: 게임 속 시즌 기록(p.hist[7]) */
+  const tp = (p.hist || []).reduce((a, x) => a + (Array.isArray(x[7]) ? x[7][2] : 0), 0) + (RH ? RH.pts : 0); s += Math.floor(tp / 10000) * 2; return s;   /* 통산 득점: 게임 속 시즌 기록(p.hist[7]) */
 }
 const hofWord = v => v >= 75 ? '입성 확실' : v >= 50 ? '유력' : v >= 30 ? '후보' : '';
 if (false) module.exports = { awvAdv, awvVote };
@@ -10625,6 +10633,160 @@ function incSeason() {   /* 시즌 수상 확정(awvHonors) 뒤: 달성한 보�
     if (+t === G.user) { const f = typeof ensureFin === 'function' ? ensureFin() : null; if (f) { f.cur.inc = (f.cur.inc || 0) + amt; if (typeof finLog === 'function') finLog('inc', `수상 보너스 ${p.name} ${INC_KO[p.inc.k]} ${fmt(amt)}`, -amt); } }
     say(`[계약] ${p.name}(${ABBR[+t]}) 수상 보너스 달성 — ${INC_KO[p.inc.k]} ${fmt(amt)}`, +t === G.user ? 'hot' : 'news'); }
 }
+
+'use strict';
+/* 레전드 은퇴 시즌(2026-12-19): 은퇴 예고 · 페어웰 투어 · 올스타 특별 선발 · 마지막 홈경기 · 은퇴 번복 · 영구결번 · 명예의 전당 헌액 · 우리 구단 선택지.
+   awards.js(명예의 전당 점수 hofPts)·realhon.js(실제 경력 요약) 다음에 로드. 주 난수 미사용(해시 hrand) — 결과가 바뀌는 곳은
+   ① 마지막 홈경기 그 한 경기(출전 시간·슛 시도 증가, 경기 전용 난수 안에서만) ② 예고한 선수의 은퇴 확정·드문 번복 ③ 우리가 고른 마지막 시즌 역할뿐이다.
+   실제 사례(설계 근거):
+   - 은퇴를 미리 알린 마지막 시즌: 코비 브라이언트 2015-16(11월 29일 편지), 폴 피어스 2016-17(시즌 전), 드웨인 웨이드 2018-19(시즌 전 'One Last Dance'),
+     빈스 카터 2019-20(시즌 전), 유도니스 해슬럼 2022-23(시즌 전) — 레전드급 예고 은퇴는 대략 1~2시즌에 1명. 팀 던컨 2016·마누 지노빌리 2018·토니 파커 2019·
+     파우 가솔 2021은 예고 없이 시즌 뒤 발표. 노비츠키 2019는 마지막 홈경기에서 발표.
+   - 원정 헌정: 코비·웨이드·노비츠키 마지막 시즌, 원정 구장마다 헌정 영상·기념 선물, 원정 매진(재판매 가격 급등).
+   - 2019 올스타: 커미셔너가 노비츠키·웨이드를 특별 선발(로스터 정원 밖 1명씩, 동·서).
+   - 마지막 홈경기: 코비 2016-04-13 60점(42분, 야투 50개 시도), 웨이드 2019 마지막 홈경기 30점, 노비츠키 30점.
+   - 영구결번: 은퇴 1~3년 뒤가 보통(던컨 2016-12 은퇴 반년 뒤, 코비 2017-12, 노비츠키 2022-01, 웨이드 2020-02, 가솔 2023-03). 리그 전체 한 시즌 2~4건 안팎.
+   - 명예의 전당: 은퇴 뒤 세 시즌을 다 쉬고 네 번째 해 봄 발표·가을 헌액(노비츠키·웨이드·가솔: 2019 은퇴 → 2023 헌액). 해마다 NBA 선수 2~4명.
+   빈도는 위 사례를 바탕으로 한 설계값이고 장기 시뮬레이션으로 확인한다(룰_시즌수상 §18-F). */
+
+const LG_HOF_SURE = 75, LG_STAR = 25, LG_FR_YRS = 10;   /* 명예의 전당 확실권(레전드 점수) · 프랜차이즈 스타 최소 '스타 점수' · 한 구단 시즌 수 */
+/* 스타 점수 = 명예의 전당 점수 − 우승 반지 1개당 7.5: 반지는 레거시 표(§18)에서 15점이라 반지가 많은 롤플레이어(예: 우승 3회 벤치 빅맨)가 영구결번·헌액 후보로 올라오는 것을 막는다 */
+function lgRings(p) { const rh = lgReal(p); return (rh && rh.h && rh.h.ring || 0) + (G.champs ? (p.hist || []).filter(x => G.champs.some(c => c.y === seasonLabel(x[0]) && c.t === x[3])).length : 0); }
+const lgStarPts = (p, hp) => (hp != null ? hp : hofPts(p)) - 7.5 * lgRings(p);
+const LG_REV = .04;   /* 예고 뒤 은퇴 번복(1년 더) 확률 — 실제로 드묾(설계 추정) */
+const lgOf = () => G.lg || (G.lg = { ft: {}, ret: [], jr: [], hof: [], hq: [], ofc: [] });
+const lgH = (...k) => hrand('lg', hsalt(), ...k);
+/* 실제 경력 요약(realhon.js — 엔진 파일). 없으면 null */
+const lgReal = p => (p && p.real && p.real.bbr && typeof REALHON !== 'undefined' && REALHON[p.real.bbr]) || null;
+/* 구단별 시즌 수(실제 2025-26까지 + 게임 속 시즌 기록) */
+function lgTenure(p) {
+  const o = Object.assign({}, (lgReal(p) || {}).ten || {}); for (const h of (p.hist || [])) { const ab = ABBR[h[3]]; if (ab) o[ab] = (o[ab] || 0) + 1; } return o;
+}
+function lgTenureT(p, t) { return typeof t === 'number' ? (lgTenure(p)[ABBR[t]] || 0) : 0; }
+/* 레전드 판정: 명예의 전당 확실권, 또는 한 구단 10시즌+ 프랜차이즈 스타 */
+function lgLegend(p) {
+  if (!p || typeof hofPts !== 'function') return null; const hp = hofPts(p), ten = lgTenure(p), best = Object.entries(ten).sort((a, b) => b[1] - a[1])[0];
+  if (hp >= LG_HOF_SURE) return { hp, kind: 'hof', fr: best ? best[0] : null };
+  if (best && best[1] >= LG_FR_YRS && lgStarPts(p, hp) >= LG_STAR) return { hp, kind: 'fr', fr: best[0] };
+  return null;
+}
+const lgFT = (pid) => { const L = lgOf(); return L.ft[pid] && L.ft[pid].y === G.year ? L.ft[pid] : null; };
+
+/* ── 은퇴 예고(시즌 전 · 시즌 중 편지 · 올스타 무렵) ── 다음 오프시즌 은퇴 가능성이 높은 레전드만. 성격(해시)에 따라 예고 방식이 다르고, 일부는 끝까지 말하지 않는다 */
+function lgNextRet(p) { return typeof retireProb === 'function' ? retireProb(Object.assign({}, p, { age: p.age + 1, ovr: p.ovr - 1.5, flag: p.flag || [] }), G.teams[p.team]) : 0; }
+function lgPlan() {   /* 개막 때: 올해 레전드 후보의 예고 방식을 정해 둔다(시즌 전 발표는 바로) */
+  const L = lgOf(), S = G.S; S.lgp = {};
+  for (let t = 0; t < 30; t++) for (const p of G.teams[t]) { if (p.age < 34 || (p.fw && p.fw.y === G.year - 1 && p.fw.rev)) continue; const lg = lgLegend(p); if (!lg) continue;
+    const nr = lgNextRet(p); if (nr < .45) continue; const u = lgH('sty', p.id, G.year);
+    const sty = u < .5 ? 'pre' : u < .7 ? 'letter' : u < .82 ? 'asg' : 'quiet';   /* 시즌 전 발표 50% · 시즌 중 편지 20% · 올스타 무렵 12% · 말없이 18% */
+    if (sty === 'quiet') continue; const d = sty === 'pre' ? -1 : sty === 'letter' ? 10 + Math.floor(lgH('ld', p.id, G.year) * 20) : ALLSTAR_DAY - 3;
+    S.lgp[p.id] = { sty, d }; if (sty === 'pre') lgAnnounce(p, t, 'pre'); }
+}
+function lgAnnounce(p, t, sty) {
+  const L = lgOf(), lg = lgLegend(p); if (!lg || lgFT(p.id)) return; const ten = lgTenureT(p, t);
+  L.ft[p.id] = { y: G.year, id: p.id, n: p.name, t, sty, hp: lg.hp, kind: lg.kind, ten, v: [], hm: null, as: false };
+  p.fw = { y: G.year };
+  const how = sty === 'pre' ? '시즌 개막을 앞두고' : sty === 'letter' ? '팬들에게 보내는 편지로' : '올스타 휴식기를 앞두고';
+  say(`[은퇴 예고] ${p.name}(${ABBR[t]}, ${p.age}세)이(가) ${how} "이번 시즌이 마지막"이라고 발표했습니다 — ${lg.kind === 'hof' ? '명예의 전당 확실권 레전드' : `${ABBR[t]}에서 ${ten}시즌을 뛴 프랜차이즈 스타`}`, 'hot');
+  if (t === G.user) addMsg({ from: '구단 프런트', type: 'lg_role', title: `마지막 시즌: ${p.name}`, data: { pid: p.id }, opts: [{ k: 'coach', l: '감독에게 맡기기' }, { k: 'star', l: '주전 출전 보장' }, { k: 'mentor', l: '출전 줄이고 젊은 선수 멘토' }], def: 'coach',
+    body: `${p.name}이(가) 이번 시즌을 끝으로 은퇴합니다. 원정 경기마다 상대 구단이 헌정 행사를 준비하고, 우리 홈 마지막 경기는 은퇴 행사로 치릅니다.\n마지막 시즌 역할을 정해 주세요. 주전 보장은 출전 시간을 늘리고, 멘토는 출전을 줄이는 대신 젊은 선수 기분이 조금 오릅니다.` });
+}
+/* ── 하루 진행(awvDay 다음): 편지·올스타 무렵 예고, 영구결번식 ── */
+function lgDay(S) {
+  if (!S || S !== G.S || G.phase !== 'reg') return; const P = S.lgp || {};
+  for (const id in P) { const x = P[id]; if (x.sty === 'pre' || x.done || S.day < x.d) continue; x.done = 1; const p = findPlayer(+id); if (p && typeof p.team === 'number') lgAnnounce(p, p.team, x.sty); }
+  for (const j of lgOf().jr) if (j.st === 'sched' && j.y === G.year && S.day >= j.d) lgJersey(j);
+}
+/* ── 경기마다(정규시즌): 원정 헌정 · 원정 매진 수입 · 마지막 홈경기 기록 ── */
+function lgGame(S, h, a, r) {
+  const L = G.lg; if (!L || !S || S.poOn) return; const fs = Object.values(L.ft).filter(f => f.y === G.year); if (!fs.length) return;
+  for (const f of fs) { const p = findPlayer(f.id); if (!p || (p.team !== h && p.team !== a)) continue; const box = p.team === h ? r.bh : r.ba, ln = box && box.find(x => x.id === p.id); if (!ln) continue;
+    if (p.team === a) {   /* 원정: 그 도시 마지막 방문 */
+      if (f.v.some(v => v[0] === h)) continue; f.v.push([h, S.day, ln.pts]); const former = lgTenureT(p, h) > 0, n = f.v.length;
+      if (h === G.user) { const ff = typeof ensureFin === 'function' ? ensureFin() : null; if (ff) { const amt = Math.round(.6 * price(G.year) * 1000) / 1000; ff.cur.fw = (ff.cur.fw || 0) + amt; if (typeof finLog === 'function') finLog('fw', `${p.name} 페어웰 원정 매진 수입 ${fmt(amt)}`, amt); } }
+      if (former || h === G.user || n === 1 || n % 6 === 0) say(`[페어웰 투어] ${p.name}, ${teamName(h)} 원정 마지막 방문 — ${former ? '친정 팬들의 기립 박수와 헌정 영상' : '헌정 영상과 기념 선물'} · ${ln.pts}점 (원정 매진)`, h === G.user ? 'hot' : 'news'); }
+    else if (!f.hm && lgLastHome(S, h, p) === S.day) {   /* 마지막 홈경기: 박스 기록을 따로 남긴다 */
+      const opp = a, win = r.ph > r.pa; f.hm = { d: S.day, opp, ph: r.ph, pa: r.pa, ln: { min: ln.min, pts: ln.pts, reb: ln.reb, ast: ln.ast, fgm: ln.fgm, fga: ln.fga, tpm: ln.tpm, tpa: ln.tpa } };
+      say(`[마지막 홈경기] ${p.name} — 경기 전 은퇴 행사, ${ln.min}분 ${ln.pts}점 ${ln.reb}리바 ${ln.ast}어시(야투 ${ln.fgm}/${ln.fga}) · ${ABBR[h]} ${r.ph}-${r.pa} ${ABBR[opp]} ${win ? '승' : '패'}`, 'hot'); } }
+}
+/* 그 팀의 정규시즌 마지막 홈경기 날(일정에서) */
+function lgLastHome(S, t, p) { const c = S.lgLH = S.lgLH || {}; if (c[t] == null) { let d = -1; S.sched.forEach((day, i) => { if (day.some(([h]) => h === t)) d = i; }); c[t] = d; } return c[t]; }
+/* 마지막 홈경기 출전·사용률 보정(engine pxMins·pxGame이 부른다) — 그 경기만: 감독이 40분 안팎을 주고(정규 상한 42분) 슛 기회를 몰아준다 */
+function lgHomePid(S, t) { const L = G.lg; if (!L || !S || S.poOn || S !== G.S) return null; for (const f of Object.values(L.ft)) { if (f.y !== G.year || f.hm) continue; const p = findPlayer(f.id); if (p && p.team === t && lgLastHome(S, t, p) === S.day) return p.id; } return null; }
+function lgMins(S, t, act, mins, cap) {
+  const pid = lgHomePid(S, t), i = pid == null ? -1 : act.findIndex(p => p.id === pid); if (i < 0) return mins;
+  const want = Math.min(cap, Math.max(mins[i], 38 + 4 * lgH('hm', pid, G.year))), d = want - mins[i]; if (d <= 0) return mins; const os = mins.reduce((a, m, j) => j === i ? a : a + m, 0);
+  return mins.map((m, j) => j === i ? want : Math.max(0, m - d * m / os));
+}
+function lgUsg(S, t, act, tgt, mins) {
+  const pid = lgHomePid(S, t), i = pid == null ? -1 : act.findIndex(p => p.id === pid); if (i < 0) return; const tot = tgt.reduce((a, u, j) => a + u * mins[j], 0);
+  tgt[i] = Math.min(.5, tgt[i] * 1.7); const rest = tot - tgt[i] * mins[i], r0 = tgt.reduce((a, u, j) => j === i ? a : a + u * mins[j], 0); if (r0 > 0) tgt.forEach((u, j) => { if (j !== i) tgt[j] = u * rest / r0; });
+}
+/* 우리 구단 마지막 시즌 역할(lg_role): 주전 보장 +4분 · 멘토 −6분(그 선수만, 다른 선수 비례) */
+function lgRoleMins(t, act, mins) {
+  if (t !== G.user || !G.lg) return mins; let out = mins;
+  act.forEach((p, i) => { const f = lgFT(p.id); if (!f || !f.role || f.role === 'coach') return; const d = f.role === 'star' ? 4 : -6, w = clamp(out[i] + d, 0, 40), dd = w - out[i]; const os = out.reduce((a, m, j) => j === i ? a : a + m, 0);
+    out = out.map((m, j) => j === i ? w : Math.max(0, m - dd * m / os)); });
+  return out;
+}
+/* ── 올스타 특별 선발(2019 노비츠키·웨이드): 예고한 레전드가 뽑히지 않았으면 컨퍼런스 로스터에 한 명 더 ── */
+function lgAllStar(sel) {
+  const L = G.lg; if (!L) return; const ex = [];
+  for (const f of Object.values(L.ft)) { if (f.y !== G.year) continue; const p = findPlayer(f.id); if (!p || typeof p.team !== 'number') continue; const c = conf(p.team);
+    if (sel[c].includes(p.id)) continue; if (sel[c].length >= 13) continue; sel[c].push(p.id); f.as = true; ex.push(p); }
+  if (ex.length) say(`올스타 특별 선발: 커미셔너가 ${ex.map(p => p.name).join(', ')}을(를) 특별 추천 — 마지막 시즌 레전드 헌정(정원 밖 추가)`, 'hot');
+}
+/* ── 오프시즌 은퇴 결정(engine offseasonRest가 부른다): 예고한 선수는 은퇴(드물게 번복), 나머지는 기존 확률 ── */
+function lgRetDecide(p, t, u, pr) {
+  const f = p.fw && p.fw.y === G.year ? p.fw : null; if (!f || f.rev) return u < pr;   /* offseasonRest는 G.year가 오르기 전(방금 끝난 시즌)에 돈다 */
+  if (lgH('rev', p.id, G.year) < LG_REV && !p.injRet) { f.rev = 1; const L = lgOf(), x = L.ft[p.id]; if (x) x.rev = 1; say(`[은퇴 번복] ${p.name}이(가) "몸이 아직 된다"며 은퇴를 1년 미루기로 했습니다`, 'hot'); return false; }
+  return true;
+}
+/* 은퇴 기록: 은퇴 목록·영구결번 예정·명예의 전당 후보·우리 구단 고문 제안 */
+function lgRetired(p, t) {
+  const L = lgOf(), hp = typeof hofPts === 'function' ? hofPts(p) : 0, ten = lgTenure(p), Y = G.year;   /* Y: 마지막으로 뛴 시즌(offseasonRest는 G.year가 오르기 전) */
+  const sp = lgStarPts(p, hp); if (hp < 15 && !Object.values(ten).some(n => n >= LG_FR_YRS)) return;
+  const e = { id: p.id, n: p.name, y: Y, t: typeof t === 'number' ? t : null, hp, sp, ten, num: p.real && p.real.num || null, fw: !!(p.fw && p.fw.y === Y) };
+  L.ret.push(e); if (L.ret.length > 200) L.ret.shift();
+  /* 영구결번: 그 구단 10시즌+ 이고 스타 점수 25+, 또는 7시즌+ 이고 스타 점수 50+ (구단마다, 은퇴 1~3년 뒤 홈경기) */
+  for (const [ab, n] of Object.entries(ten)) { const tt = ABBR.indexOf(ab); if (tt < 0) continue; if (!((n >= LG_FR_YRS && sp >= 25) || (n >= 7 && sp >= 50))) continue;
+    const dy = 1 + Math.floor(lgH('jry', p.id, ab) * 3); L.jr.push({ id: p.id, n: p.name, t: tt, num: e.num, seasons: n, y: Y + dy, d: 5 + Math.floor(lgH('jrd', p.id, ab) * 70), st: tt === G.user ? 'ask' : 'plan' }); }
+  if (sp >= 30) L.hq.push({ id: p.id, n: p.name, t: e.t, hp, sp, ey: Y + 4, tries: 0 });
+  if (typeof t === 'number' && t === G.user) addMsg({ from: '구단 프런트', type: 'lg_ofc', title: `은퇴 뒤 자리 제안: ${p.name}`, data: { pid: p.id, n: p.name }, opts: [{ k: 'none', l: '제안하지 않음' }, { k: 'adv', l: '구단 고문(연 $0.5M)' }, { k: 'amb', l: '홍보대사(연 $0.3M)' }], def: 'none',
+    body: `${p.name}이(가) 우리 구단에서 은퇴했습니다. 구단 고문은 젊은 선수들의 기분을 조금 올리고, 홍보대사는 팬 지지를 조금 올립니다. 3시즌 계약입니다.` });
+}
+/* 영구결번식 */
+function lgJersey(j) {
+  if (j.st === 'done' || j.st === 'no') return; j.st = 'done'; const tm = teamName(j.t);
+  say(`[영구결번] ${tm}이(가) ${j.n}의 ${j.num ? j.num + '번' : '등번호'}을 영구결번했습니다 — 구단에서 ${j.seasons}시즌`, j.t === G.user ? 'hot' : 'news');
+  if (j.t === G.user && G.metrics) G.metrics.fan = Math.min(100, G.metrics.fan + 2);
+}
+/* ── 시즌 시작(개막): 영구결번 일정 · 지난 헌액 클래스 헌액식 · 은퇴 고문 효과 · 예고 계획 ── */
+function lgSeasonStart() {
+  const L = lgOf();
+  for (const j of L.jr) { if (j.y !== G.year) continue; if (j.st === 'ask') { j.st = 'asking'; addMsg({ from: '구단 프런트', type: 'lg_jr', title: `영구결번 결정: ${j.n}`, data: { jn: j.n, jt: j.t, jy: j.y }, opts: [{ k: 'yes', l: '영구결번식 열기' }, { k: 'no', l: '하지 않음' }], def: 'yes',
+      body: `${j.n}이(가) 우리 구단에서 ${j.seasons}시즌을 뛰고 은퇴했습니다. 이번 시즌 홈경기에서 ${j.num ? j.num + '번을 ' : ''}영구결번할까요? 행사하면 팬 지지가 조금 오릅니다.` }); }
+    else if (j.st === 'plan') j.st = 'sched'; }
+  const cls = L.hof.filter(h => h.y === G.year - 1 && !h.ind); if (cls.length) { for (const h of cls) h.ind = 1; say(`[명예의 전당] ${seasonLabel(G.year - 1)} 클래스 헌액식 — ${cls.map(h => h.n).join(', ')}`, 'hot'); }
+  for (const o of L.ofc) { if (o.until < G.year) continue; if (o.since !== G.year) { const f = typeof ensureFin === 'function' ? ensureFin() : null; if (f) f.cur.osb = (f.cur.osb || 0) + (o.k === 'adv' ? .5 : .3) * price(G.year); } if (o.k === 'adv' && G.user != null) for (const p of G.teams[G.user]) if (p.age <= 24) p.mood = Math.min(100, (p.mood || 60) + 2); if (o.k === 'amb' && G.metrics) G.metrics.fan = Math.min(100, G.metrics.fan + 1); }
+  lgPlan();
+}
+/* ── 명예의 전당 발표(플레이오프 중, 실제 4월): 은퇴 뒤 네 번째 해. 스타 점수 65+ 첫해 확정, 45~64 첫해 60%(뒤로 35%, 10번까지), 30~44 첫해 6%(뒤로 3%, 5번까지) ── */
+function lgHofTick() {
+  const L = G.lg; if (!L || !L.hq.length || L.hy === G.year || !G.po || ((G.po.day || 0) < 6 && !(G.poShown >= 2))) return; L.hy = G.year; const cls = [];
+  for (const q of L.hq.slice()) { if (q.ey > G.year) continue; q.tries++; const u = lgH('hof', q.id, G.year), s = q.sp != null ? q.sp : q.hp, pr = s >= 65 ? 1 : s >= 45 ? (q.tries === 1 ? .6 : .35) : (q.tries === 1 ? .06 : .03);
+    if (u < pr) { cls.push(q); L.hq.splice(L.hq.indexOf(q), 1); L.hof.push({ id: q.id, n: q.n, t: q.t, hp: q.hp, y: G.year, first: q.tries === 1 }); } else if (q.tries >= (s >= 45 ? 10 : 5)) L.hq.splice(L.hq.indexOf(q), 1); }
+  if (L.hof.length > 120) L.hof.splice(0, L.hof.length - 120);
+  if (cls.length) say(`[명예의 전당] ${seasonLabel()} 헌액자 발표 — ${cls.map(q => `${q.n}${q.tries === 1 ? '(첫 해)' : ''}`).join(', ')} · 헌액식은 다음 시즌 개막 전`, 'hot');
+}
+/* 소식함 결정 */
+function lgByMsg(m, key) {
+  const L = lgOf(), d = m.data || {};
+  if (m.type === 'lg_role') { const f = lgFT(d.pid); if (f) f.role = key; m.res = key === 'star' ? '주전 출전 보장' : key === 'mentor' ? '멘토 역할(출전 감소)' : '감독에게 맡김'; if (key === 'mentor' && G.user != null) for (const p of G.teams[G.user]) if (p.age <= 24) p.mood = Math.min(100, (p.mood || 60) + 2); }
+  else if (m.type === 'lg_jr') { const j = L.jr.find(x => x.n === d.jn && x.t === d.jt && x.y === d.jy); if (j) j.st = key === 'yes' ? 'sched' : 'no'; }
+  else if (m.type === 'lg_ofc') { if (key !== 'none') { L.ofc.push({ id: d.pid, n: d.n, k: key, since: G.year, until: G.year + 2 }); const f = typeof ensureFin === 'function' ? ensureFin() : null, amt = (key === 'adv' ? .5 : .3) * price(G.year); if (f) f.cur.osb = (f.cur.osb || 0) + amt; say(`${d.n}, 우리 구단 ${key === 'adv' ? '고문' : '홍보대사'}로 합류`, 'hot'); } }
+}
+if (false) module.exports = { lgLegend, hofPts: typeof hofPts === 'function' ? hofPts : null };
 
 'use strict';
 /* CBA 보완 (2026-12-18 점검 — 실제 2023 CBA와 비교해 빠졌거나 덜 된 규칙. 출처: Hoops Rumors 용어집 DPE(2024-08)·스트레치(2024-08)·QO(2026-05)·베테랑 연장(2024-12),
