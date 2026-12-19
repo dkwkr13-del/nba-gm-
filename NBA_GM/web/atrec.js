@@ -55,6 +55,7 @@ function atRetire(p) {
 }
 /* 모든 기록: 정적(실제) + 게임 속 선수 + 게임에서 은퇴한 선수. 하루 단위로 캐시 */
 let AT_C = null;
+engCache('AT_C', () => AT_C, v => { AT_C = v; });
 function atAll() {
   const ck = `${G.lseed}|${G.year}|${G.phase}|${G.S ? G.S.day : -1}|${G.po ? G.po.ran || 0 : 0}|${Object.keys(G.atr || {}).length}`; if (AT_C && AT_C.ck === ck && AT_C.g === G) return AT_C.L;
   const M = new Map(), pl = []; for (const t in G.teams) pl.push(...G.teams[t]); for (const t in G.tw || {}) pl.push(...G.tw[t]); pl.push(...(G.fa || []));
@@ -121,6 +122,7 @@ function atWatchFor(p, cat, pre) {
   return out;
 }
 let AT_BC = null;
+engCache('AT_BC', () => AT_BC && { ck: AT_BC.ck, m: Object.assign({}, AT_BC.m) }, v => { AT_BC = v; });
 /* 순위표는 그해 처음 쓸 때(정규시즌 첫날 감시 목록을 만들 때) 한 번 만든다. 그때의 현역 선수 값(그날 경기까지)은 시즌 객체에 남겨(S.atbd),
    시즌 중간에 저장을 불러와도 같은 순위표를 다시 짓는다(2026-12-19 — 전에는 불러온 날의 통산으로 다시 지어 소식의 순위·감시 기준이 달라졌다).
    남기는 것은 감시 기준(AT_CUT) 이상인 현역만: 순위를 세는 곳은 모두 그 기준 이상 값만 본다. 은퇴(G.atr)·실제 자료는 시즌 중 바뀌지 않아 다시 지어도 같다

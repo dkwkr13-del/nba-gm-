@@ -39,6 +39,7 @@ function pstCalc(p, z, k, K) {
 /* 지금까지의 기록. null = 아직 시즌 전. 대학 후보는 college.js 경기별 기록의 평균(경기 수 = 팀 경기 중 출전한 경기, 토너먼트 포함) */
 /* 같은 날·같은 선수 기록은 한 번만 계산(보드·스카우트 갱신이 하루에 수백 번 부른다). 날짜·단계·리그가 바뀌면 비움 */
 let PST_M = { g: null, k: '', m: new Map() };
+engCache('PST_M', () => PST_M && { g: PST_M.g, k: PST_M.k, m: new Map(PST_M.m) }, v => { PST_M = v; });
 function pstLine(p) {
   if (!G) return pstLine0(p); const k = `${G.year}|${G.phase}|${G.S ? G.S.day : ''}|${G.t}|${G.draft && G.draft.cls ? G.draft.cls.length : 0}|${hsalt()}`;
   if (PST_M.g !== G || PST_M.k !== k) PST_M = { g: G, k, m: new Map() }; const mk = p.id + ':' + p.ovr + ':' + (p.pros ? 1 : 0);

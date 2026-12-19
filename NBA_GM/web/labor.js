@@ -19,6 +19,7 @@ const LB_AGE18_W = [.22, .22, .13, .09, .18, .14, .02];   /* 18세 지명 허용
 const LB_OUT = { early: '조기 합의', late: '마감 직전 합의', off: '비시즌 직장 폐쇄', season: '직장 폐쇄 · 시즌 단축' };
 const LB_LOCK_L = { 66: 16, 50: 32 };   /* 취소되는 앞 경기일(82 → 66경기 · 50경기) */
 let LB = { g: null, v: -1 };
+engCache('LB', () => LB, v => { LB = v; });
 
 function lbEnsure() {
   if (!G) return null; if (G.cba && G.cba.r) return G.cba;

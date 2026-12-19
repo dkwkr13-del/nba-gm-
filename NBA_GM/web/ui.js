@@ -175,22 +175,9 @@ function viewSandbox(fn) {
     PX.set(o, p); return p;
   };
   /* 계산 캐시는 리그(G)별로 쌓이는데, 격리 안에서는 G가 대리 객체라 따로 계산된다 — 끝나면 엔진 쪽 캐시를 그대로 되돌린다(화면을 봐도 엔진 계산 순서·부수 효과가 같게) */
-  const keep = [MK_CACHE, ACH, AIV_MEMO, MT_MEMO_CUR], kc = viewCacheSnap();
+  const kc = engCacheSnap();   /* 엔진 계산 캐시(engine.js engCache 등록부) */
   VIEW_SB = 1; VIEW_REAL = real; G = wrap(real);
-  try { return fn(); } finally { st.live = false; G = real; RNG.s = rs; VIEW_SB = 0; [MK_CACHE, ACH, AIV_MEMO, MT_MEMO_CUR] = keep; viewCacheLoad(kc); VIEW_REAL = null; }
-}
-/* 엔진 계산 캐시 2차(2026-12-19 분리 점검): 12-15 뒤에 생긴 캐시도 그리기 전 상태로 되돌린다.
-   - 역대 기록 순위표(AT_BC)는 한 해에 한 번 만든다 → 화면이 먼저 만들면(예: 프리시즌 선수 카드) 엔진이 시즌 첫날 만드는 마일스톤 감시 목록(S.atw)이 달라졌다
-   - 대학 시즌(CLS·CLP)은 만든 시점의 후보 능력치로 계산되고, 그리기 중에 만들면 대리 객체가 남아 다음 그리기·엔진이 끝난 대리 객체를 썼다
-   - 나머지(AT_C·PST_M·OLS·LB·PRICE_C)는 값이 같아도 대리 객체가 남거나 엔진 쪽 캐시를 매번 버리게 해 함께 되돌린다 */
-function viewCacheSnap() {
-  return { atc: AT_C, atbc: AT_BC && { ck: AT_BC.ck, m: Object.assign({}, AT_BC.m) }, pst: PST_M && { g: PST_M.g, k: PST_M.k, m: new Map(PST_M.m) },
-    cls: CLS, clsM: CLS && Object.assign({}, CLS.memo), clp: CLP, clpM: CLP && Object.assign({}, CLP.memo), ols: Object.assign({}, OLS), olsM: OLS.memo && Object.assign({}, OLS.memo),
-    lb: LB, pc: PRICE_C && { k: PRICE_C.k, a: PRICE_C.a.slice() } };
-}
-function viewCacheLoad(s) {
-  AT_C = s.atc; AT_BC = s.atbc; PST_M = s.pst; CLS = s.cls; if (CLS) CLS.memo = s.clsM; CLP = s.clp; if (CLP) CLP.memo = s.clpM;
-  OLS = s.ols; if (s.olsM) OLS.memo = s.olsM; else delete OLS.memo; LB = s.lb; PRICE_C = s.pc;
+  try { return fn(); } finally { st.live = false; G = real; RNG.s = rs; VIEW_SB = 0; engCacheLoad(kc); VIEW_REAL = null; }
 }
 
 /* ── 공통 부품 2차(2026-12-19 디자인 시스템 리팩토링) ──

@@ -4,6 +4,7 @@
 
 // 계산 캐시 (같은 진행 단계 안에서 팀 기조·순번 전망 재계산 방지)
 let MK_CACHE = { k: null, mode: {}, slot: {} };
+engCache('MK_CACHE', () => MK_CACHE, v => { MK_CACHE = v; });
 function mkKey() { return `${G.year}|${G.phase}|${G.clock || 0}|${G.S ? G.S.day : ''}|${G.tradeLog ? G.tradeLog.length : 0}`; }
 function mkCache() { const k = mkKey(); if (MK_CACHE.k !== k || MK_CACHE.g !== G) MK_CACHE = { k, g: G, mode: {}, slot: {} }; return MK_CACHE; }   /* g: 같은 날짜의 세이브를 다시 불러오면 키가 같아도 다른 게임 상태다(2026-12-12: 옛 상태 캐시가 남아 AI 방침·경기 결과가 달라졌다) */
 
@@ -307,6 +308,7 @@ function buildMulti(b, s, X, o = {}) {
 }
 const MT_AI_BUY = 6;   /* 다자 구성을 따져 보는 구매 후보: 그 선수를 가장 높게 보는 팀 6곳 */
 let MT_MEMO_CUR = null;
+engCache('MT_MEMO_CUR', () => MT_MEMO_CUR, v => { MT_MEMO_CUR = v; });
 function bestMulti(s, X, exclude = [], o = {}) { AIV_MEMO = MT_MEMO_CUR = new Map(); try { return bestMulti0(s, X, exclude, o); } finally { AIV_MEMO = MT_MEMO_CUR = null; } }
 function bestMulti0(s, X, exclude = [], o = {}) { let best = null;
   const B = [...Array(30).keys()].filter(b => b !== s && !exclude.includes(b) && b !== G.user && !((typeof plRebuilding === 'function' ? plRebuilding(b) : teamMode(b) === 'rebuild') && X.age >= 27)).map(b => [b, aiVal(b, X)]).sort((a, c) => c[1] - a[1]).slice(0, MT_AI_BUY).map(x => x[0]);

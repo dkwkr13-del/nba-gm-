@@ -10,6 +10,7 @@
      우리 선수에 대한 그 말은 선수 카드 '성향 관찰'의 단서로 남는다(관심 욕구 단서). 점수·성격 값은 어디에도 내지 않는다.
    - 난수 미사용: 모두 상태에서 계산하는 값(캐시는 로스터 구성이 바뀌면 자동 무효). */
 let ACH = { ctx: new Map(), fit: new Map() };
+engCache('ACH', () => ACH, v => { ACH = v; });   /* 리그(G)별 — 그리기 안에서는 G가 대리 객체라 새로 만들고 버린다 */
 const achSig = (t, R) => t + '|' + R.map(p => p.id).join(',');
 function achCtx(t) {
   if (ACH.g !== G) ACH = { ctx: new Map(), fit: new Map(), g: G };   /* 캐시는 리그(G) 단위: 같은 시드로 새 리그를 만들면 선수 id가 겹쳐 이전 리그의 로테이션·출전 시간을 재사용하던 문제(재실행 결정성) */

@@ -36,6 +36,7 @@ const CL_REG = ['동부', '남부', '중서부', '서부'], CL_R64 = [[1, 16], [
 const CL_RD = { or: '개막 라운드', r64: '64강', r32: '32강', s16: '16강', e8: '8강', ff: '4강', f: '결승' }, CL_DAY = { ct: [65, 66, 67], sel: 68, or: 69, r64: 70, r32: 71, s16: 73, e8: 74, ff: 77, f: 78 };
 const CL_ND = 31, clRoundDay = r => 7 + Math.round(r * 56 / (CL_ND - 1));   // 정규 라운드 r(0~30) → 경기일 7~63(11월 초~3월 초)
 let CL_T = null, CLS = null, CLP = null;
+engCache('CLS', () => [CLS, CLS && Object.assign({}, CLS.memo), CLP, CLP && Object.assign({}, CLP.memo)], v => { [CLS, , CLP] = v; if (CLS) CLS.memo = v[1]; if (CLP) CLP.memo = v[3]; });   /* CL_T는 정적 자료 */
 function clTeams() {
   if (CL_T) return CL_T; const T = [], ix = {}, by = {};
   for (const [cf, pw, M] of CL_CF) { by[cf] = []; for (const n in M) { ix[n] = T.length; by[cf].push(T.length); T.push({ i: T.length, n, cf, pw, base: M[n] }); } }

@@ -24,6 +24,16 @@ const strip = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
     for (const f of core) fs.readFileSync(path.join(W, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').split('\n').forEach((l, i) => { if (TAG.test(l)) hit.push(`${f}: ${l.trim().slice(0, 60)}`); });
     ok('H6', hit.length === 0, `엔진 파일의 HTML 줄 ${hit.length}${hit.length ? ' ' + hit.slice(0, 4).join(' | ') : ''}`); }
 
+  // H7 엔진 모듈 변수(let)는 계산 캐시 등록부(engine.js engCache)에 올렸거나, 아래 목록에 이유와 함께 있다(2026-12-19 완전 분리 2단계)
+  //    — 등록한 캐시는 화면 그리기 뒤 되돌린다. 등록하지 않은 새 캐시는 화면이 먼저 채우면 엔진 결과가 달라질 수 있다(12-19 역대 기록 순위표 사례)
+  { const OK = { G: '게임 상태 자체(저장된다)', ARCH_RP: '정적 자료 표', REAL_NM: '정적 자료 표', DPT_W: '정적 자료 표', RT_DB: '정적 자료 표', RT_AGE: '정적 자료 표', BIO_IX: '정적 자료 표', SK_EV: '정적 자료 표', CL_T: '정적 자료 표', AT_ST: '정적 자료 표',
+      VP_ON: '테스트용 되돌리기 스위치', AIPL_ON: '테스트용 되돌리기 스위치', AINEG_ON: '테스트용 되돌리기 스위치', COP: '직접 지휘로 멈춘 경기(멈춘 동안 저장 불가)', CO_LIVE: '화면 진행 중 직접 지휘 표시' };
+    const reg = [], lets = [];
+    for (const f of core) { const t = strip(fs.readFileSync(path.join(W, f), 'utf8')); for (const l of t.split('\n')) { if (/engCache\(/.test(l)) reg.push(l);
+      const m = /^let (.*?);/.exec(l); if (m) for (const d of m[1].split(/,(?![^{\[]*[}\]])/)) { const n = (d.trim().match(/^([A-Za-z_$][\w$]*)\s*(?:=|$)/) || [])[1]; if (n) lets.push([f, n]); } } }
+    const miss = lets.filter(([f, n]) => !OK[n] && !reg.some(l => new RegExp('\\b' + n + '\\b').test(l)));
+    ok('H7', miss.length === 0 && reg.length >= 10, `모듈 변수 ${lets.length}개 · 등록 캐시 ${reg.length}곳 · 등록도 이유도 없는 것 ${miss.length}${miss.length ? ' ' + miss.map(x => x.join(':')).join(' ') : ''}`); }
+
   // H3 DOM 없는 node vm에서 새 게임 → 한 시즌 + 오프시즌을 오류 없이 진행하고, 같은 시드는 늘 같은 결과
   const E1 = loadCore(), t1 = Date.now(), r1 = runSeasons(E1, { seed: 11, team: 4, seasons: 1 }), s1 = (Date.now() - t1) / 1000;
   const E2 = loadCore(), r2 = runSeasons(E2, { seed: 11, team: 4, seasons: 1 });

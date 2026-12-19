@@ -20,6 +20,7 @@ function teamMode0(t) {
 const MODE_KO = { contend: '우승 경쟁', rebuild: '리빌딩', middle: '중위권 정비' };
 // AI 단장의 선수 평가: 추정 OVR·나이·계약만 사용 (실제 OVR·잠재 접근 금지 — N11)
 let AIV_MEMO = null;   /* 다자 구성 탐색(market.js bestMulti) 동안만 켜는 계산 캐시 — 그동안 게임 상태는 바뀌지 않는다 */
+engCache('AIV_MEMO', () => AIV_MEMO, v => { AIV_MEMO = v; });
 function aiVal(t, p, mo) { if (AIV_MEMO) { const k = t + '|' + p.id + '|' + (mo || ''); let v = AIV_MEMO.get(k); if (v === undefined) { v = aiVal0(t, p, mo); AIV_MEMO.set(k, v); } return v; } return aiVal0(t, p, mo); }
 function aiVal0(t, p, mo) {
   if (isRight(p) && typeof stashVal === 'function') return stashVal(t, p, mo);   /* 해외 스태시 권리: 원 지명 순번 가치의 20~50% */

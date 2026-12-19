@@ -137,6 +137,13 @@ function natName(p, year, hk) {   // 해외 유망주(생성)에게 국적과 �
 
 // ── 상태 ──
 let G = null;
+/* 엔진 계산 캐시 등록부(2026-12-19 완전 분리 2단계): 모듈 변수로 둔 계산 캐시는 engCache로 등록한다(G에 저장하지 않는 값).
+   화면 그리기(ui.js viewSandbox)는 등록된 캐시를 그리기 전 상태로 되돌린다 — 화면이 먼저 만든 캐시를 엔진이 다른 시점 값으로 쓰지 않게(12-19 역대 기록 순위표 사례).
+   snap: 지금 상태 떠 두기(안에서 바꾸는 캐시는 한 단계 복사) · load: 되돌리기. 새 모듈 변수는 등록하거나 tests/headless_test.js H7 목록에 이유와 함께 적는다. */
+const ENG_CACHES = [];
+function engCache(name, snap, load) { ENG_CACHES.push({ name, snap, load }); }
+const engCacheSnap = () => ENG_CACHES.map(c => c.snap());
+function engCacheLoad(S) { ENG_CACHES.forEach((c, i) => c.load(S[i])); }
 const nextId = () => ++G.nid;
 const FV = o => { o = clamp(o, 70, 99); return interp(P.FV.map(([a, v]) => [a, Math.log(v)]), o) && Math.exp(interp(P.FV.map(([a, v]) => [a, Math.log(v)]), o)); };
 const ageCoef = a => a <= 24 ? 1.10 : a <= 27 ? 1.05 : a <= 30 ? 1.0 : a <= 33 ? .92 : a <= 36 ? .82 : .7;
@@ -146,6 +153,7 @@ const ageCoef = a => a <= 24 ? 1.10 : a <= 27 ? 1.05 : a <= 30 ? 1.0 : a <= 33 ?
    사치세·에이프런·최고·최저 연봉·MLE·루키 스케일(2023 CBA: 캡 인상률만큼 함께 오름)은 모두 이 물가를 곱해 따라간다. */
 const CAPG_SD = .02, CAPG_MIN = .02, CAPG_MAX = .10;
 let PRICE_C = { k: null, a: [1] };
+engCache('PRICE_C', () => PRICE_C && { k: PRICE_C.k, a: PRICE_C.a.slice() }, v => { PRICE_C = v; });
 const capGrowth = y => (!G || !G.capV ? P.GROW - 1 : clamp(P.GROW - 1 + .0006 + CAPG_SD * (typeof nrmH === 'function' ? nrmH('capg', hsalt(), y) : 0), CAPG_MIN, typeof lbR === 'function' ? lbR('capMax') : CAPG_MAX)) + (typeof lbCapJ === 'function' ? lbCapJ(y) : 0);   /* 새 CBA의 선수 몫(BRI) 변경은 그해 캡을 한 번 올리거나 내린다(labor.js) */   // 시즌 y-1 → y 인상률 (y ≥ 1)
 const price = (y) => {          // 시즌 인덱스 y의 물가 (0 = 2026-27). 소수 시즌은 남은 몫을 기대 인상률로
   if (typeof lbSync === 'function') lbSync(); if (!(y > 0)) return Math.pow(P.GROW, y); const k = hsalt() + (G && G.capV ? ':v' : '') + (typeof lbCapKey === 'function' ? lbCapKey() : ''); if (PRICE_C.k !== k) PRICE_C = { k, a: [1] }; const a = PRICE_C.a, n = Math.floor(y);
@@ -2978,6 +2986,7 @@ function teamMode0(t) {
 const MODE_KO = { contend: '우승 경쟁', rebuild: '리빌딩', middle: '중위권 정비' };
 // AI 단장의 선수 평가: 추정 OVR·나이·계약만 사용 (실제 OVR·잠재 접근 금지 — N11)
 let AIV_MEMO = null;   /* 다자 구성 탐색(market.js bestMulti) 동안만 켜는 계산 캐시 — 그동안 게임 상태는 바뀌지 않는다 */
+engCache('AIV_MEMO', () => AIV_MEMO, v => { AIV_MEMO = v; });
 function aiVal(t, p, mo) { if (AIV_MEMO) { const k = t + '|' + p.id + '|' + (mo || ''); let v = AIV_MEMO.get(k); if (v === undefined) { v = aiVal0(t, p, mo); AIV_MEMO.set(k, v); } return v; } return aiVal0(t, p, mo); }
 function aiVal0(t, p, mo) {
   if (isRight(p) && typeof stashVal === 'function') return stashVal(t, p, mo);   /* 해외 스태시 권리: 원 지명 순번 가치의 20~50% */
@@ -3337,6 +3346,7 @@ function mtPropose(teams, mv, pr = {}) {   /* 사용자 제안: 모든 상대 �
 
 // 계산 캐시 (같은 진행 단계 안에서 팀 기조·순번 전망 재계산 방지)
 let MK_CACHE = { k: null, mode: {}, slot: {} };
+engCache('MK_CACHE', () => MK_CACHE, v => { MK_CACHE = v; });
 function mkKey() { return `${G.year}|${G.phase}|${G.clock || 0}|${G.S ? G.S.day : ''}|${G.tradeLog ? G.tradeLog.length : 0}`; }
 function mkCache() { const k = mkKey(); if (MK_CACHE.k !== k || MK_CACHE.g !== G) MK_CACHE = { k, g: G, mode: {}, slot: {} }; return MK_CACHE; }   /* g: 같은 날짜의 세이브를 다시 불러오면 키가 같아도 다른 게임 상태다(2026-12-12: 옛 상태 캐시가 남아 AI 방침·경기 결과가 달라졌다) */
 
@@ -3640,6 +3650,7 @@ function buildMulti(b, s, X, o = {}) {
 }
 const MT_AI_BUY = 6;   /* 다자 구성을 따져 보는 구매 후보: 그 선수를 가장 높게 보는 팀 6곳 */
 let MT_MEMO_CUR = null;
+engCache('MT_MEMO_CUR', () => MT_MEMO_CUR, v => { MT_MEMO_CUR = v; });
 function bestMulti(s, X, exclude = [], o = {}) { AIV_MEMO = MT_MEMO_CUR = new Map(); try { return bestMulti0(s, X, exclude, o); } finally { AIV_MEMO = MT_MEMO_CUR = null; } }
 function bestMulti0(s, X, exclude = [], o = {}) { let best = null;
   const B = [...Array(30).keys()].filter(b => b !== s && !exclude.includes(b) && b !== G.user && !((typeof plRebuilding === 'function' ? plRebuilding(b) : teamMode(b) === 'rebuild') && X.age >= 27)).map(b => [b, aiVal(b, X)]).sort((a, c) => c[1] - a[1]).slice(0, MT_AI_BUY).map(x => x[0]);
@@ -3939,6 +3950,7 @@ function psMeetLine(p) {
      우리 선수에 대한 그 말은 선수 카드 '성향 관찰'의 단서로 남는다(관심 욕구 단서). 점수·성격 값은 어디에도 내지 않는다.
    - 난수 미사용: 모두 상태에서 계산하는 값(캐시는 로스터 구성이 바뀌면 자동 무효). */
 let ACH = { ctx: new Map(), fit: new Map() };
+engCache('ACH', () => ACH, v => { ACH = v; });   /* 리그(G)별 — 그리기 안에서는 G가 대리 객체라 새로 만들고 버린다 */
 const achSig = (t, R) => t + '|' + R.map(p => p.id).join(',');
 function achCtx(t) {
   if (ACH.g !== G) ACH = { ctx: new Map(), fit: new Map(), g: G };   /* 캐시는 리그(G) 단위: 같은 시드로 새 리그를 만들면 선수 id가 겹쳐 이전 리그의 로테이션·출전 시간을 재사용하던 문제(재실행 결정성) */
@@ -5668,6 +5680,7 @@ function pstCalc(p, z, k, K) {
 /* 지금까지의 기록. null = 아직 시즌 전. 대학 후보는 college.js 경기별 기록의 평균(경기 수 = 팀 경기 중 출전한 경기, 토너먼트 포함) */
 /* 같은 날·같은 선수 기록은 한 번만 계산(보드·스카우트 갱신이 하루에 수백 번 부른다). 날짜·단계·리그가 바뀌면 비움 */
 let PST_M = { g: null, k: '', m: new Map() };
+engCache('PST_M', () => PST_M && { g: PST_M.g, k: PST_M.k, m: new Map(PST_M.m) }, v => { PST_M = v; });
 function pstLine(p) {
   if (!G) return pstLine0(p); const k = `${G.year}|${G.phase}|${G.S ? G.S.day : ''}|${G.t}|${G.draft && G.draft.cls ? G.draft.cls.length : 0}|${hsalt()}`;
   if (PST_M.g !== G || PST_M.k !== k) PST_M = { g: G, k, m: new Map() }; const mk = p.id + ':' + p.ovr + ':' + (p.pros ? 1 : 0);
@@ -5729,6 +5742,7 @@ const CL_REG = ['동부', '남부', '중서부', '서부'], CL_R64 = [[1, 16], [
 const CL_RD = { or: '개막 라운드', r64: '64강', r32: '32강', s16: '16강', e8: '8강', ff: '4강', f: '결승' }, CL_DAY = { ct: [65, 66, 67], sel: 68, or: 69, r64: 70, r32: 71, s16: 73, e8: 74, ff: 77, f: 78 };
 const CL_ND = 31, clRoundDay = r => 7 + Math.round(r * 56 / (CL_ND - 1));   // 정규 라운드 r(0~30) → 경기일 7~63(11월 초~3월 초)
 let CL_T = null, CLS = null, CLP = null;
+engCache('CLS', () => [CLS, CLS && Object.assign({}, CLS.memo), CLP, CLP && Object.assign({}, CLP.memo)], v => { [CLS, , CLP] = v; if (CLS) CLS.memo = v[1]; if (CLP) CLP.memo = v[3]; });   /* CL_T는 정적 자료 */
 function clTeams() {
   if (CL_T) return CL_T; const T = [], ix = {}, by = {};
   for (const [cf, pw, M] of CL_CF) { by[cf] = []; for (const n in M) { ix[n] = T.length; by[cf].push(T.length); T.push({ i: T.length, n, cf, pw, base: M[n] }); } }
@@ -5944,6 +5958,7 @@ const olSalt = () => hsalt() + ':ol';
 const olClubs = k => Object.keys(OL_L[k][7]);
 const olRating = (k, c, Y) => { const L = OL_L[k], b = L[7][c] != null ? L[7][c] : L[8]; return b + 3 * nrmH('olr', olSalt(), Y, k, c); };
 let OLS = {};
+engCache('OLS', () => [Object.assign({}, OLS), OLS.memo && Object.assign({}, OLS.memo)], v => { OLS = v[0]; if (v[1]) OLS.memo = v[1]; else delete OLS.memo; });
 /* 한 리그 한 시즌(정규 + 플레이오프)을 계산해 메모리에 둔다 */
 function olSeason(k, Y = G.year) {
   const key = olSalt() + '|' + k + '|' + Y; if (OLS[k] && OLS[k].key === key) return OLS[k];
@@ -11027,6 +11042,7 @@ function atRetire(p) {
 }
 /* 모든 기록: 정적(실제) + 게임 속 선수 + 게임에서 은퇴한 선수. 하루 단위로 캐시 */
 let AT_C = null;
+engCache('AT_C', () => AT_C, v => { AT_C = v; });
 function atAll() {
   const ck = `${G.lseed}|${G.year}|${G.phase}|${G.S ? G.S.day : -1}|${G.po ? G.po.ran || 0 : 0}|${Object.keys(G.atr || {}).length}`; if (AT_C && AT_C.ck === ck && AT_C.g === G) return AT_C.L;
   const M = new Map(), pl = []; for (const t in G.teams) pl.push(...G.teams[t]); for (const t in G.tw || {}) pl.push(...G.tw[t]); pl.push(...(G.fa || []));
@@ -11093,6 +11109,7 @@ function atWatchFor(p, cat, pre) {
   return out;
 }
 let AT_BC = null;
+engCache('AT_BC', () => AT_BC && { ck: AT_BC.ck, m: Object.assign({}, AT_BC.m) }, v => { AT_BC = v; });
 /* 순위표는 그해 처음 쓸 때(정규시즌 첫날 감시 목록을 만들 때) 한 번 만든다. 그때의 현역 선수 값(그날 경기까지)은 시즌 객체에 남겨(S.atbd),
    시즌 중간에 저장을 불러와도 같은 순위표를 다시 짓는다(2026-12-19 — 전에는 불러온 날의 통산으로 다시 지어 소식의 순위·감시 기준이 달라졌다).
    남기는 것은 감시 기준(AT_CUT) 이상인 현역만: 순위를 세는 곳은 모두 그 기준 이상 값만 본다. 은퇴(G.atr)·실제 자료는 시즌 중 바뀌지 않아 다시 지어도 같다
@@ -11264,6 +11281,7 @@ const LB_AGE18_W = [.22, .22, .13, .09, .18, .14, .02];   /* 18세 지명 허용
 const LB_OUT = { early: '조기 합의', late: '마감 직전 합의', off: '비시즌 직장 폐쇄', season: '직장 폐쇄 · 시즌 단축' };
 const LB_LOCK_L = { 66: 16, 50: 32 };   /* 취소되는 앞 경기일(82 → 66경기 · 50경기) */
 let LB = { g: null, v: -1 };
+engCache('LB', () => LB, v => { LB = v; });
 
 function lbEnsure() {
   if (!G) return null; if (G.cba && G.cba.r) return G.cba;

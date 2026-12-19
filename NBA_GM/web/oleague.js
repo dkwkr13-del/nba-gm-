@@ -34,6 +34,7 @@ const olSalt = () => hsalt() + ':ol';
 const olClubs = k => Object.keys(OL_L[k][7]);
 const olRating = (k, c, Y) => { const L = OL_L[k], b = L[7][c] != null ? L[7][c] : L[8]; return b + 3 * nrmH('olr', olSalt(), Y, k, c); };
 let OLS = {};
+engCache('OLS', () => [Object.assign({}, OLS), OLS.memo && Object.assign({}, OLS.memo)], v => { OLS = v[0]; if (v[1]) OLS.memo = v[1]; else delete OLS.memo; });
 /* 한 리그 한 시즌(정규 + 플레이오프)을 계산해 메모리에 둔다 */
 function olSeason(k, Y = G.year) {
   const key = olSalt() + '|' + k + '|' + Y; if (OLS[k] && OLS[k].key === key) return OLS[k];

@@ -129,6 +129,13 @@ function natName(p, year, hk) {   // 해외 유망주(생성)에게 국적과 �
 
 // ── 상태 ──
 let G = null;
+/* 엔진 계산 캐시 등록부(2026-12-19 완전 분리 2단계): 모듈 변수로 둔 계산 캐시는 engCache로 등록한다(G에 저장하지 않는 값).
+   화면 그리기(ui.js viewSandbox)는 등록된 캐시를 그리기 전 상태로 되돌린다 — 화면이 먼저 만든 캐시를 엔진이 다른 시점 값으로 쓰지 않게(12-19 역대 기록 순위표 사례).
+   snap: 지금 상태 떠 두기(안에서 바꾸는 캐시는 한 단계 복사) · load: 되돌리기. 새 모듈 변수는 등록하거나 tests/headless_test.js H7 목록에 이유와 함께 적는다. */
+const ENG_CACHES = [];
+function engCache(name, snap, load) { ENG_CACHES.push({ name, snap, load }); }
+const engCacheSnap = () => ENG_CACHES.map(c => c.snap());
+function engCacheLoad(S) { ENG_CACHES.forEach((c, i) => c.load(S[i])); }
 const nextId = () => ++G.nid;
 const FV = o => { o = clamp(o, 70, 99); return interp(P.FV.map(([a, v]) => [a, Math.log(v)]), o) && Math.exp(interp(P.FV.map(([a, v]) => [a, Math.log(v)]), o)); };
 const ageCoef = a => a <= 24 ? 1.10 : a <= 27 ? 1.05 : a <= 30 ? 1.0 : a <= 33 ? .92 : a <= 36 ? .82 : .7;
@@ -138,6 +145,7 @@ const ageCoef = a => a <= 24 ? 1.10 : a <= 27 ? 1.05 : a <= 30 ? 1.0 : a <= 33 ?
    사치세·에이프런·최고·최저 연봉·MLE·루키 스케일(2023 CBA: 캡 인상률만큼 함께 오름)은 모두 이 물가를 곱해 따라간다. */
 const CAPG_SD = .02, CAPG_MIN = .02, CAPG_MAX = .10;
 let PRICE_C = { k: null, a: [1] };
+engCache('PRICE_C', () => PRICE_C && { k: PRICE_C.k, a: PRICE_C.a.slice() }, v => { PRICE_C = v; });
 const capGrowth = y => (!G || !G.capV ? P.GROW - 1 : clamp(P.GROW - 1 + .0006 + CAPG_SD * (typeof nrmH === 'function' ? nrmH('capg', hsalt(), y) : 0), CAPG_MIN, typeof lbR === 'function' ? lbR('capMax') : CAPG_MAX)) + (typeof lbCapJ === 'function' ? lbCapJ(y) : 0);   /* 새 CBA의 선수 몫(BRI) 변경은 그해 캡을 한 번 올리거나 내린다(labor.js) */   // 시즌 y-1 → y 인상률 (y ≥ 1)
 const price = (y) => {          // 시즌 인덱스 y의 물가 (0 = 2026-27). 소수 시즌은 남은 몫을 기대 인상률로
   if (typeof lbSync === 'function') lbSync(); if (!(y > 0)) return Math.pow(P.GROW, y); const k = hsalt() + (G && G.capV ? ':v' : '') + (typeof lbCapKey === 'function' ? lbCapKey() : ''); if (PRICE_C.k !== k) PRICE_C = { k, a: [1] }; const a = PRICE_C.a, n = Math.floor(y);
