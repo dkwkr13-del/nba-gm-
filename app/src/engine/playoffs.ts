@@ -306,18 +306,125 @@ export function simSinglePlayoffSeriesGame(
   };
 }
 
-function playSeriesToCompletion(s: PlayoffSeries, teams: Team[], date: string): PlayoffSeries {
+export function accumulatePlayoffGameStats(
+  prevStats: Record<string, import('../types/game').PlayerPlayoffStats> | undefined,
+  prevProcessedIds: string[] | undefined,
+  result: import('../types/game').GameResult,
+  round: number
+): {
+  playerStats: Record<string, import('../types/game').PlayerPlayoffStats>;
+  processedGameIds: string[];
+  added: boolean;
+} {
+  const nextStats: Record<string, import('../types/game').PlayerPlayoffStats> = prevStats
+    ? structuredClone(prevStats)
+    : {};
+  const processedList = prevProcessedIds ? [...prevProcessedIds] : [];
+
+  // NBA official rule: Play-In Tournament (round 0) does NOT count toward official Playoff career totals
+  if (round < 1) {
+    return { playerStats: nextStats, processedGameIds: processedList, added: false };
+  }
+  if (processedList.includes(result.gameId)) {
+    return { playerStats: nextStats, processedGameIds: processedList, added: false };
+  }
+
+  processedList.push(result.gameId);
+  const isFinals = round === 4;
+
+  const ingestBox = (box: import('../types/game').GameResult['homeBox'], teamId: string) => {
+    for (const line of box) {
+      if (line.min <= 0 && line.pts === 0 && line.reb === 0 && line.ast === 0) continue;
+      const is40Plus = line.pts >= 40 ? 1 : 0;
+      const existing = nextStats[line.playerId];
+      if (!existing) {
+        nextStats[line.playerId] = {
+          playerId: line.playerId,
+          name: line.name,
+          pos: line.pos,
+          teamId,
+          gp: 1,
+          min: line.min,
+          pts: line.pts,
+          reb: line.reb,
+          ast: line.ast,
+          stl: line.stl,
+          blk: line.blk,
+          fgm: line.fgm,
+          fga: line.fga,
+          tpm: line.tpm,
+          tpa: line.tpa,
+          games40Plus: is40Plus,
+          finalsGp: isFinals ? 1 : 0,
+          finalsPts: isFinals ? line.pts : 0,
+          finals40Plus: isFinals ? is40Plus : 0,
+        };
+      } else {
+        existing.teamId = teamId;
+        existing.gp += 1;
+        existing.min += line.min;
+        existing.pts += line.pts;
+        existing.reb += line.reb;
+        existing.ast += line.ast;
+        existing.stl += line.stl;
+        existing.blk += line.blk;
+        existing.fgm += line.fgm;
+        existing.fga += line.fga;
+        existing.tpm += line.tpm;
+        existing.tpa += line.tpa;
+        existing.games40Plus += is40Plus;
+        if (isFinals) {
+          existing.finalsGp += 1;
+          existing.finalsPts += line.pts;
+          existing.finals40Plus += is40Plus;
+        }
+      }
+    }
+  };
+
+  ingestBox(result.homeBox, result.homeTeamId);
+  ingestBox(result.awayBox, result.awayTeamId);
+
+  return { playerStats: nextStats, processedGameIds: processedList, added: true };
+}
+
+function playSeriesToCompletionWithGames(
+  s: PlayoffSeries,
+  teams: Team[],
+  date: string
+): { series: PlayoffSeries; playedGames: import('../types/game').GameResult[] } {
   let current = s;
+  const playedGames: import('../types/game').GameResult[] = [];
   while (!current.winnerId) {
     current = simSinglePlayoffSeriesGame(current, teams, date);
+    if (current.lastGame) {
+      playedGames.push(current.lastGame);
+    }
   }
-  return current;
+  return { series: current, playedGames };
 }
 
 export function advancePlayoffRound(playoffs: PlayoffState, teams: Team[], date: string): PlayoffState {
   if (playoffs.stage === 'complete') return playoffs;
 
-  const nextSeries = playoffs.series.map((s) => playSeriesToCompletion(s, teams, date));
+  let nextPlayerStats = playoffs.playerStats ? structuredClone(playoffs.playerStats) : {};
+  let nextProcessedIds = playoffs.processedGameIds ? [...playoffs.processedGameIds] : [];
+
+  const nextSeries = playoffs.series.map((s) => {
+    const res = playSeriesToCompletionWithGames(s, teams, date);
+    for (const g of res.playedGames) {
+      const acc = accumulatePlayoffGameStats(nextPlayerStats, nextProcessedIds, g, s.round);
+      nextPlayerStats = acc.playerStats;
+      nextProcessedIds = acc.processedGameIds;
+    }
+    return res.series;
+  });
+
+  const baseUpdated: PlayoffState = {
+    ...playoffs,
+    playerStats: nextPlayerStats,
+    processedGameIds: nextProcessedIds,
+  };
 
   if (playoffs.stage === 'playin_1') {
     const e78 = nextSeries.find((s) => s.id === 'pi-e-78')!;
@@ -329,7 +436,7 @@ export function advancePlayoffRound(playoffs: PlayoffState, teams: Team[], date:
     const wLoser78 = w78.winnerId === w78.highSeedId ? w78.lowSeedId : w78.highSeedId;
 
     return {
-      ...playoffs,
+      ...baseUpdated,
       stage: 'playin_2',
       series: [
         ...nextSeries,
@@ -385,7 +492,7 @@ export function advancePlayoffRound(playoffs: PlayoffState, teams: Team[], date:
       { id: 'r1-w-27', round: 1, conference: 'West', label: '서부 1R (2 vs 7)', highSeedId: w[1], lowSeedId: w7, highSeedNum: 2, lowSeedNum: 7, highWins: 0, lowWins: 0, bestOf: 7, winnerId: null },
     ];
 
-    return { ...playoffs, stage: 'r1', series: [...nextSeries, ...r1] };
+    return { ...baseUpdated, stage: 'r1', series: [...nextSeries, ...r1] };
   }
 
   if (playoffs.stage === 'r1') {
@@ -404,7 +511,7 @@ export function advancePlayoffRound(playoffs: PlayoffState, teams: Team[], date:
       mk('r2-w-1', 'West', '서부 세미파이널 A', winOf('r1-w-18'), winOf('r1-w-45')),
       mk('r2-w-2', 'West', '서부 세미파이널 B', winOf('r1-w-27'), winOf('r1-w-36')),
     ];
-    return { ...playoffs, stage: 'r2', series: [...nextSeries, ...r2] };
+    return { ...baseUpdated, stage: 'r2', series: [...nextSeries, ...r2] };
   }
 
   if (playoffs.stage === 'r2') {
@@ -421,7 +528,7 @@ export function advancePlayoffRound(playoffs: PlayoffState, teams: Team[], date:
       mk('cf-east', 'East', '동부 컨퍼런스 파이널', winOf('r2-e-1'), winOf('r2-e-2')),
       mk('cf-west', 'West', '서부 컨퍼런스 파이널', winOf('r2-w-1'), winOf('r2-w-2')),
     ];
-    return { ...playoffs, stage: 'cf', series: [...nextSeries, ...cf] };
+    return { ...baseUpdated, stage: 'cf', series: [...nextSeries, ...cf] };
   }
 
   if (playoffs.stage === 'cf') {
@@ -445,18 +552,31 @@ export function advancePlayoffRound(playoffs: PlayoffState, teams: Team[], date:
       bestOf: 7,
       winnerId: null,
     };
-    return { ...playoffs, stage: 'finals', series: [...nextSeries, finals] };
+    return { ...baseUpdated, stage: 'finals', series: [...nextSeries, finals] };
   }
 
-  // Finals complete
+  // Finals complete — prefer real Finals box score performance for Finals MVP when available!
   const finals = nextSeries.find((s) => s.id === 'nba-finals')!;
   const champTeam = getTeam(teams, finals.winnerId!);
-  const mvpPlayer = [...champTeam.players]
+  const champFinalsCandidates = champTeam.players
     .filter((p) => !p.isTwoWay)
-    .sort((a, b) => b.ovr - a.ovr)[0];
+    .map((p) => {
+      const st = nextPlayerStats[p.id];
+      const fgp = st?.finalsGp ?? 0;
+      const finalsPpg = fgp > 0 ? (st?.finalsPts ?? 0) / fgp : 0;
+      const poGp = Math.max(1, st?.gp ?? 1);
+      const poRpg = st ? st.reb / poGp : 0;
+      const poApg = st ? st.ast / poGp : 0;
+      const mvpScore = fgp > 0 ? finalsPpg * 1.35 + poRpg * 0.55 + poApg * 0.8 + p.ovr * 0.25 : p.ovr;
+      return { player: p, st, fgp, finalsPpg, poRpg, poApg, mvpScore };
+    })
+    .sort((a, b) => b.mvpScore - a.mvpScore);
+
+  const topCandidate = champFinalsCandidates[0];
+  const mvpPlayer = topCandidate?.player;
 
   return {
-    ...playoffs,
+    ...baseUpdated,
     stage: 'complete',
     series: nextSeries,
     championId: champTeam.id,
@@ -464,9 +584,18 @@ export function advancePlayoffRound(playoffs: PlayoffState, teams: Team[], date:
       ? {
           name: mvpPlayer.name,
           teamId: champTeam.id,
-          ppg: Number((22 + (mvpPlayer.ovr - 80) * 0.75).toFixed(1)),
-          rpg: Number((5.5 + (mvpPlayer.pos.includes('C') || mvpPlayer.pos.includes('PF') ? 4.5 : 1.0)).toFixed(1)),
-          apg: Number((4.5 + (mvpPlayer.pos.includes('PG') ? 3.5 : 0.8)).toFixed(1)),
+          ppg:
+            topCandidate.fgp > 0
+              ? Number(topCandidate.finalsPpg.toFixed(1))
+              : Number((22 + (mvpPlayer.ovr - 80) * 0.75).toFixed(1)),
+          rpg:
+            topCandidate.st && topCandidate.st.gp > 0
+              ? Number(topCandidate.poRpg.toFixed(1))
+              : Number((5.5 + (mvpPlayer.pos.includes('C') || mvpPlayer.pos.includes('PF') ? 4.5 : 1.0)).toFixed(1)),
+          apg:
+            topCandidate.st && topCandidate.st.gp > 0
+              ? Number(topCandidate.poApg.toFixed(1))
+              : Number((4.5 + (mvpPlayer.pos.includes('PG') ? 3.5 : 0.8)).toFixed(1)),
         }
       : null,
   };

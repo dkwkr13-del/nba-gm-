@@ -1538,6 +1538,28 @@ export interface PlayoffSeries {
   hiddenTriggers?: HiddenArchetypeTrigger[];
 }
 
+export interface PlayerPlayoffStats {
+  playerId: string;
+  name: string;
+  pos: string;
+  teamId: string;
+  gp: number;
+  min: number;
+  pts: number;
+  reb: number;
+  ast: number;
+  stl: number;
+  blk: number;
+  fgm: number;
+  fga: number;
+  tpm: number;
+  tpa: number;
+  games40Plus: number;
+  finalsGp: number;
+  finalsPts: number;
+  finals40Plus: number;
+}
+
 export interface PlayoffState {
   stage: 'playin_1' | 'playin_2' | 'r1' | 'r2' | 'cf' | 'finals' | 'complete';
   eastSeeds: string[]; // 1..10
@@ -1545,6 +1567,10 @@ export interface PlayoffState {
   series: PlayoffSeries[];
   championId: string | null;
   finalsMvp: { name: string; teamId: string; ppg: number; rpg: number; apg: number } | null;
+  /** Phase 45: 현재 시즌 공식 플레이오프(1R~Finals, 플레이인 제외) 선수별 실시간 누적 스탯 */
+  playerStats?: Record<string, PlayerPlayoffStats>;
+  /** Phase 45: 단일 경기/라이브/라운드 일괄 진행 간 이중 집계 방지용 경기 ID 목록 */
+  processedGameIds?: string[];
 }
 
 export type InboxCategory = 'owner' | 'assistant' | 'coach' | 'medical' | 'scouting' | 'media';
@@ -1850,6 +1876,16 @@ export interface PlayerCareerStats {
   allStarMvps?: number;
   threePointTitles?: number;
   dunkTitles?: number;
+  /** Phase 45: 플레이오프 공식 통산 누적 스탯 (1R~Finals, 플레이인 제외) */
+  poGp?: number;
+  poPts?: number;
+  poReb?: number;
+  poAst?: number;
+  poStl?: number;
+  poBlk?: number;
+  poTpm?: number;
+  po40PtGames?: number;
+  finals40PtGames?: number;
   retiredSeason?: string;
   hofScore: number;
 }
@@ -2672,13 +2708,25 @@ export type CareerRecordCategory =
   | 'mvps'
   | 'fmvps';
 
-export type MilestoneOvertakeCategory = 'goat' | CareerRecordCategory;
+export type PlayoffRecordCategory =
+  | 'po_pts'
+  | 'po_reb'
+  | 'po_ast'
+  | 'po_tpm'
+  | 'finals_40pt'
+  | 'po_40pt'
+  | 'po_stl'
+  | 'po_blk';
+
+export type MilestoneOvertakeCategory = 'goat' | CareerRecordCategory | PlayoffRecordCategory;
 
 export interface MilestoneOvertakeEvent {
   id: string;
   key: string;
   date: string;
   season: string;
+  scope?: 'regular' | 'playoff';
+  seriesLabel?: string;
   category: MilestoneOvertakeCategory;
   categoryLabel: string;
   overtakerId: string;

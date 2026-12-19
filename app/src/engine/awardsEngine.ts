@@ -373,7 +373,8 @@ export function mergeSeasonIntoCareerStats(
   awards: SeasonAwards | null,
   championId: string | null,
   finalsMvp: { name: string; teamId: string } | null,
-  allStar?: import('../types/game').AllStarWeekendState | null
+  allStar?: import('../types/game').AllStarWeekendState | null,
+  playoffStats?: Record<string, import('../types/game').PlayerPlayoffStats> | null
 ): Record<string, PlayerCareerStats> {
   const next: Record<string, PlayerCareerStats> = structuredClone(prevCareer);
 
@@ -415,6 +416,15 @@ export function mergeSeasonIntoCareerStats(
         allStarMvps: 0,
         threePointTitles: 0,
         dunkTitles: 0,
+        poGp: 0,
+        poPts: 0,
+        poReb: 0,
+        poAst: 0,
+        poStl: 0,
+        poBlk: 0,
+        poTpm: 0,
+        po40PtGames: 0,
+        finals40PtGames: 0,
         hofScore: 0,
       };
     } else {
@@ -430,6 +440,66 @@ export function mergeSeasonIntoCareerStats(
       existing.fga += s.fga;
       existing.tpm += s.tpm;
       existing.tpa += s.tpa;
+    }
+  }
+
+  // Phase 45: Merge official Playoff stats (1R~Finals, Play-In excluded) into persistent careerStats
+  if (playoffStats) {
+    for (const ps of Object.values(playoffStats)) {
+      if (ps.gp <= 0) continue;
+      let existing = next[ps.playerId];
+      if (!existing) {
+        existing = {
+          playerId: ps.playerId,
+          name: ps.name,
+          pos: ps.pos,
+          lastTeamId: ps.teamId,
+          seasons: 1,
+          gp: 0,
+          pts: 0,
+          reb: 0,
+          ast: 0,
+          stl: 0,
+          blk: 0,
+          fgm: 0,
+          fga: 0,
+          tpm: 0,
+          tpa: 0,
+          mvps: 0,
+          finalsMvps: 0,
+          dpoys: 0,
+          roys: 0,
+          sixthManAwards: 0,
+          allNbaFirst: 0,
+          allNbaSecond: 0,
+          allNbaThird: 0,
+          championships: 0,
+          allStarSelections: 0,
+          allStarMvps: 0,
+          threePointTitles: 0,
+          dunkTitles: 0,
+          poGp: 0,
+          poPts: 0,
+          poReb: 0,
+          poAst: 0,
+          poStl: 0,
+          poBlk: 0,
+          poTpm: 0,
+          po40PtGames: 0,
+          finals40PtGames: 0,
+          hofScore: 0,
+        };
+        next[ps.playerId] = existing;
+      }
+      existing.poGp = (existing.poGp ?? 0) + ps.gp;
+      existing.poPts = (existing.poPts ?? 0) + ps.pts;
+      existing.poReb = (existing.poReb ?? 0) + ps.reb;
+      existing.poAst = (existing.poAst ?? 0) + ps.ast;
+      existing.poStl = (existing.poStl ?? 0) + ps.stl;
+      existing.poBlk = (existing.poBlk ?? 0) + ps.blk;
+      existing.poTpm = (existing.poTpm ?? 0) + ps.tpm;
+      existing.po40PtGames = (existing.po40PtGames ?? 0) + ps.games40Plus;
+      existing.finals40PtGames = (existing.finals40PtGames ?? 0) + ps.finals40Plus;
     }
   }
 

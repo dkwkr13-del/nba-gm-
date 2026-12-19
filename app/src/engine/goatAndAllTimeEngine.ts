@@ -8,11 +8,25 @@ import type {
   MilestoneOvertakeEvent,
   NewsArticle,
   PlayerCareerStats,
+  PlayerPlayoffStats,
   PlayerSeasonStats,
+  PlayoffRecordCategory,
   SeasonAwards,
   Team,
 } from '../types/game';
 import type { NewsGenerationBundle } from './newsEngine';
+
+export interface PlayoffLegendBaseline {
+  poGp: number;
+  poPts: number;
+  poReb: number;
+  poAst: number;
+  poStl: number;
+  poBlk: number;
+  poTpm: number;
+  po40PtGames: number;
+  finals40PtGames: number;
+}
 
 export interface AllTimeLegendBaseline {
   id: string;
@@ -104,6 +118,7 @@ export interface AllTimeStatLeaderEntry {
 
 export interface ImminentMilestoneWatch {
   id: string;
+  scope?: 'regular' | 'playoff';
   category: MilestoneOvertakeCategory;
   categoryLabel: string;
   unitLabel: string;
@@ -122,6 +137,10 @@ export interface AllTimeLeaderboardSnapshot {
   goatRankings: GoatRankingEntry[];
   statLeaderboards: Record<CareerRecordCategory, AllTimeStatLeaderEntry[]>;
   imminentMilestones: ImminentMilestoneWatch[];
+  /** Phase 45: 플레이오프 전용 8개 부문 역대 통산 순위표 (정규시즌과 완전 분리) */
+  playoffLeaderboards: Record<PlayoffRecordCategory, AllTimeStatLeaderEntry[]>;
+  /** Phase 45: 플레이오프 역전 임박 마일스톤 레이더 */
+  playoffImminentMilestones: ImminentMilestoneWatch[];
 }
 
 export const CAREER_RECORD_META: Record<
@@ -138,6 +157,31 @@ export const CAREER_RECORD_META: Record<
   mvps: { label: '정규시즌 MVP', shortLabel: 'MVP', unitLabel: '회', icon: '👑' },
   fmvps: { label: '파이널 MVP (FMVP)', shortLabel: 'FMVP', unitLabel: '회', icon: '💍' },
 };
+
+export const PLAYOFF_RECORD_META: Record<
+  PlayoffRecordCategory,
+  { label: string; shortLabel: string; unitLabel: string; icon: string }
+> = {
+  po_pts: { label: '플레이오프 통산 득점 (PO PTS)', shortLabel: 'PO 득점', unitLabel: '득점', icon: '🔥' },
+  po_reb: { label: '플레이오프 통산 리바운드 (PO REB)', shortLabel: 'PO 리바운드', unitLabel: '리바운드', icon: '💪' },
+  po_ast: { label: '플레이오프 통산 어시스트 (PO AST)', shortLabel: 'PO 어시스트', unitLabel: '어시스트', icon: '🎯' },
+  po_tpm: { label: '플레이오프 통산 3점슛 (PO 3PM)', shortLabel: 'PO 3점슛', unitLabel: '개', icon: '☄️' },
+  finals_40pt: { label: '파이널 40+점 경기 (Finals 40+)', shortLabel: 'Finals 40+', unitLabel: '회', icon: '👑' },
+  po_40pt: { label: '플레이오프 40+점 경기 (PO 40+)', shortLabel: 'PO 40+', unitLabel: '회', icon: '💥' },
+  po_stl: { label: '플레이오프 통산 스틸 (PO STL)', shortLabel: 'PO 스틸', unitLabel: '스틸', icon: '⚡' },
+  po_blk: { label: '플레이오프 통산 블록 (PO BLK)', shortLabel: 'PO 블록', unitLabel: '블록', icon: '🛡️' },
+};
+
+export const PLAYOFF_RECORD_CATEGORIES: PlayoffRecordCategory[] = [
+  'po_pts',
+  'po_reb',
+  'po_ast',
+  'po_tpm',
+  'finals_40pt',
+  'po_40pt',
+  'po_stl',
+  'po_blk',
+];
 
 /**
  * 2026-27 시즌 개막 기준 NBA 역대 전설(은퇴) + 현역 슈퍼스타 실제 통산 누적 베이스라인 DB
@@ -480,6 +524,94 @@ export const ALL_TIME_LEGENDS_DB: AllTimeLegendBaseline[] = [
   },
 ];
 
+/**
+ * 2026-27 시즌 개막 기준 NBA 역대 전설(은퇴 34명) + 현역 슈퍼스타(24명) 공식 플레이오프 통산 베이스라인
+ * (정규시즌 통산기록과 완전 분리 집계 · 플레이인 토너먼트 제외 · Finals 40+점 경기 포함)
+ */
+export const ALL_TIME_PLAYOFF_BASELINES: Record<string, PlayoffLegendBaseline> = {
+  // ---- 은퇴 레전드 (34명) ----
+  'Michael Jordan': { poGp: 179, poPts: 5987, poReb: 1152, poAst: 1022, poStl: 376, poBlk: 158, poTpm: 148, po40PtGames: 38, finals40PtGames: 6 },
+  'Kareem Abdul-Jabbar': { poGp: 237, poPts: 5762, poReb: 2481, poAst: 767, poStl: 189, poBlk: 476, poTpm: 0, po40PtGames: 15, finals40PtGames: 3 },
+  'Bill Russell': { poGp: 165, poPts: 2673, poReb: 4104, poAst: 770, poStl: 160, poBlk: 520, poTpm: 0, po40PtGames: 0, finals40PtGames: 0 },
+  'Magic Johnson': { poGp: 190, poPts: 3701, poReb: 1465, poAst: 2346, poStl: 358, poBlk: 64, poTpm: 51, po40PtGames: 4, finals40PtGames: 2 },
+  'Tim Duncan': { poGp: 251, poPts: 5172, poReb: 2859, poAst: 764, poStl: 168, poBlk: 568, poTpm: 5, po40PtGames: 4, finals40PtGames: 0 },
+  'Larry Bird': { poGp: 164, poPts: 3897, poReb: 1683, poAst: 1062, poStl: 296, poBlk: 145, poTpm: 80, po40PtGames: 6, finals40PtGames: 0 },
+  'Wilt Chamberlain': { poGp: 160, poPts: 3607, poReb: 3913, poAst: 673, poStl: 130, poBlk: 430, poTpm: 0, po40PtGames: 13, finals40PtGames: 2 },
+  'Shaquille O\'Neal': { poGp: 216, poPts: 5250, poReb: 2508, poAst: 582, poStl: 117, poBlk: 459, poTpm: 0, po40PtGames: 12, finals40PtGames: 5 },
+  'Kobe Bryant': { poGp: 220, poPts: 5640, poReb: 1119, poAst: 1040, poStl: 310, poBlk: 144, poTpm: 292, po40PtGames: 13, finals40PtGames: 2 },
+  'Hakeem Olajuwon': { poGp: 145, poPts: 3755, poReb: 1621, poAst: 458, poStl: 245, poBlk: 472, poTpm: 4, po40PtGames: 11, finals40PtGames: 1 },
+  'Oscar Robertson': { poGp: 86, poPts: 1910, poReb: 578, poAst: 769, poStl: 110, poBlk: 22, poTpm: 0, po40PtGames: 4, finals40PtGames: 0 },
+  'Jerry West': { poGp: 153, poPts: 4457, poReb: 855, poAst: 970, poStl: 225, poBlk: 55, poTpm: 0, po40PtGames: 20, finals40PtGames: 10 },
+  'Karl Malone': { poGp: 193, poPts: 4761, poReb: 2062, poAst: 610, poStl: 258, poBlk: 135, poTpm: 6, po40PtGames: 9, finals40PtGames: 0 },
+  'Moses Malone': { poGp: 94, poPts: 2077, poReb: 1295, poAst: 136, poStl: 79, poBlk: 148, poTpm: 0, po40PtGames: 2, finals40PtGames: 0 },
+  'Dirk Nowitzki': { poGp: 145, poPts: 3663, poReb: 1446, poAst: 360, poStl: 149, poBlk: 122, poTpm: 149, po40PtGames: 7, finals40PtGames: 0 },
+  'Kevin Garnett': { poGp: 143, poPts: 2601, poReb: 1534, poAst: 471, poStl: 178, poBlk: 186, poTpm: 15, po40PtGames: 0, finals40PtGames: 0 },
+  'Julius Erving': { poGp: 141, poPts: 3088, poReb: 994, poAst: 594, poStl: 235, poBlk: 239, poTpm: 12, po40PtGames: 3, finals40PtGames: 1 },
+  'Dwyane Wade': { poGp: 177, poPts: 3954, poReb: 924, poAst: 870, poStl: 273, poBlk: 175, poTpm: 103, po40PtGames: 7, finals40PtGames: 2 },
+  'David Robinson': { poGp: 123, poPts: 2221, poReb: 1301, poAst: 282, poStl: 152, poBlk: 312, poTpm: 1, po40PtGames: 1, finals40PtGames: 0 },
+  'Charles Barkley': { poGp: 123, poPts: 2833, poReb: 1582, poAst: 482, poStl: 193, poBlk: 108, poTpm: 58, po40PtGames: 8, finals40PtGames: 2 },
+  'John Stockton': { poGp: 182, poPts: 2436, poReb: 605, poAst: 1839, poStl: 338, poBlk: 49, poTpm: 102, po40PtGames: 0, finals40PtGames: 0 },
+  'Scottie Pippen': { poGp: 208, poPts: 3642, poReb: 1583, poAst: 1048, poStl: 395, poBlk: 185, poTpm: 200, po40PtGames: 0, finals40PtGames: 0 },
+  'Isiah Thomas': { poGp: 111, poPts: 2261, poReb: 524, poAst: 987, poStl: 234, poBlk: 40, poTpm: 67, po40PtGames: 1, finals40PtGames: 1 },
+  'John Havlicek': { poGp: 172, poPts: 3776, poReb: 1186, poAst: 825, poStl: 145, poBlk: 35, poTpm: 0, po40PtGames: 4, finals40PtGames: 1 },
+  'Allen Iverson': { poGp: 71, poPts: 2111, poReb: 268, poAst: 424, poStl: 146, poBlk: 16, poTpm: 94, po40PtGames: 10, finals40PtGames: 1 },
+  'Steve Nash': { poGp: 120, poPts: 2072, poReb: 416, poAst: 1061, poStl: 73, poBlk: 12, poTpm: 178, po40PtGames: 1, finals40PtGames: 0 },
+  'Jason Kidd': { poGp: 158, poPts: 2043, poReb: 1054, poAst: 1263, poStl: 302, poBlk: 52, poTpm: 236, po40PtGames: 0, finals40PtGames: 0 },
+  'Chris Paul': { poGp: 149, poPts: 2981, poReb: 733, poAst: 1233, poStl: 287, poBlk: 22, poTpm: 244, po40PtGames: 2, finals40PtGames: 0 },
+  'Russell Westbrook': { poGp: 132, poPts: 3045, poReb: 912, poAst: 908, poStl: 218, poBlk: 42, poTpm: 168, po40PtGames: 6, finals40PtGames: 1 },
+  'Carmelo Anthony': { poGp: 83, poPts: 1914, poReb: 557, poAst: 207, poStl: 97, poBlk: 31, poTpm: 97, po40PtGames: 4, finals40PtGames: 0 },
+  'Elvin Hayes': { poGp: 96, poPts: 2194, poReb: 1244, poAst: 186, poStl: 97, poBlk: 222, poTpm: 0, po40PtGames: 3, finals40PtGames: 0 },
+  'Robert Parish': { poGp: 184, poPts: 2820, poReb: 1765, poAst: 234, poStl: 144, poBlk: 309, poTpm: 0, po40PtGames: 0, finals40PtGames: 0 },
+  'Dwight Howard': { poGp: 125, poPts: 1912, poReb: 1473, poAst: 153, poStl: 97, poBlk: 248, poTpm: 1, po40PtGames: 2, finals40PtGames: 0 },
+  'Dikembe Mutombo': { poGp: 101, poPts: 924, poReb: 958, poAst: 80, poStl: 43, poBlk: 251, poTpm: 0, po40PtGames: 0, finals40PtGames: 0 },
+  'Mark Eaton': { poGp: 74, poPts: 429, poReb: 590, poAst: 63, poStl: 30, poBlk: 210, poTpm: 0, po40PtGames: 0, finals40PtGames: 0 },
+  'Patrick Ewing': { poGp: 139, poPts: 2813, poReb: 1435, poAst: 274, poStl: 126, poBlk: 303, poTpm: 4, po40PtGames: 2, finals40PtGames: 0 },
+  'Ray Allen': { poGp: 171, poPts: 2749, poReb: 653, poAst: 451, poStl: 168, poBlk: 46, poTpm: 385, po40PtGames: 3, finals40PtGames: 0 },
+  'Reggie Miller': { poGp: 144, poPts: 2972, poReb: 418, poAst: 361, poStl: 147, poBlk: 30, poTpm: 320, po40PtGames: 3, finals40PtGames: 0 },
+  'Gary Payton': { poGp: 154, poPts: 2158, poReb: 566, poAst: 811, poStl: 216, poBlk: 34, poTpm: 134, po40PtGames: 0, finals40PtGames: 0 },
+  'Dominique Wilkins': { poGp: 56, poPts: 1421, poReb: 365, poAst: 145, poStl: 74, poBlk: 32, poTpm: 28, po40PtGames: 3, finals40PtGames: 0 },
+  'Paul Pierce': { poGp: 170, poPts: 3180, poReb: 986, poAst: 580, poStl: 201, poBlk: 95, poTpm: 276, po40PtGames: 4, finals40PtGames: 0 },
+  'Mark Jackson': { poGp: 131, poPts: 1184, poReb: 472, poAst: 905, poStl: 136, poBlk: 12, poTpm: 95, po40PtGames: 0, finals40PtGames: 0 },
+
+  // ---- 2026-27 개막 시점 현역 슈퍼스타 실제 플레이오프 통산 베이스라인 (24명) ----
+  'LeBron James': { poGp: 292, poPts: 8162, poReb: 2583, poAst: 2067, poStl: 483, poBlk: 275, poTpm: 470, po40PtGames: 29, finals40PtGames: 8 },
+  'Stephen Curry': { poGp: 154, poPts: 4148, poReb: 812, poAst: 942, poStl: 236, poBlk: 52, poTpm: 632, po40PtGames: 8, finals40PtGames: 2 },
+  'Kevin Durant': { poGp: 170, poPts: 4985, poReb: 1328, poAst: 716, poStl: 173, poBlk: 204, poTpm: 366, po40PtGames: 14, finals40PtGames: 2 },
+  'Nikola Jokic': { poGp: 94, poPts: 2595, poReb: 1164, poAst: 728, poStl: 116, poBlk: 88, poTpm: 158, po40PtGames: 8, finals40PtGames: 1 },
+  'Giannis Antetokounmpo': { poGp: 88, poPts: 2345, poReb: 1068, poAst: 465, poStl: 92, poBlk: 118, poTpm: 64, po40PtGames: 8, finals40PtGames: 3 },
+  'James Harden': { poGp: 173, poPts: 3895, poReb: 958, poAst: 1118, poStl: 278, poBlk: 104, poTpm: 438, po40PtGames: 11, finals40PtGames: 0 },
+  'Kawhi Leonard': { poGp: 146, poPts: 3140, poReb: 1138, poAst: 422, poStl: 258, poBlk: 102, poTpm: 258, po40PtGames: 9, finals40PtGames: 0 },
+  'Anthony Davis': { poGp: 66, poPts: 1720, poReb: 785, poAst: 184, poStl: 86, poBlk: 148, poTpm: 34, po40PtGames: 4, finals40PtGames: 0 },
+  'Luka Doncic': { poGp: 58, poPts: 1795, poReb: 545, poAst: 468, poStl: 96, poBlk: 28, poTpm: 196, po40PtGames: 9, finals40PtGames: 0 },
+  'Shai Gilgeous-Alexander': { poGp: 46, poPts: 1320, poReb: 268, poAst: 274, poStl: 78, poBlk: 46, poTpm: 68, po40PtGames: 4, finals40PtGames: 1 },
+  'Jayson Tatum': { poGp: 122, poPts: 2980, poReb: 1020, poAst: 585, poStl: 142, poBlk: 108, poTpm: 306, po40PtGames: 6, finals40PtGames: 0 },
+  'Joel Embiid': { poGp: 64, poPts: 1595, poReb: 695, poAst: 204, poStl: 56, poBlk: 106, poTpm: 72, po40PtGames: 3, finals40PtGames: 0 },
+  'Damian Lillard': { poGp: 68, poPts: 1785, poReb: 305, poAst: 416, poStl: 78, poBlk: 22, poTpm: 214, po40PtGames: 4, finals40PtGames: 0 },
+  'Klay Thompson': { poGp: 158, poPts: 3032, poReb: 632, poAst: 345, poStl: 142, poBlk: 79, poTpm: 501, po40PtGames: 2, finals40PtGames: 0 },
+  'DeMar DeRozan': { poGp: 63, poPts: 1375, poReb: 295, poAst: 235, poStl: 68, poBlk: 18, poTpm: 28, po40PtGames: 1, finals40PtGames: 0 },
+  'Paul George': { poGp: 114, poPts: 2425, poReb: 855, poAst: 465, poStl: 178, poBlk: 58, poTpm: 282, po40PtGames: 3, finals40PtGames: 0 },
+  'Kyrie Irving': { poGp: 96, poPts: 2210, poReb: 360, poAst: 468, poStl: 126, poBlk: 52, poTpm: 226, po40PtGames: 3, finals40PtGames: 1 },
+  'Jimmy Butler': { poGp: 128, poPts: 2745, poReb: 792, poAst: 585, poStl: 214, poBlk: 72, poTpm: 118, po40PtGames: 8, finals40PtGames: 2 },
+  'Draymond Green': { poGp: 164, poPts: 1875, poReb: 1442, poAst: 1012, poStl: 256, poBlk: 224, poTpm: 164, po40PtGames: 0, finals40PtGames: 0 },
+  'Rudy Gobert': { poGp: 74, poPts: 965, poReb: 795, poAst: 86, poStl: 52, poBlk: 142, poTpm: 0, po40PtGames: 0, finals40PtGames: 0 },
+  'Brook Lopez': { poGp: 88, poPts: 1020, poReb: 465, poAst: 105, poStl: 52, poBlk: 138, poTpm: 112, po40PtGames: 0, finals40PtGames: 0 },
+  'Devin Booker': { poGp: 47, poPts: 1315, poReb: 224, poAst: 248, poStl: 58, poBlk: 22, poTpm: 104, po40PtGames: 8, finals40PtGames: 2 },
+  'Anthony Edwards': { poGp: 42, poPts: 1165, poReb: 268, poAst: 224, poStl: 64, poBlk: 34, poTpm: 132, po40PtGames: 5, finals40PtGames: 0 },
+  'Victor Wembanyama': { poGp: 12, poPts: 318, poReb: 146, poAst: 52, poStl: 18, poBlk: 54, poTpm: 28, po40PtGames: 1, finals40PtGames: 0 },
+};
+
+const ZERO_PO_BASELINE: PlayoffLegendBaseline = {
+  poGp: 0,
+  poPts: 0,
+  poReb: 0,
+  poAst: 0,
+  poStl: 0,
+  poBlk: 0,
+  poTpm: 0,
+  po40PtGames: 0,
+  finals40PtGames: 0,
+};
+
 export function computeGoatScore(input: {
   rings: number;
   fmvps: number;
@@ -538,7 +670,20 @@ function getStatFieldValue(
   return item[cat];
 }
 
-interface MergedCandidate {
+function getPlayoffStatFieldValue(item: PlayoffLegendBaseline, cat: PlayoffRecordCategory): number {
+  switch (cat) {
+    case 'po_pts': return item.poPts;
+    case 'po_reb': return item.poReb;
+    case 'po_ast': return item.poAst;
+    case 'po_tpm': return item.poTpm;
+    case 'po_stl': return item.poStl;
+    case 'po_blk': return item.poBlk;
+    case 'po_40pt': return item.po40PtGames;
+    case 'finals_40pt': return item.finals40PtGames;
+  }
+}
+
+interface MergedCandidate extends PlayoffLegendBaseline {
   id: string;
   name: string;
   pos: string;
@@ -574,6 +719,7 @@ interface MergedCandidate {
   baselineMvps: number;
   baselineFmvps: number;
   baselineGoatScore: number;
+  baselinePo: PlayoffLegendBaseline;
 }
 
 const BASELINE_RANK_CACHE = (() => {
@@ -597,22 +743,40 @@ const BASELINE_RANK_CACHE = (() => {
     statRanks[cat] = map;
   }
 
-  return { goatRanks, statRanks };
+  const playoffRanks = {} as Record<PlayoffRecordCategory, Map<string, number>>;
+  for (const cat of PLAYOFF_RECORD_CATEGORIES) {
+    const ordered = [...ALL_TIME_LEGENDS_DB]
+      .filter((x) => getPlayoffStatFieldValue(ALL_TIME_PLAYOFF_BASELINES[x.name] ?? ZERO_PO_BASELINE, cat) > 0)
+      .sort((a, b) => {
+        const poA = ALL_TIME_PLAYOFF_BASELINES[a.name] ?? ZERO_PO_BASELINE;
+        const poB = ALL_TIME_PLAYOFF_BASELINES[b.name] ?? ZERO_PO_BASELINE;
+        const diff = getPlayoffStatFieldValue(poB, cat) - getPlayoffStatFieldValue(poA, cat);
+        if (diff !== 0) return diff;
+        return poB.poPts - poA.poPts;
+      });
+    const map = new Map<string, number>();
+    ordered.forEach((x, idx) => map.set(x.name, idx + 1));
+    playoffRanks[cat] = map;
+  }
+
+  return { goatRanks, statRanks, playoffRanks };
 })();
 
 /**
  * Merges real-world NBA All-Time Legends + Active 2026-27 baselines + accumulated virtual seasons (`careerStats`)
- * + current live season (`playerStats` + `currentAwards`) into unified GOAT Top 30 and 9-category All-Time Leaderboards.
+ * + current live season (`playerStats` + `currentAwards`) + separate official Playoff stats (`playoffStats`)
+ * into unified GOAT Top 30, 9-category Regular Season Leaderboards, and 8-category Playoff Leaderboards.
  */
 export function buildAllTimeCareerLeaderboardSnapshot(params: {
   teams: Team[];
   userTeamId: string | null;
   careerStats: Record<string, PlayerCareerStats>;
   playerStats: Record<string, PlayerSeasonStats>;
+  playoffStats?: Record<string, PlayerPlayoffStats> | null;
   currentAwards?: SeasonAwards | null;
   seasonStartYear?: number;
 }): AllTimeLeaderboardSnapshot {
-  const { teams, userTeamId, careerStats, playerStats, currentAwards } = params;
+  const { teams, userTeamId, careerStats, playerStats, playoffStats, currentAwards } = params;
   const teamMap = new Map(teams.map((t) => [t.id, t]));
 
   // Active players lookup by normalized name
@@ -629,10 +793,18 @@ export function buildAllTimeCareerLeaderboardSnapshot(params: {
     careerByName.set(cs.name.toLowerCase(), cs);
   }
 
-  // Current live season stats lookup by normalized name
+  // Current live regular season stats lookup by normalized name
   const liveByName = new Map<string, PlayerSeasonStats>();
   for (const ps of Object.values(playerStats)) {
     liveByName.set(ps.name.toLowerCase(), ps);
+  }
+
+  // Current live playoff stats lookup by normalized name
+  const livePoByName = new Map<string, PlayerPlayoffStats>();
+  if (playoffStats) {
+    for (const po of Object.values(playoffStats)) {
+      livePoByName.set(po.name.toLowerCase(), po);
+    }
   }
 
   // Check if currentAwards were finalized (not yet rolled into careerStats until playoffs complete)
@@ -666,9 +838,9 @@ export function buildAllTimeCareerLeaderboardSnapshot(params: {
     const activeHit = activeByName.get(key);
     const cs = careerByName.get(key);
     const live = liveByName.get(key);
+    const livePo = livePoByName.get(key);
+    const basePo = ALL_TIME_PLAYOFF_BASELINES[base.name] ?? ZERO_PO_BASELINE;
 
-    // Note: if careerStats already archived this player's virtual seasons, live playerStats is the CURRENT season
-    // If the season already archived live stats into careerStats (same gp/pts at playoffs complete), avoid double-counting when live is empty
     const virtPts = (cs?.pts ?? 0) + (live?.pts ?? 0);
     const virtReb = (cs?.reb ?? 0) + (live?.reb ?? 0);
     const virtAst = (cs?.ast ?? 0) + (live?.ast ?? 0);
@@ -678,7 +850,16 @@ export function buildAllTimeCareerLeaderboardSnapshot(params: {
     const virtGp = (cs?.gp ?? 0) + (live?.gp ?? 0);
     const virtSeasons = (cs?.seasons ?? 0) + (live && live.gp > 0 ? 1 : 0);
 
-    // Only apply currentAwards bonus if careerStats hasn't already folded it (approximated by live.gp > 0)
+    const virtPoGp = (cs?.poGp ?? 0) + (livePo?.gp ?? 0);
+    const virtPoPts = (cs?.poPts ?? 0) + (livePo?.pts ?? 0);
+    const virtPoReb = (cs?.poReb ?? 0) + (livePo?.reb ?? 0);
+    const virtPoAst = (cs?.poAst ?? 0) + (livePo?.ast ?? 0);
+    const virtPoStl = (cs?.poStl ?? 0) + (livePo?.stl ?? 0);
+    const virtPoBlk = (cs?.poBlk ?? 0) + (livePo?.blk ?? 0);
+    const virtPoTpm = (cs?.poTpm ?? 0) + (livePo?.tpm ?? 0);
+    const virtPo40 = (cs?.po40PtGames ?? 0) + (livePo?.games40Plus ?? 0);
+    const virtFinals40 = (cs?.finals40PtGames ?? 0) + (livePo?.finals40Plus ?? 0);
+
     const ab = live && live.gp > 0 ? awardBonusByName.get(key) : undefined;
     const rings = base.rings + (cs?.championships ?? 0);
     const fmvps = base.fmvps + (cs?.finalsMvps ?? 0);
@@ -732,10 +913,20 @@ export function buildAllTimeCareerLeaderboardSnapshot(params: {
       baselineMvps: base.mvps,
       baselineFmvps: base.fmvps,
       baselineGoatScore: computeGoatScore(base).total,
+      poGp: basePo.poGp + virtPoGp,
+      poPts: basePo.poPts + virtPoPts,
+      poReb: basePo.poReb + virtPoReb,
+      poAst: basePo.poAst + virtPoAst,
+      poStl: basePo.poStl + virtPoStl,
+      poBlk: basePo.poBlk + virtPoBlk,
+      poTpm: basePo.poTpm + virtPoTpm,
+      po40PtGames: basePo.po40PtGames + virtPo40,
+      finals40PtGames: basePo.finals40PtGames + virtFinals40,
+      baselinePo: basePo,
     });
   }
 
-  // 2) Add rising active players & save-generated draftees who accumulate significant career totals/awards
+  // 2) Add rising active players & save-generated draftees who accumulate significant regular or playoff totals
   const extraNames = new Set<string>();
   for (const cs of Object.values(careerStats)) {
     const k = cs.name.toLowerCase();
@@ -745,10 +936,19 @@ export function buildAllTimeCareerLeaderboardSnapshot(params: {
     const k = ps.name.toLowerCase();
     if (!seenNames.has(k) && ps.pts >= 400) extraNames.add(k);
   }
+  if (playoffStats) {
+    for (const po of Object.values(playoffStats)) {
+      const k = po.name.toLowerCase();
+      if (!seenNames.has(k) && (po.pts >= 100 || po.games40Plus > 0 || po.finals40Plus > 0)) {
+        extraNames.add(k);
+      }
+    }
+  }
 
   for (const key of extraNames) {
     const cs = careerByName.get(key);
     const live = liveByName.get(key);
+    const livePo = livePoByName.get(key);
     const activeHit = activeByName.get(key);
     const pts = (cs?.pts ?? 0) + (live?.pts ?? 0);
     const reb = (cs?.reb ?? 0) + (live?.reb ?? 0);
@@ -756,6 +956,15 @@ export function buildAllTimeCareerLeaderboardSnapshot(params: {
     const stl = (cs?.stl ?? 0) + (live?.stl ?? 0);
     const blk = (cs?.blk ?? 0) + (live?.blk ?? 0);
     const tpm = (cs?.tpm ?? 0) + (live?.tpm ?? 0);
+    const poGp = (cs?.poGp ?? 0) + (livePo?.gp ?? 0);
+    const poPts = (cs?.poPts ?? 0) + (livePo?.pts ?? 0);
+    const poReb = (cs?.poReb ?? 0) + (livePo?.reb ?? 0);
+    const poAst = (cs?.poAst ?? 0) + (livePo?.ast ?? 0);
+    const poStl = (cs?.poStl ?? 0) + (livePo?.stl ?? 0);
+    const poBlk = (cs?.poBlk ?? 0) + (livePo?.blk ?? 0);
+    const poTpm = (cs?.poTpm ?? 0) + (livePo?.tpm ?? 0);
+    const po40PtGames = (cs?.po40PtGames ?? 0) + (livePo?.games40Plus ?? 0);
+    const finals40PtGames = (cs?.finals40PtGames ?? 0) + (livePo?.finals40Plus ?? 0);
     const rings = cs?.championships ?? 0;
     const fmvps = cs?.finalsMvps ?? 0;
     const ab = live && live.gp > 0 ? awardBonusByName.get(key) : undefined;
@@ -765,20 +974,31 @@ export function buildAllTimeCareerLeaderboardSnapshot(params: {
     const allNba23 = (cs?.allNbaSecond ?? 0) + (cs?.allNbaThird ?? 0) + (ab?.allNba23 ?? 0);
     const allStars = cs?.allStarSelections ?? 0;
 
-    // Only include non-baseline players with meaningful milestones/totals to keep calculation fast
-    if (pts < 1200 && rings === 0 && mvps === 0 && blk < 200 && tpm < 250) continue;
+    if (
+      pts < 1200 &&
+      rings === 0 &&
+      mvps === 0 &&
+      blk < 200 &&
+      tpm < 250 &&
+      poPts < 200 &&
+      po40PtGames === 0 &&
+      finals40PtGames === 0
+    ) {
+      continue;
+    }
 
-    const name = activeHit?.player.name ?? cs?.name ?? live?.name ?? key;
+    const name = activeHit?.player.name ?? cs?.name ?? live?.name ?? livePo?.name ?? key;
     const teamAbbr =
       activeHit?.team.abbr ??
       (cs?.lastTeamId ? teamMap.get(cs.lastTeamId)?.abbr : undefined) ??
       (live?.teamId ? teamMap.get(live.teamId)?.abbr : undefined) ??
+      (livePo?.teamId ? teamMap.get(livePo.teamId)?.abbr : undefined) ??
       'NBA';
 
     merged.push({
-      id: activeHit?.player.id ?? cs?.playerId ?? live?.playerId ?? `save-${key}`,
+      id: activeHit?.player.id ?? cs?.playerId ?? live?.playerId ?? livePo?.playerId ?? `save-${key}`,
       name,
-      pos: activeHit?.player.pos ?? cs?.pos ?? live?.pos ?? 'F',
+      pos: activeHit?.player.pos ?? cs?.pos ?? live?.pos ?? livePo?.pos ?? 'F',
       teamAbbr,
       eraLabel: cs?.retiredSeason ? `가상시대~${cs.retiredSeason}` : '2026~현재 (가상시대)',
       isActive: Boolean(activeHit) && !cs?.retiredSeason,
@@ -811,6 +1031,16 @@ export function buildAllTimeCareerLeaderboardSnapshot(params: {
       baselineMvps: 0,
       baselineFmvps: 0,
       baselineGoatScore: 0,
+      poGp,
+      poPts,
+      poReb,
+      poAst,
+      poStl,
+      poBlk,
+      poTpm,
+      po40PtGames,
+      finals40PtGames,
+      baselinePo: ZERO_PO_BASELINE,
     });
   }
 
@@ -869,7 +1099,7 @@ export function buildAllTimeCareerLeaderboardSnapshot(params: {
     };
   });
 
-  // ---- Build 9-Category All-Time Career Stat Leaderboards (Top 20 each) ----
+  // ---- Build 9-Category Regular Season All-Time Career Stat Leaderboards (Top 20 each) ----
   const categories: CareerRecordCategory[] = ['pts', 'reb', 'ast', 'tpm', 'stl', 'blk', 'rings', 'mvps', 'fmvps'];
   const statLeaderboards = {} as Record<CareerRecordCategory, AllTimeStatLeaderEntry[]>;
 
@@ -924,7 +1154,46 @@ export function buildAllTimeCareerLeaderboardSnapshot(params: {
     });
   }
 
-  // ---- Build Imminent Milestones Watch (closest active chasers to overtaking a legend!) ----
+  // ---- Build 8-Category Playoff All-Time Career Stat Leaderboards (Top 20 each, separated from Regular Season!) ----
+  const playoffLeaderboards = {} as Record<PlayoffRecordCategory, AllTimeStatLeaderEntry[]>;
+  for (const cat of PLAYOFF_RECORD_CATEGORIES) {
+    const ordered = [...merged]
+      .filter((m) => getPlayoffStatFieldValue(m, cat) > 0)
+      .sort((a, b) => {
+        const diff = getPlayoffStatFieldValue(b, cat) - getPlayoffStatFieldValue(a, cat);
+        if (diff !== 0) return diff;
+        return b.poPts - a.poPts;
+      });
+
+    playoffLeaderboards[cat] = ordered.slice(0, 20).map((m, idx) => {
+      const rank = idx + 1;
+      const baseRank = BASELINE_RANK_CACHE.playoffRanks[cat].get(m.name) ?? null;
+      const rankDelta = baseRank !== null ? baseRank - rank : 0;
+      const val = getPlayoffStatFieldValue(m, cat);
+      const baseVal = getPlayoffStatFieldValue(m.baselinePo, cat);
+      const above = idx > 0 ? ordered[idx - 1] : null;
+      const aboveVal = above ? getPlayoffStatFieldValue(above, cat) : null;
+      return {
+        id: m.id,
+        name: m.name,
+        pos: m.pos,
+        teamAbbr: m.teamAbbr,
+        eraLabel: m.eraLabel,
+        isActive: m.isActive,
+        isUserTeam: m.isUserTeam,
+        rank,
+        baselineRank: baseRank,
+        rankDelta,
+        value: val,
+        baselineValue: baseVal,
+        virtualEraGain: Math.max(0, val - baseVal),
+        nextTargetName: above ? above.name : null,
+        nextTargetGap: aboveVal !== null ? Math.max(1, aboveVal - val + 1) : null,
+      };
+    });
+  }
+
+  // ---- Build Regular Season Imminent Milestones Watch ----
   const watchList: ImminentMilestoneWatch[] = [];
   const statWatchThresholds: Partial<Record<CareerRecordCategory, number>> = {
     pts: 1200,
@@ -935,12 +1204,12 @@ export function buildAllTimeCareerLeaderboardSnapshot(params: {
     blk: 140,
   };
 
-  // GOAT Top 15 imminent chases
   for (const g of goatRankings) {
     if (!g.isActive || g.rank <= 1 || g.rank > 18 || !g.nextTargetName || g.nextTargetGap === null) continue;
     if (g.nextTargetGap <= 28) {
       watchList.push({
         id: `watch-goat-${g.name}`,
+        scope: 'regular',
         category: 'goat',
         categoryLabel: 'NBA GOAT 순위',
         unitLabel: '점',
@@ -965,6 +1234,7 @@ export function buildAllTimeCareerLeaderboardSnapshot(params: {
       if (row.nextTargetGap <= threshold) {
         watchList.push({
           id: `watch-${cat}-${row.name}`,
+          scope: 'regular',
           category: cat,
           categoryLabel: meta.label,
           unitLabel: meta.unitLabel,
@@ -982,10 +1252,54 @@ export function buildAllTimeCareerLeaderboardSnapshot(params: {
     }
   }
 
-  // Sort by relative closeness (user team priority + smallest remaining ratio)
   watchList.sort((a, b) => {
     const normA = a.category === 'goat' ? a.remaining * 35 : a.remaining / Math.max(1, statWatchThresholds[a.category as CareerRecordCategory] ?? 500);
     const normB = b.category === 'goat' ? b.remaining * 35 : b.remaining / Math.max(1, statWatchThresholds[b.category as CareerRecordCategory] ?? 500);
+    return normA - normB;
+  });
+
+  // ---- Build Playoff Imminent Milestones Watch ----
+  const poWatchList: ImminentMilestoneWatch[] = [];
+  const poWatchThresholds: Record<PlayoffRecordCategory, number> = {
+    po_pts: 360,
+    po_reb: 160,
+    po_ast: 140,
+    po_tpm: 45,
+    finals_40pt: 3,
+    po_40pt: 3,
+    po_stl: 35,
+    po_blk: 35,
+  };
+
+  for (const cat of PLAYOFF_RECORD_CATEGORIES) {
+    const threshold = poWatchThresholds[cat];
+    const meta = PLAYOFF_RECORD_META[cat];
+    for (const row of playoffLeaderboards[cat]) {
+      if (!row.isActive || row.rank <= 1 || row.rank > 16 || !row.nextTargetName || row.nextTargetGap === null) continue;
+      if (row.nextTargetGap <= threshold) {
+        poWatchList.push({
+          id: `watch-po-${cat}-${row.name}`,
+          scope: 'playoff',
+          category: cat,
+          categoryLabel: meta.label,
+          unitLabel: meta.unitLabel,
+          playerName: row.name,
+          teamAbbr: row.teamAbbr,
+          isUserTeam: row.isUserTeam,
+          currentRank: row.rank,
+          targetRank: row.rank - 1,
+          targetName: row.nextTargetName,
+          currentValue: row.value,
+          targetValue: row.value + row.nextTargetGap - 1,
+          remaining: row.nextTargetGap,
+        });
+      }
+    }
+  }
+
+  poWatchList.sort((a, b) => {
+    const normA = a.remaining / Math.max(1, poWatchThresholds[a.category as PlayoffRecordCategory] ?? 100);
+    const normB = b.remaining / Math.max(1, poWatchThresholds[b.category as PlayoffRecordCategory] ?? 100);
     return normA - normB;
   });
 
@@ -993,6 +1307,8 @@ export function buildAllTimeCareerLeaderboardSnapshot(params: {
     goatRankings,
     statLeaderboards,
     imminentMilestones: watchList.slice(0, 8),
+    playoffLeaderboards,
+    playoffImminentMilestones: poWatchList.slice(0, 8),
   };
 }
 
@@ -1006,6 +1322,8 @@ export function detectMilestoneOvertakesAndNews(params: {
   userTeamId: string | null;
   careerStats: Record<string, PlayerCareerStats>;
   playerStats: Record<string, PlayerSeasonStats>;
+  playoffStats?: Record<string, PlayerPlayoffStats> | null;
+  seriesLabel?: string;
   currentAwards?: SeasonAwards | null;
   leagueRecords: LeagueRecordsState;
   season: string;
@@ -1016,12 +1334,24 @@ export function detectMilestoneOvertakesAndNews(params: {
   newsBundle: NewsGenerationBundle;
   logs: ActivityLog[];
 } {
-  const { teams, userTeamId, careerStats, playerStats, currentAwards, leagueRecords, season, date } = params;
+  const {
+    teams,
+    userTeamId,
+    careerStats,
+    playerStats,
+    playoffStats,
+    seriesLabel,
+    currentAwards,
+    leagueRecords,
+    season,
+    date,
+  } = params;
   const snapshot = buildAllTimeCareerLeaderboardSnapshot({
     teams,
     userTeamId,
     careerStats,
     playerStats,
+    playoffStats,
     currentAwards,
   });
 
@@ -1045,6 +1375,8 @@ export function detectMilestoneOvertakesAndNews(params: {
     newOvertakes.push(fullEvent);
 
     const isGoat = ev.category === 'goat';
+    const isPlayoff = ev.scope === 'playoff';
+    const isFinals40 = ev.category === 'finals_40pt';
     const isTop1 = ev.newRank === 1;
     const isTop10 = ev.newRank <= 10;
     const formattedNewVal = isGoat ? `${ev.newValue.toFixed(1)}점` : `${ev.newValue.toLocaleString()}${ev.unitLabel}`;
@@ -1057,38 +1389,56 @@ export function detectMilestoneOvertakesAndNews(params: {
       if (ch >= 0xac00 && ch <= 0xd7a3) {
         return (ch - 0xac00) % 28 !== 0;
       }
-      // English letter heuristic for common NBA player names (n, m, l, r, k, t, d, g, p, b -> consonant sound)
       const lastChar = trimmed[trimmed.length - 1].toLowerCase();
       return ['l', 'm', 'n', 'r', 'k', 't', 'd', 'g', 'p', 'b', 'c', 'x'].includes(lastChar);
     };
     const eulReul = (word: string) => `${word}${hasBatchim(word) ? '을' : '를'}`;
     const iGa = (word: string) => `${word}${hasBatchim(word) ? '이' : '가'}`;
 
-    const outlet = isGoat || isTop1 ? 'ESPN · NBA 역사 특보' : 'The Athletic · NBA 마일스톤';
-    const author = isGoat || isTop1 ? 'Zach Lowe & Brian Windhorst' : 'Shams Charania (마일스톤 특보)';
+    const outlet = isPlayoff
+      ? isFinals40 || isTop1
+        ? 'ESPN · NBA 플레이오프 역사 특보'
+        : 'The Athletic · 포스트시즌 마일스톤'
+      : isGoat || isTop1
+        ? 'ESPN · NBA 역사 특보'
+        : 'The Athletic · NBA 마일스톤';
+    const author = isGoat || isTop1 || isFinals40 ? 'Zach Lowe & Brian Windhorst' : 'Shams Charania (마일스톤 특보)';
+    const stageTag = ev.seriesLabel ? ` [${ev.seriesLabel}]` : isPlayoff ? ' [플레이오프]' : '';
 
     const subheadline = isGoat
       ? `${ev.overtakerName}(${ev.overtakerTeamAbbr}), 가상시즌 활약 누적 끝에 ${ev.overtakenName} 제치고 역대 GOAT ${ev.newRank}위 도약!`
-      : `${ev.overtakerName}(${ev.overtakerTeamAbbr}), 통산 ${formattedNewVal} 달성으로 전설 ${ev.overtakenName}(${formattedOldVal}) 추월`;
+      : isPlayoff
+        ? `${ev.overtakerName}(${ev.overtakerTeamAbbr})${stageTag}, ${ev.categoryLabel} 통산 ${formattedNewVal} 기록으로 ${ev.overtakenName}(${formattedOldVal}) 추월!`
+        : `${ev.overtakerName}(${ev.overtakerTeamAbbr}), 통산 ${formattedNewVal} 달성으로 전설 ${ev.overtakenName}(${formattedOldVal}) 추월`;
 
     const body = isGoat
       ? `${date} (${season} 시즌) — NBA 역사의 판도가 다시 쓰였다.\n\n` +
         `${ev.overtakerTeamAbbr} 소속 ${ev.overtakerName} 선수가 가상시즌 누적 스탯과 수상·우승 업적을 바탕으로 통합 GOAT 지수 ${eulReul(formattedNewVal)} 기록하며, 전설 ${ev.overtakenName}(${formattedOldVal})을 넘어 NBA 역대 GOAT 순위 ${ev.newRank}위에 공식 등극했다.\n\n` +
         `${isTop1 ? '마침내 NBA 농구 역사상 최고의 선수(GOAT #1) 왕좌가 교체되는 순간이다. 전 세계 농구 팬들과 미디어가 이 역사적인 대관식을 집중 조명하고 있다.' : `이제 ${ev.overtakerName}의 시선은 역대 ${ev.newRank - 1}위 자리를 향하고 있으며, 향후 플레이오프와 커리어 누적에 따라 더 높은 왕좌를 노릴 전망이다.`}`
-      : `${date} (${season} 시즌) — 위대한 NBA 역대 통산기록 마일스톤이 새로 쓰였다.\n\n` +
-        `${ev.overtakerTeamAbbr}의 ${ev.overtakerName} 선수가 ${ev.categoryLabel} 부문에서 통산 ${eulReul(formattedNewVal)} 돌파하며, 역대 전설 ${ev.overtakenName}(${formattedOldVal})을 넘어 NBA 역대 ${ev.newRank}위로 올라섰다.\n\n` +
-        `가상시즌 매 경기 꾸준히 스탯을 쌓아 올린 결실이며, ${isTop1 ? 'NBA 역대 단독 1위라는 불멸의 금자탑을 세웠다.' : `이제 역대 ${ev.newRank - 1}위 추격을 향한 새로운 카운트다운이 시작되었다.`}`;
+      : isPlayoff
+        ? `${date} (${season} 포스트시즌${ev.seriesLabel ? ` · ${ev.seriesLabel}` : ''}) — 가장 압박감이 거센 봄 농구 무대에서 NBA 플레이오프 역사가 다시 쓰였다.\n\n` +
+          `${ev.overtakerTeamAbbr}의 ${ev.overtakerName} 선수가 ${ev.categoryLabel} 부문에서 통산 ${eulReul(formattedNewVal)} 달성하며, 전설 ${ev.overtakenName}(${formattedOldVal})을 넘어 NBA 플레이오프 역대 ${ev.newRank}위에 공식 등극했다.\n\n` +
+          `${isFinals40 ? 'NBA 파이널 무대에서 40득점 이상을 폭발시키는 것은 극소수 슈퍼스타에게만 허락된 전설적 업적이다.' : isTop1 ? '플레이오프 역대 단독 1위라는 불멸의 포스트시즌 금자탑을 세웠다.' : `남은 시리즈 경기 결과에 따라 역대 ${ev.newRank - 1}위 자리까지 이번 봄 안에 넘볼 기세다.`}`
+        : `${date} (${season} 시즌) — 위대한 NBA 역대 통산기록 마일스톤이 새로 쓰였다.\n\n` +
+          `${ev.overtakerTeamAbbr}의 ${ev.overtakerName} 선수가 ${ev.categoryLabel} 부문에서 통산 ${eulReul(formattedNewVal)} 돌파하며, 역대 전설 ${ev.overtakenName}(${formattedOldVal})을 넘어 NBA 역대 ${ev.newRank}위로 올라섰다.\n\n` +
+          `가상시즌 매 경기 꾸준히 스탯을 쌓아 올린 결실이며, ${isTop1 ? 'NBA 역대 단독 1위라는 불멸의 금자탑을 세웠다.' : `이제 역대 ${ev.newRank - 1}위 추격을 향한 새로운 카운트다운이 시작되었다.`}`;
 
     const panelQuote1 = isGoat
       ? `"${iGa(ev.overtakerName)} 결국 ${ev.overtakenName}의 위상을 넘어 역대 GOAT ${ev.newRank}위까지 올라섰습니다. 이제 논쟁의 차원이 완전히 달라졌습니다!"`
-      : `"${ev.overtakenName}의 ${formattedOldVal} 기록은 영원할 줄 알았는데, ${iGa(ev.overtakerName)} 결국 해냈습니다. 역사적인 밤입니다."`;
+      : isPlayoff
+        ? `"정규시즌이 아니라 플레이오프입니다! ${iGa(ev.overtakerName)} 가장 큰 무대에서 ${ev.overtakenName}의 ${eulReul(formattedOldVal)} 넘어섰다는 건 진짜 슈퍼스타의 증명입니다!"`
+        : `"${ev.overtakenName}의 ${formattedOldVal} 기록은 영원할 줄 알았는데, ${iGa(ev.overtakerName)} 결국 해냈습니다. 역사적인 밤입니다."`;
+
+    const panelQuote2 = isPlayoff
+      ? `포스트시즌 수비 강도가 극대화되는 7전 4선승제 환경에서 ${ev.overtakerName}의 ${ev.categoryLabel} 역대 ${ev.newRank}위 도약은 커리어 레거시를 한 단계 격상시키는 지표입니다.`
+      : `가상시즌 누적 데이터와 효율성을 종합하면 ${ev.overtakerName}의 ${ev.newRank}위 등극은 철저히 실력으로 증명된 결과입니다.`;
 
     articles.push({
       id: articleId,
       date,
       season,
       category: 'breaking',
-      importance: isGoat || isTop1 || isTop10 ? 'headline' : 'major',
+      importance: isGoat || isTop1 || isTop10 || isFinals40 ? 'headline' : 'major',
       outlet,
       author,
       headline: ev.headline,
@@ -1096,7 +1446,12 @@ export function detectMilestoneOvertakesAndNews(params: {
       body,
       teamIds: ev.overtakerTeamAbbr ? [ev.overtakerTeamAbbr] : [],
       playerIds: [ev.overtakerId],
-      tags: ['마일스톤', isGoat ? 'GOAT 역전' : ev.categoryLabel, ev.overtakerTeamAbbr, ev.overtakerName],
+      tags: [
+        isPlayoff ? 'PO 마일스톤' : '마일스톤',
+        isGoat ? 'GOAT 역전' : ev.categoryLabel,
+        ev.overtakerTeamAbbr,
+        ev.overtakerName,
+      ],
       panelComments: [
         {
           panelistName: 'Stephen A. Smith',
@@ -1108,7 +1463,7 @@ export function detectMilestoneOvertakesAndNews(params: {
           panelistName: 'Zach Lowe',
           showName: 'The Lowe Post',
           stance: 'analytical',
-          quote: `가상시즌 누적 데이터와 효율성을 종합하면 ${ev.overtakerName}의 ${ev.newRank}위 등극은 철저히 실력으로 증명된 결과입니다.`,
+          quote: panelQuote2,
         },
       ],
       fanReactions: [
@@ -1117,15 +1472,17 @@ export function detectMilestoneOvertakesAndNews(params: {
           handle: `@NBAHistory_KR`,
           teamAbbr: ev.overtakerTeamAbbr,
           sentiment: 'hype',
-          text: `${ev.overtakerName} 드디어 ${ev.overtakenName} 추월!! 라이브로 역사 쓰이는 걸 보네 🔥👑`,
-          likes: 1420 + (isTop1 ? 4500 : isTop10 ? 1200 : 300),
+          text: isPlayoff
+            ? `${ev.overtakerName} 플레이오프에서 ${ev.overtakenName} 추월!! 큰 경기 체질 미쳤다 🔥🏆`
+            : `${ev.overtakerName} 드디어 ${ev.overtakenName} 추월!! 라이브로 역사 쓰이는 걸 보네 🔥👑`,
+          likes: 1420 + (isTop1 || isFinals40 ? 4800 : isTop10 ? 1350 : 350),
         },
         {
           id: `fan-ms-${articleId}-2`,
           handle: `@HoopsDebate247`,
           sentiment: 'shocked',
           text: `${ev.categoryLabel} 역대 ${ev.newRank}위 실화냐... 다음 순위까지도 얼마 안 남았다!`,
-          likes: 640 + (isGoat ? 1800 : 200),
+          likes: 640 + (isGoat || isPlayoff ? 1800 : 200),
         },
       ],
       read: false,
@@ -1138,11 +1495,11 @@ export function detectMilestoneOvertakesAndNews(params: {
       handle: '@NBAHistory',
       verified: true,
       tag: 'STATS',
-      text: `${ev.headline} (${ev.overtakerName}: ${formattedNewVal} vs ${ev.overtakenName}: ${formattedOldVal}) #NBA마일스톤 #GOAT`,
+      text: `${ev.headline} (${ev.overtakerName}: ${formattedNewVal} vs ${ev.overtakenName}: ${formattedOldVal}) ${isPlayoff ? '#NBA플레이오프 #PO마일스톤' : '#NBA마일스톤 #GOAT'}`,
       teamIds: ev.overtakerTeamAbbr ? [ev.overtakerTeamAbbr] : [],
       playerIds: [ev.overtakerId],
-      likes: 8400 + (isTop1 ? 25000 : isGoat ? 12000 : 2500),
-      reposts: 2100 + (isTop1 ? 8000 : isGoat ? 3500 : 600),
+      likes: 8400 + (isTop1 || isFinals40 ? 26000 : isGoat ? 12000 : 3000),
+      reposts: 2100 + (isTop1 || isFinals40 ? 8500 : isGoat ? 3500 : 750),
       replies: [
         {
           id: `rep-ms-${articleId}-1`,
@@ -1150,18 +1507,18 @@ export function detectMilestoneOvertakesAndNews(params: {
           teamAbbr: ev.overtakerTeamAbbr,
           sentiment: 'hype',
           text: `${ev.overtakerName} 결국 ${ev.overtakenName}을 넘었네!! 역사적인 순간 🔥👑`,
-          likes: 640 + (isTop1 ? 2400 : isGoat ? 950 : 180),
+          likes: 640 + (isTop1 ? 2400 : isGoat || isPlayoff ? 1100 : 180),
         },
       ],
     });
 
-    if (isUserTeam || isGoat || isTop1 || isTop10) {
+    if (isUserTeam || isGoat || isTop1 || isTop10 || isFinals40) {
       inboxMessages.push({
         id: `inbox-ms-${articleId}`,
         date,
         category: 'media',
         senderName: outlet,
-        senderRole: 'NBA 역사 마일스톤 속보',
+        senderRole: isPlayoff ? 'NBA 플레이오프 마일스톤 속보' : 'NBA 역사 마일스톤 속보',
         subject: ev.headline,
         body: `${subheadline}\n\n• 달성 부문: ${ev.categoryLabel} (역대 ${ev.newRank}위)\n• 신기록 수치: ${formattedNewVal}\n• 추월한 레전드: ${ev.overtakenName} (${formattedOldVal})\n\n어워드 & 명예의 전당 → [👑 GOAT & 역대 통산기록] 탭과 NBA 뉴스룸에서 상세 기사를 확인하세요.`,
         read: false,
@@ -1179,7 +1536,7 @@ export function detectMilestoneOvertakesAndNews(params: {
     });
   };
 
-  // 1) Detect GOAT Top 25 Overtakes (only for active/save-era players who actually gained stats/awards!)
+  // 1) Detect GOAT Top 25 Overtakes (regular/career scope)
   for (let i = 0; i < Math.min(25, snapshot.goatRankings.length); i += 1) {
     const entry = snapshot.goatRankings[i];
     if (entry.isRetiredLegend) continue;
@@ -1191,7 +1548,6 @@ export function detectMilestoneOvertakesAndNews(params: {
     const improved = baseRank === null ? entry.rank <= 25 : entry.rank < baseRank;
     if (!improved) continue;
 
-    // Who is immediately below them now (the legend/player they just passed)?
     const passed = snapshot.goatRankings[i + 1];
     if (!passed) continue;
 
@@ -1205,6 +1561,7 @@ export function detectMilestoneOvertakesAndNews(params: {
         key: `goat:${entry.name}:rank:${entry.rank}:over:${passed.name}`,
         date,
         season,
+        scope: 'regular',
         category: 'goat',
         categoryLabel: 'NBA 역대 GOAT 순위',
         overtakerId: entry.id,
@@ -1222,7 +1579,7 @@ export function detectMilestoneOvertakesAndNews(params: {
     );
   }
 
-  // 2) Detect 9-Category All-Time Career Record Overtakes (Top 20)
+  // 2) Detect 9-Category Regular Season All-Time Career Record Overtakes (Top 20)
   const statCats: CareerRecordCategory[] = ['pts', 'reb', 'ast', 'tpm', 'stl', 'blk', 'rings', 'mvps', 'fmvps'];
   for (const cat of statCats) {
     const list = snapshot.statLeaderboards[cat];
@@ -1240,7 +1597,6 @@ export function detectMilestoneOvertakesAndNews(params: {
 
       const passed = list[i + 1];
       if (!passed) continue;
-      // Avoid tie-order churn on rings/mvps when values are equal
       if (entry.value <= passed.value) continue;
 
       const headline =
@@ -1253,6 +1609,7 @@ export function detectMilestoneOvertakesAndNews(params: {
           key: `${cat}:${entry.name}:over:${passed.name}`,
           date,
           season,
+          scope: 'regular',
           category: cat,
           categoryLabel: meta.label,
           overtakerId: entry.id,
@@ -1271,12 +1628,84 @@ export function detectMilestoneOvertakesAndNews(params: {
     }
   }
 
+  // 3) Phase 45: Detect 8-Category Official Playoff All-Time Record Overtakes & Finals 40+ Point Explosions!
+  for (const cat of PLAYOFF_RECORD_CATEGORIES) {
+    const list = snapshot.playoffLeaderboards[cat];
+    const meta = PLAYOFF_RECORD_META[cat];
+    const maxRankTrack = cat === 'finals_40pt' ? 14 : 20;
+
+    for (let i = 0; i < Math.min(maxRankTrack, list.length); i += 1) {
+      const entry = list[i];
+      if (entry.virtualEraGain <= 0) continue;
+
+      const baseRank = entry.baselineRank;
+      const improved = baseRank === null ? entry.rank <= maxRankTrack : entry.rank < baseRank;
+      const passed = list[i + 1];
+
+      if (improved && passed && entry.value > passed.value) {
+        const headline =
+          entry.rank === 1
+            ? `🔥 [${meta.label} 역대 1위!] ${entry.name}(${entry.teamAbbr}), ${passed.name}(${passed.value.toLocaleString()}${meta.unitLabel}) 제치고 PO 신기록!`
+            : `🔥 [PO 역대 ${meta.shortLabel} 역전] ${entry.name}(${entry.teamAbbr}), ${passed.name}(${passed.value.toLocaleString()}${meta.unitLabel}) 제치고 PO 역대 ${entry.rank}위!`;
+
+        registerOvertake(
+          {
+            key: `${cat}:${entry.name}:over:${passed.name}`,
+            date,
+            season,
+            scope: 'playoff',
+            seriesLabel,
+            category: cat,
+            categoryLabel: meta.label,
+            overtakerId: entry.id,
+            overtakerName: entry.name,
+            overtakerTeamAbbr: entry.teamAbbr,
+            overtakenName: passed.name,
+            newRank: entry.rank,
+            previousRank: baseRank,
+            newValue: entry.value,
+            overtakenValue: passed.value,
+            unitLabel: meta.unitLabel,
+            headline,
+          },
+          entry.isUserTeam
+        );
+      } else if (cat === 'finals_40pt' && entry.value > entry.baselineValue) {
+        // Dedicated Finals 40+ point explosion breaking news even on ties or extending #1!
+        const refTarget = passed ?? list[0];
+        const headline = `👑 [파이널 40+점 역사적 폭발!] ${entry.name}(${entry.teamAbbr}), 통산 ${entry.value}번째 NBA 파이널 40득점 경기 달성 (역대 ${entry.rank}위)!`;
+        registerOvertake(
+          {
+            key: `finals_40pt:${entry.name}:milestone:${entry.value}`,
+            date,
+            season,
+            scope: 'playoff',
+            seriesLabel: seriesLabel ?? 'NBA FINALS',
+            category: 'finals_40pt',
+            categoryLabel: meta.label,
+            overtakerId: entry.id,
+            overtakerName: entry.name,
+            overtakerTeamAbbr: entry.teamAbbr,
+            overtakenName: refTarget && refTarget.name !== entry.name ? refTarget.name : '역대 파이널 전설',
+            newRank: entry.rank,
+            previousRank: baseRank,
+            newValue: entry.value,
+            overtakenValue: refTarget && refTarget.name !== entry.name ? refTarget.value : Math.max(0, entry.value - 1),
+            unitLabel: meta.unitLabel,
+            headline,
+          },
+          entry.isUserTeam
+        );
+      }
+    }
+  }
+
   const nextRecords: LeagueRecordsState =
     newOvertakes.length > 0
       ? {
           ...leagueRecords,
-          milestoneOvertakes: [...newOvertakes, ...(leagueRecords.milestoneOvertakes ?? [])].slice(0, 120),
-          recordedOvertakeKeys: Array.from(recordedSet).slice(-500),
+          milestoneOvertakes: [...newOvertakes, ...(leagueRecords.milestoneOvertakes ?? [])].slice(0, 180),
+          recordedOvertakeKeys: Array.from(recordedSet).slice(-800),
         }
       : leagueRecords;
 

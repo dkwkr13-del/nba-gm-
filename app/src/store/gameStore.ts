@@ -179,6 +179,7 @@ import {
   reconstructNbaCupFromSchedule,
 } from '../engine/nbaCupEngine';
 import {
+  accumulatePlayoffGameStats,
   advancePlayoffRound,
   initializePlayoffs,
   simSinglePlayoffSeriesGame,
@@ -5195,6 +5196,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
           }
         }
 
+        // Phase 45: Accumulate official Playoff stats (1R~Finals) & detect live PO milestones
+        const poAcc = accumulatePlayoffGameStats(
+          nextPo.playerStats,
+          nextPo.processedGameIds,
+          result,
+          s.round
+        );
+        nextPo.playerStats = poAcc.playerStats;
+        nextPo.processedGameIds = poAcc.processedGameIds;
+
         const poLog: ActivityLog = {
           id: `log-po-live-${Date.now()}`,
           date: live.date,
@@ -5212,14 +5223,40 @@ export const useGameStore = create<GameStore>((set, get) => ({
           newsFeed: state.newsFeed,
         });
 
+        let nextRecordsLivePo = state.leagueRecords ?? createInitialLeagueRecordsState();
+        let nextNewsLivePo = poMed.newsFeed;
+        const livePoMilestoneInbox: InboxMessage[] = [];
+        const livePoMilestoneLogs: ActivityLog[] = [];
+        if (s.round >= 1) {
+          const livePoMs = detectMilestoneOvertakesAndNews({
+            teams: poMed.teams,
+            userTeamId: state.userTeamId,
+            careerStats: state.careerStats,
+            playerStats: state.playerStats,
+            playoffStats: nextPo.playerStats,
+            seriesLabel: `${s.label} G${gameNum}`,
+            currentAwards: state.currentAwards,
+            leagueRecords: nextRecordsLivePo,
+            season: state.season,
+            date: live.date,
+          });
+          if (livePoMs.newOvertakes.length > 0) {
+            nextRecordsLivePo = livePoMs.leagueRecords;
+            nextNewsLivePo = mergeNewsUpdates(nextNewsLivePo, livePoMs.newsBundle);
+            livePoMilestoneInbox.push(...livePoMs.newsBundle.inboxMessages);
+            livePoMilestoneLogs.push(...livePoMs.logs);
+          }
+        }
+
         set({
           currentDate: live.date,
           teams: poMed.teams,
           playoffs: nextPo,
-          newsFeed: poMed.newsFeed,
-          inbox: [...poMed.inbox, ...state.inbox].slice(0, 80),
+          leagueRecords: nextRecordsLivePo,
+          newsFeed: nextNewsLivePo,
+          inbox: [...livePoMilestoneInbox, ...poMed.inbox, ...state.inbox].slice(0, 80),
           recentResults: [result, ...state.recentResults].slice(0, 140),
-          logs: [...poMed.logs, poLog, ...state.logs].slice(0, 200),
+          logs: [...livePoMilestoneLogs, ...poMed.logs, poLog, ...state.logs].slice(0, 200),
           liveMatch: null,
           activeBoxScore: result,
           toast: {
@@ -5388,7 +5425,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         finalAwards,
         nextPo.championId,
         nextPo.finalsMvp,
-        state.allStar
+        state.allStar,
+        nextPo.playerStats
       );
     }
 
@@ -5517,12 +5555,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
         });
       }
 
-      // Phase 43: 파이널 우승·FMVP·커리어 아카이빙 직후 GOAT 순위 및 역대 통산기록 역전 속보 기사 발행
+      // Phase 43 + 45: 파이널 우승·FMVP·커리어·PO 통산 아카이빙 직후 GOAT/정규/PO 역전 속보 기사 발행
       const poMilestoneRes = detectMilestoneOvertakesAndNews({
         teams: roundMed.teams,
         userTeamId: state.userTeamId,
         careerStats: nextCareer,
         playerStats: {}, // 시즌 기록이 이미 nextCareer에 합산 완료됨
+        playoffStats: null, // PO 기록도 이미 nextCareer에 합산 완료됨 (이중 합산 방지)
+        seriesLabel: `${state.seasonStartYear + 1} NBA FINALS`,
         currentAwards: null,
         leagueRecords: nextRecordsPo,
         season: state.season,
@@ -5536,6 +5576,39 @@ export const useGameStore = create<GameStore>((set, get) => ({
         }
         if (poMilestoneRes.logs.length > 0) {
           roundMed.logs.unshift(...poMilestoneRes.logs);
+        }
+      }
+    } else if (
+      nextPo.playerStats &&
+      Object.keys(nextPo.playerStats).length > 0 &&
+      (state.playoffs.stage === 'r1' || state.playoffs.stage === 'r2' || state.playoffs.stage === 'cf')
+    ) {
+      // Phase 45: 1R / 2R / CF 라운드 종료 직후 실시간 플레이오프 통산기록 역전 속보 기사 발행!
+      const roundLabelMap: Record<string, string> = {
+        r1: '플레이오프 1라운드',
+        r2: '컨퍼런스 세미파이널',
+        cf: '컨퍼런스 파이널',
+      };
+      const midPoMilestoneRes = detectMilestoneOvertakesAndNews({
+        teams: roundMed.teams,
+        userTeamId: state.userTeamId,
+        careerStats: nextCareer,
+        playerStats: state.playerStats,
+        playoffStats: nextPo.playerStats,
+        seriesLabel: roundLabelMap[state.playoffs.stage] ?? '플레이오프',
+        currentAwards: finalAwards,
+        leagueRecords: nextRecordsPo,
+        season: state.season,
+        date: nextDate,
+      });
+      if (midPoMilestoneRes.newOvertakes.length > 0) {
+        nextRecordsPo = midPoMilestoneRes.leagueRecords;
+        nextNewsPo = mergeNewsUpdates(nextNewsPo, midPoMilestoneRes.newsBundle);
+        if (midPoMilestoneRes.newsBundle.inboxMessages.length > 0) {
+          roundMed.inbox.unshift(...midPoMilestoneRes.newsBundle.inboxMessages);
+        }
+        if (midPoMilestoneRes.logs.length > 0) {
+          roundMed.logs.unshift(...midPoMilestoneRes.logs);
         }
       }
     }
@@ -8752,6 +8825,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
       : '';
     const logMsg = `[${updatedTarget.label} G${gameNum}] ${scoreStr} (시리즈 ${hi?.abbr ?? updatedTarget.highSeedId} ${updatedTarget.highWins}-${updatedTarget.lowWins} ${lo?.abbr ?? updatedTarget.lowSeedId})`;
 
+    // Phase 45: Accumulate official Playoff stats (1R~Finals) & trigger live PO milestone breaking news
+    let nextPoPlayerStats = state.playoffs.playerStats;
+    let nextPoProcessedIds = state.playoffs.processedGameIds;
+    if (updatedTarget.lastGame) {
+      const poAcc = accumulatePlayoffGameStats(
+        nextPoPlayerStats,
+        nextPoProcessedIds,
+        updatedTarget.lastGame,
+        updatedTarget.round
+      );
+      nextPoPlayerStats = poAcc.playerStats;
+      nextPoProcessedIds = poAcc.processedGameIds;
+    }
+
     const singlePoMed = applyPlayoffMedicalForGames({
       teams: state.teams,
       games: updatedTarget.lastGame ? [updatedTarget.lastGame] : [],
@@ -8762,16 +8849,41 @@ export const useGameStore = create<GameStore>((set, get) => ({
       newsFeed: state.newsFeed,
     });
 
+    let nextNewsSinglePo = singlePoMed.newsFeed;
+    const singlePoMilestoneInbox: InboxMessage[] = [];
+    if (updatedTarget.round >= 1 && nextPoPlayerStats) {
+      const singleMs = detectMilestoneOvertakesAndNews({
+        teams: singlePoMed.teams,
+        userTeamId: state.userTeamId,
+        careerStats: state.careerStats,
+        playerStats: state.playerStats,
+        playoffStats: nextPoPlayerStats,
+        seriesLabel: `${updatedTarget.label} G${gameNum}`,
+        currentAwards: state.currentAwards,
+        leagueRecords: nextRecords,
+        season: state.season,
+        date: nextDate,
+      });
+      if (singleMs.newOvertakes.length > 0) {
+        nextRecords = singleMs.leagueRecords;
+        nextNewsSinglePo = mergeNewsUpdates(nextNewsSinglePo, singleMs.newsBundle);
+        singlePoMilestoneInbox.push(...singleMs.newsBundle.inboxMessages);
+        extraLogs.unshift(...singleMs.logs);
+      }
+    }
+
     set({
       currentDate: nextDate,
       teams: singlePoMed.teams,
       playoffs: {
         ...state.playoffs,
         series: nextSeriesList,
+        playerStats: nextPoPlayerStats,
+        processedGameIds: nextPoProcessedIds,
       },
       leagueRecords: nextRecords,
-      newsFeed: singlePoMed.newsFeed,
-      inbox: [...singlePoMed.inbox, ...state.inbox].slice(0, 80),
+      newsFeed: nextNewsSinglePo,
+      inbox: [...singlePoMilestoneInbox, ...singlePoMed.inbox, ...state.inbox].slice(0, 80),
       activeBoxScore: updatedTarget.lastGame ?? state.activeBoxScore,
       logs: [
         ...singlePoMed.logs,
