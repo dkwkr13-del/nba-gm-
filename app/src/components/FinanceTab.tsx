@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Activity,
   Award,
+  BarChart3,
   Building2,
   CalendarRange,
   CheckCircle2,
@@ -51,6 +52,7 @@ import { parsePlayerContractSchedule } from '../engine/contractEngine';
 import { computeTeamCapSheet, createEmptyExceptionUsage } from '../engine/freeAgencyEngine';
 import { useGameStore } from '../store/gameStore';
 import { formatMillions, formatMillionsShort, formatMoney, getCapTier } from '../utils/format';
+import { FiveYearCapPlannerPanel } from './FiveYearCapPlannerPanel';
 import { MultiYearCapPanel } from './MultiYearCapPanel';
 
 export function FinanceTab() {
@@ -80,7 +82,7 @@ export function FinanceTab() {
     setActiveTab,
   } = useGameStore();
 
-  const [subTab, setSubTab] = useState<'multiyear' | 'business' | 'cba'>('multiyear');
+  const [subTab, setSubTab] = useState<'multiyear' | 'planner' | 'business' | 'cba'>('multiyear');
   const [dealTab, setDealTab] = useState<'tv' | 'sponsor'>('tv');
   const [stretchPlayerId, setStretchPlayerId] = useState<string>('');
 
@@ -258,6 +260,13 @@ export function FinanceTab() {
               <CalendarRange size={13} /> 다년도 캡 · 연장 & 옵션
             </button>
             <button
+              id="tab-finance-planner"
+              className={`btn btn-sm ${subTab === 'planner' ? 'btn-primary' : ''}`}
+              onClick={() => setSubTab('planner')}
+            >
+              <BarChart3 size={13} /> 5개년 사치세 · 캡 플래너
+            </button>
+            <button
               id="tab-finance-business"
               className={`btn btn-sm ${subTab === 'business' ? 'btn-primary' : ''}`}
               onClick={() => setSubTab('business')}
@@ -276,7 +285,12 @@ export function FinanceTab() {
       </div>
 
       {/* ================= SUB-TAB 0: MULTI-YEAR CAP, EXTENSIONS & TO/PO ================= */}
-      {subTab === 'multiyear' && <MultiYearCapPanel />}
+      {subTab === 'multiyear' && (
+        <MultiYearCapPanel onOpenPlanner={() => setSubTab('planner')} />
+      )}
+
+      {/* ================= SUB-TAB 0.5: 5-YEAR LUXURY TAX, REPEATER & APRON PLANNER ================= */}
+      {subTab === 'planner' && <FiveYearCapPlannerPanel />}
 
       {/* ================= SUB-TAB 1: BUSINESS & ARENA REVENUE CENTER ================= */}
       {subTab === 'business' && (

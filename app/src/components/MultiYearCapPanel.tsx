@@ -104,7 +104,11 @@ interface OfferDraft {
   ntc: boolean;
 }
 
-export function MultiYearCapPanel() {
+interface MultiYearCapPanelProps {
+  onOpenPlanner?: () => void;
+}
+
+export function MultiYearCapPanel({ onOpenPlanner }: MultiYearCapPanelProps = {}) {
   const {
     teams,
     userTeamId,
@@ -258,12 +262,23 @@ export function MultiYearCapPanel() {
             <CalendarRange size={17} color="#38bdf8" />
             5개년 샐러리캡 전망표 ({capSheet.seasonLabels[0]} ~ {capSheet.seasonLabels[4]})
           </h2>
-          <div style={{ display: 'flex', gap: 10, fontSize: 11, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 10, fontSize: 11, flexWrap: 'wrap', alignItems: 'center' }}>
             <span style={{ color: '#bae6fd' }}>● 보장 계약</span>
             <span style={{ color: '#fdb927' }}>● PO 플레이어 옵션</span>
             <span style={{ color: '#4ade80' }}>● TO 팀 옵션</span>
             <span style={{ color: '#fb7185' }}>● UFA</span>
             <span style={{ color: '#d8b4fe' }}>● RFA</span>
+            {onOpenPlanner && (
+              <button
+                id="btn-jump-five-year-planner"
+                type="button"
+                className="btn btn-sm btn-sky"
+                style={{ fontSize: 11, padding: '3px 9px' }}
+                onClick={onOpenPlanner}
+              >
+                📈 5개년 사치세 시뮬레이터 열기
+              </button>
+            )}
           </div>
         </div>
 
