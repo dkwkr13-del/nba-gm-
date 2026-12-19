@@ -678,11 +678,11 @@ function offseasonRest(inst) {
         if (p.ext && p.years <= 0) { if (typeof extActivate === 'function') extActivate(p, Y); else { p.sal = p.ext.sal; p.years = p.ext.years; p.ext = null; p.sched = null; p.rookie = false; } }   /* 연장 조건(인상·옵션·키커): cdetail.js */
         else if (sch && p.years > 0 && p.sched.length > 1) { p.sched.shift(); p.sal = p.sched[0]; }   // 실제 계약: 확정 연봉표 그대로 (명목 $)
         else { p.sched = null; if (p.years > 0 && !p.rookie) p.sal *= raiseOf(p); } }
-      if (rnd() < retireProb(p, R)) { R.splice(R.indexOf(p), 1); { const hp = typeof hofPts === 'function' ? hofPts(p) : 0; G.retired.push(`${p.name} (${p.age}세, ${typeof ABBR !== 'undefined' ? ABBR[+t] : t}${hp >= 30 ? ` · 명예의 전당 점수 ${hp}` : ''})`); if (hp >= 50) say(`${p.name} 은퇴 — 명예의 전당 점수 ${hp}(${hofWord(hp)})`, 'hot'); } if (G.retired.length > 40) G.retired.shift();
+      const ru = rnd(), rp = retireProb(p, R); if (typeof lgRetDecide === 'function' ? lgRetDecide(p, +t, ru, rp) : ru < rp) { R.splice(R.indexOf(p), 1); if (typeof lgRetired === 'function') lgRetired(p, +t); { const hp = typeof hofPts === 'function' ? hofPts(p) : 0; G.retired.push(`${p.name} (${p.age}세, ${typeof ABBR !== 'undefined' ? ABBR[+t] : t}${hp >= 30 ? ` · 명예의 전당 점수 ${hp}` : ''})`); if (hp >= 50) say(`${p.name} 은퇴 — 명예의 전당 점수 ${hp}(${hofWord(hp)})`, 'hot'); } if (G.retired.length > 40) G.retired.shift();
         if (+t === G.user && typeof addMsg === 'function') addMsg({ from: '구단 프런트', title: `은퇴 발표: ${p.name}`, body: `${p.name}(${p.age}세)이(가) 현역 은퇴를 발표했습니다. 로스터 자리가 하나 비었습니다.` });
         if (+t === G.user || (p.lastPpg || 0) >= 10 || (p.real && p.age >= 35)) say(`[은퇴] ${p.name}(${p.age}세)이(가) 은퇴를 발표했습니다${+t === G.user ? ' — 우리 구단 선수' : ''}`, +t === G.user ? 'hot' : 'news'); }
     } }
-  for (const p of G.fa.slice()) { grow(p); if (p.ovr < 60 || (p.age >= 30 && p.ovr < 66) || rnd() < retireProb(p, null)) G.fa.splice(G.fa.indexOf(p), 1); }   /* FA: 일자리 없는 노장·은퇴 확률(아래) */
+  for (const p of G.fa.slice()) { grow(p); if (p.ovr < 60 || (p.age >= 30 && p.ovr < 66) || rnd() < retireProb(p, null)) { G.fa.splice(G.fa.indexOf(p), 1); if (typeof lgRetired === 'function') lgRetired(p, null); } }   /* FA: 일자리 없는 노장·은퇴 확률(아래) */
   if (typeof bioOffseason === 'function') bioOffseason(); if (typeof skGrow === 'function') skGrow();   /* 젊은 선수 키 성장·비시즌 몸 관리(bio.js, 해시 — 주 난수열 불변) */
   if (G.user != null && G.teams[G.user]) for (const p of G.teams[G.user]) {   /* §55: 우리 선수 은퇴는 1시즌 전에 말로 예고(확률·수치 비노출) */
     if (p.age < 34 || p.retHint === Y) continue; const nx = retireProb(Object.assign({}, p, { age: p.age + 1 }), G.teams[G.user]);
@@ -932,10 +932,13 @@ function minFit(m, T, cap, prop) {   /* 출전 계획을 팀 합 T에 맞춘다.
 const MF_TOP = 44;   /* minFit 가중: 이 분에 가까울수록 덜 깎는다 */
 function pxMins(S, t, R, fo) {   /* 정규 시간 출전 분(합 240) — boxFor와 같은 규칙, 난수만 엔진 전용 */
   const po = !!S.poOn && typeof poGMPG === 'function', M0 = po ? poGMPG(t) : P.GMPG, gs = () => Math.sqrt(-2 * Math.log(1 - R())) * Math.cos(2 * Math.PI * R());
-  let act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, M0).slice(0, 10), M = M0;
+  let act = promoteTargets(activeOf(S, t).sort((a, b) => b.est - a.est), t, M0), M = M0;
+  if (!po && typeof lgHomePid === 'function') { const lp = lgHomePid(S, t), li = lp == null ? -1 : act.findIndex(p => p.id === lp); if (li >= 10) act = act.slice(0, 9).concat([act[li]]); }   /* 마지막 홈경기 레전드는 로테이션에 넣는다(legacy.js) */
+  act = act.slice(0, 10);
   if (po && typeof poMins === 'function') { const Mm = poMins(S, t, act); act = act.filter((p, i) => Mm[i] >= 2); M = Mm.filter(m => m >= 2); } else if (po) act = act.slice(0, M0.filter(m => m > 0).length);
   const CAP = po ? 46 : 42; let mins = act.map((p, i) => (!po && typeof rtMin === 'function' ? rtMin(rtSync(p), M[i]) : M[i]) * Math.max(.6, 1 + .1 * gs())); mins = minFit(mins, 240, CAP, po);
   if (S.poOn && typeof poMinsAdj === 'function') mins = poMinsAdj(S, t, act, mins);
+  if (!po && typeof lgMins === 'function') { mins = lgRoleMins(t, act, mins); mins = lgMins(S, t, act, mins, CAP); }   /* 레전드 마지막 시즌 역할·마지막 홈경기(legacy.js) */
   const fi = fo != null ? act.findIndex(p => p.id === fo) : -1;
   if (fi >= 0) { const keep = Math.max(6, Math.round(mins[fi] * (.5 + .35 * hrand(hsalt(), 'gfom', G.year, typeof gcK === 'function' ? gcK(S) : S.day, t, fo)))), d = mins[fi] - keep;
     if (d > 0) { mins[fi] = keep; const os = mins.reduce((a, m, i) => i === fi ? a : a + m, 0); mins = mins.map((m, i) => i === fi ? m : Math.min(CAP, m + d * m / os)); } }
@@ -972,6 +975,7 @@ function pxGame(S, h, a, ctx) {   /* 한 경기 전체: 결과 {ph, pa, ot, q, L
     const SL = pxSlots(m.mins, m.act.map(p => p.est), m.fi, { pn: X.map(x => x.pn), bh: X.map(x => x.bh) }), tu0 = X.map(x => x.uw), f0 = 48 / tu0.reduce((a, u, i) => a + u * m.mins[i], 0), fb = 48 / X.reduce((a, x, i) => a + x.u * m.mins[i], 0), tu = tu0.map((u, i) => u * Math.pow(fb, USG_ABS * X[i].u / .2)),   /* 몰아 주기 정도는 전술 전 사용률로 잰 결장 공백(fb)만 본다 — 전술(모션의 평탄화 등)이 바꾼 합이 몰아 주기를 키우지 않게 */ c = 48 / tu.reduce((a, u, i) => a + u * m.mins[i], 0), tgt = tu.map(u => u * c);
     { let ex = 0; tgt.forEach((u, i) => { const lim = Math.max(tu0[i] * f0, USG_GMAX); if (u > lim) { ex += (u - lim) * m.mins[i]; tgt[i] = lim; } });   /* 몰아 주기의 한계: 그날 1분당 몫 .40(실제 한 시즌 최고 사용률 약 .38) — 넘친 몫은 나머지에 비례 */
       if (ex > 0) { const W = tgt.reduce((a, u, i) => a + (u < USG_GMAX ? u * m.mins[i] : 0), 0); if (W > 0) tgt.forEach((u, i) => { if (u < USG_GMAX) tgt[i] = u + ex * u / W; }); } }
+    if (!po && typeof lgUsg === 'function') lgUsg(S, t, m.act, tgt, m.mins);   /* 마지막 홈경기 슛 몰아주기(legacy.js) */
     /* 사용률 목표 보정: 실제 사용률은 '그 선수가 뛴 라인업 안에서의 몫'이다. 게임의 1분 배치에서 각자 몫이 목표(역할 사용률, 팀 합 1로 정규화)와 같아지도록 가중치를 맞춘다(3회 반복) */
     /* 컷인·킥아웃은 고른 선수의 슛을 다른 선수에게 넘긴다 — 몫 계산에 그 이동(기대값)을 넣어 최종 사용률이 목표와 같게 한다(슛 단계까지 가는 비율 약 0.8) */
     const rd = X.map(x => .8 * (PX.ct + (1 - Math.min(.9, x.t3 * PX.hc3)) * x.cw[1] * PX.hpB * PX.koB));
@@ -1186,7 +1190,7 @@ function playDay() {
   const DL = S.sched[S.day];
   for (let gi = C ? C.gi : 0; gi < DL.length; gi++) { const [h, a] = DL[gi], cont = C && C.gi === gi;
     if (!cont) rivPreGame(S, h, a); if (!cont && typeof coWant === 'function' && coWant(h, a)) { coBegin('reg', S, h, a, { gi }); return 'pause'; }
-    const r = cont ? coFinish(S) : playGame(S, h, a); if (typeof rlPost === 'function') rlPost(S, h, a, r); const w = r.ph > r.pa ? h : a, l = w === h ? a : h; S.rec[w][0]++; S.rec[l][1]++; tbRec(S, w, l, Math.abs(r.ph - r.pa)); awTeamRec(S, h, a, r);
+    const r = cont ? coFinish(S) : playGame(S, h, a); if (typeof rlPost === 'function') rlPost(S, h, a, r); const w = r.ph > r.pa ? h : a, l = w === h ? a : h; S.rec[w][0]++; S.rec[l][1]++; tbRec(S, w, l, Math.abs(r.ph - r.pa)); awTeamRec(S, h, a, r); if (typeof lgGame === 'function') lgGame(S, h, a, r);
     S.streak[w] = Math.max(0, S.streak[w]) + 1; S.streak[l] = Math.min(0, S.streak[l]) - 1;
     if (S.streak[w] === 10) say(`${ABBR[w]} 10연승!`, 'hot'); if (S.streak[l] === -10) say(`${ABBR[l]} 10연패...`);
     G.lastDay.push({ h, a, ph: r.ph, pa: r.pa });
@@ -1196,7 +1200,7 @@ function playDay() {
   if (typeof cupAfterDay === 'function') cupAfterDay(S);   // NBA 컵(cup.js): 컵 경기 기록·다음 라운드 대진
   delete S._rl;
   if (typeof twDay === 'function') twDay(S);
-  S.day++; if (typeof awvDay === 'function') awvDay(S); if (typeof gevForm === 'function') gevForm(S); if (typeof coachDay === 'function') coachDay(S); if (typeof rlAfterDay === 'function') rlAfterDay(S);
+  S.day++; if (typeof awvDay === 'function') awvDay(S); if (typeof lgDay === 'function') lgDay(S); if (typeof gevForm === 'function') gevForm(S); if (typeof coachDay === 'function') coachDay(S); if (typeof rlAfterDay === 'function') rlAfterDay(S);
   if (S.day === 20 && !S.checked20) { S.checked20 = true; let f = 0; for (const t in G.teams) for (const p of G.teams[t]) { const ss = p.ss; if (!ss || ss.g < 12 || p.lastPpg == null) continue; const pp = ss.pts / ss.g; if (pp - p.lastPpg >= 6 && (p.lastMpg || 0) >= 8 && f < 6) { f++; say(`20경기 점검: ${p.name}(${ABBR[t]}) 평득 ${p.lastPpg.toFixed(1)} → ${pp.toFixed(1)} — 역할 확대로 폭발 중`, 'role'); } }
     refineScout(G.scout, .85); }
   if (S.day === DEADLINE_DAY && !S.deadlineDone) doDeadline();
@@ -1267,7 +1271,7 @@ function doDeadline() {
 function pickAllstar() {
   const S = G.S, sel = { E: [], W: [] }; const asSc = p => p.ss.pts / p.ss.g + (p.ovr - 70) * .9 - (p.pick && p.draftYear === G.year - 1 ? P.AS_ROOKIE : 0);   /* 신인은 투표·감독 선정에서 실적 있는 선수보다 불리(설계 추정, 실제 신인 올스타는 극히 드묾) */
   const pl = allPlayers().filter(p => p.ss && p.ss.g >= 20).sort((a, b) => asSc(b) - asSc(a));
-  for (const p of pl) { const c = conf(p.team); if (sel[c].length < 12) sel[c].push(p.id); } S.allstar = sel; if (typeof honorsAS === 'function') honorsAS(sel);
+  for (const p of pl) { const c = conf(p.team); if (sel[c].length < 12) sel[c].push(p.id); } if (typeof lgAllStar === 'function') lgAllStar(sel); S.allstar = sel; if (typeof honorsAS === 'function') honorsAS(sel);
   const nm = id => findPlayer(id).name; say(`올스타 선정: 동부 ${sel.E.slice(0, 3).map(nm).join(', ')} … / 서부 ${sel.W.slice(0, 3).map(nm).join(', ')} …`, 'hot');
   if (sel[conf(G.user)].some(id => findPlayer(id).team === G.user)) { const mine = sel[conf(G.user)].map(findPlayer).filter(p => p.team === G.user); say(`우리 팀 올스타: ${mine.map(p => p.name).join(', ')}`, 'hot'); G.metrics.fan = Math.min(100, G.metrics.fan + 2); }
 }

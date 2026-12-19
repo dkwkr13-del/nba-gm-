@@ -10,7 +10,8 @@ const { chromium } = require('playwright'); const path = require('path');
     // R1 수상 이력: 올스타 24명·올-NBA 15명(1·2·3팀 5명씩)·MVP·DPOY, 같은 해 재호출해도 중복 집계 없음
     const all = allPlayers().filter(p => p.hon), cnt = k => all.reduce((a, p) => a + p.hon[k], 0);
     const before = JSON.stringify(all.map(p => [p.id, p.hon.a1, p.hon.mvp])); honorsSeason(G.awardsLast); const same = before === JSON.stringify(allPlayers().filter(p => p.hon).map(p => [p.id, p.hon.a1, p.hon.mvp]));
-    ok('R1', cnt('as') === 24 && cnt('a1') === 5 && cnt('a2') === 5 && cnt('a3') === 5 && cnt('mvp') === 1 && cnt('dpoy') === 1 && same && all.some(p => honText(p)), `올스타 ${cnt('as')} · 올-NBA ${cnt('a1')}/${cnt('a2')}/${cnt('a3')} · MVP ${cnt('mvp')} · DPOY ${cnt('dpoy')} · 중복 집계 없음 ${same}`);
+    const asx = G.lg ? Object.values(G.lg.ft).filter(f => f.as && f.y === G.year).length : 0;   /* 은퇴 시즌 레전드 올스타 특별 선발(legacy.js, 실제 2019 노비츠키·웨이드처럼 올스타 경력에 들어감) */
+    ok('R1', cnt('as') === 24 + asx && cnt('a1') === 5 && cnt('a2') === 5 && cnt('a3') === 5 && cnt('mvp') === 1 && cnt('dpoy') === 1 && same && all.some(p => honText(p)), `올스타 ${cnt('as')}(특별 선발 ${asx}) · 올-NBA ${cnt('a1')}/${cnt('a2')}/${cnt('a3')} · MVP ${cnt('mvp')} · DPOY ${cnt('dpoy')} · 중복 집계 없음 ${same}`);
     // 드래프트 진행 → 1라운드 루키 계약 구조
     const d = G.draft; while (d.i < 60) { if (d.seq[d.i] === me0) draftUserPick(d.cls.find(x => !x.drafted && !x.overseas).id); else aiPickAt(d.i); }
     const r1 = [], r2 = []; for (let t = 0; t < 30; t++) for (const p of G.teams[t]) if (p.rookie && p.draftYear === G.year && p.pick) (p.pick <= 30 ? r1 : r2).push(p);
