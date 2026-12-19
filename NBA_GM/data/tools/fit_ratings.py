@@ -10,7 +10,7 @@ out={}
 for g in 'GWB':
     P=[p for p in rows if grp(p['pos'])==g]; x=np.array([p['at'] for p in P],float); y=np.array([p['est'] for p in P],float)
     xm=x.mean(0); xs=x.std(0)+1e-9; z=(x-xm)/xs; n=len(y)
-    for a in ('sta','clutch'): z[:,AT.index(a)]=0   # 2026-12-19: 체력(출전 시간 대용)·클러치(공개 원자료 없음)는 OVR 식에서 뺀다 → 숨은 기여가 흡수
+    for a in ('sta',): z[:,AT.index(a)]=0   # 2026-12-19: 체력(출전 시간 대용)은 OVR 식에서 뺀다 → 숨은 기여가 흡수. 클러치는 2026-12-20부터 실제 근거(아이솔·풀업·자유투)라 식에 넣는다
     b=np.zeros(z.shape[1]); c=y.mean(); lam=4.0; L=np.linalg.eigvalsh(z.T@z/n).max()+lam/n
     for it in range(20000):
         r=z@b+c-y; gb=z.T@r/n+lam/n*b; b=np.maximum(0,b-gb/L); c-=r.mean()

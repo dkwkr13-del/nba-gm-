@@ -67,15 +67,15 @@ def size_cap(a, body):
     for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
         if x0 <= v <= x1: return y0 + (y1 - y0) * (v - x0) / max(1e-6, x1 - x0)
     return 99 if SIZE_VAR[a] != 'B' else pts[0][1]
-# ── 세부 능력치 재구성(2026-12-19, data/tools/build_ratings2.py): B-Ref·NBA.com 트래킹·컴바인 근거 z점수를 기존 능력치 분포의 같은 분위로 옮긴다(클러치는 공개 원자료가 없어 기존 값 유지) ──
+# ── 세부 능력치 재구성(2026-12-19, data/tools/build_ratings2.py): B-Ref·NBA.com 트래킹·컴바인 근거 z점수를 기존 능력치 분포의 같은 분위로 옮긴다(클러치는 2026-12-20부터 자유투·아이솔레이션·풀업 기록으로) ──
 R2 = json.load(open(os.path.join(D, '../source/ext/ratings2_2026-12-19.json'), encoding='utf-8'))['p']
 TRK = json.load(open(os.path.join(D, '../source/ext/tracking_2026-12-19.json'), encoding='utf-8'))['p']
 def _nn(n):
     n = unicodedata.normalize('NFKD', n); n = ''.join(c for c in n if not unicodedata.combining(c)).lower()
     n = re.sub(r' (jr|sr)\.?$', '', n); n = re.sub(r' (iii|ii|iv)$', '', n); return re.sub(r'[^a-z]', '', n)
 R2N = {_nn(v['nm']): (b, v) for b, v in R2.items() if v.get('nm')}
-R2_HIT = [k for k in R if k in R2N]
-for _a in [a for a in ('three','mid','ft','close','layup','dunk','sdunk','hook','postc','pass','handle','spdball','offball','perim','lat','diq','intd','blk','stl','spd','acc','vert','str','sta','hus','biq','siq','oreb','dreb')]:
+R2_HIT = [k for k in R if k in R2N]; R2_SET = set(R2_HIT)
+for _a in [a for a in ('three','mid','ft','close','layup','dunk','sdunk','hook','postc','pass','handle','spdball','offball','perim','lat','diq','intd','blk','stl','spd','acc','vert','str','sta','hus','biq','siq','clutch','oreb','dreb')]:   # 2026-12-20: 클러치도 실제 근거(자유투·아이솔·풀업)로
     _vals = sorted(R[k]['attrs'][_a] for k in R2_HIT)
     _ord = sorted(R2_HIT, key=lambda k: R2N[k][1]['z'][_a])
     for _i, k in enumerate(_ord): R[k]['attrs'][_a] = _vals[_i]
@@ -88,7 +88,7 @@ for k in R2_HIT:
 print('ratings2 remap', len(R2_HIT), 'of', len(R))
 SIZE_LOG = collections.Counter()
 for _k, _rr in R.items():
-    _rr['attrs0'] = dict(_rr['attrs']); _ps = (_rr.get('pos') or 'SF').split('-')[0]; _bd = _body(_rr['name'], _ps); _u = UNCAP.get(_rr['name'], {})
+    _rr['attrs0'] = dict(_rr['attrs']); _ps = (_rr.get('pos') or 'SF').split('-')[0]; _bd = _body(_rr['name'], _ps); _u = UNCAP.get(_rr['name'], {}) if _k not in R2_SET else {}   # 2026-12-20: 상한 없는 옛 특징값(UNCAP)은 재구성 근거가 없는 선수에게만 — 전에는 재구성된 값을 90명 덮어썼다
     for _a in SIZE_VAR:
         _v0 = _rr['attrs'][_a]; _v = _u.get(_a, _v0); _c = size_cap(_a, _bd)
         if _c is None: _c = OLD_CAPS.get(_ps, {}).get(_a, 99)   # 신체 자료 없음: 옛 포지션 상한

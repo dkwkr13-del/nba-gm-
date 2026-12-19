@@ -134,6 +134,7 @@ for pid, d in P.items():
     x['pf100'] = d['pf'] / m * 36
     x['bad'] = d['B_bad_pass_turnover'] / max(1, d['ast'] + d['B_bad_pass_turnover'])
     x['lost'] = d['B_lost_ball_turnover'] / m * 36
+    x['offf'] = d['B_offensive_foul_committed'] / m * 36
     x['onoff'] = avgA(d, 'net_plus_minus_per_100_poss', 'B_') or 0
     x['astd2'] = avgA(d, 'percent_assisted_x2p_fg', 'S_'); x['astd3'] = avgA(d, 'percent_assisted_x3p_fg', 'S_')
     x['mpg'] = d['raw_mp'] / max(1, d['raw_g']); x['gshare'] = d['raw_g'] / 3   # 3시즌 경기 수(올 시즌 진행 중)
@@ -242,16 +243,19 @@ def nm(n):
     n = unicodedata.normalize('NFKD', n).encode('ascii', 'ignore').decode().lower()
     return re.sub(r'[^a-z]', '', re.sub(r'\b(jr|sr|ii|iii|iv)\b\.?', '', n))
 CMB = {}
+CMB_CACHE = os.path.join(SRC, 'ext', 'combine_ath_z_2026-12-19.json')   # 컴바인 z 보관본(원본 정리본이 저장소에 없을 때 쓴다 — 같은 값)
+USE_CACHE = not os.path.exists(CMB_OLD)
+CC = json.load(open(CMB_CACHE, encoding='utf-8')) if USE_CACHE else None
 POS_OLD = {}   # 2009~2017 정리본엔 포지션이 없어 B-Ref 포지션으로
 for (pid0, s0), r0 in TOT.items(): POS_OLD[nm(r0['player'])] = r0['pos']
-for r in csv.DictReader(open(CMB_OLD, encoding='utf-8')):
+for r in ([] if USE_CACHE else csv.DictReader(open(CMB_OLD, encoding='utf-8'))):
     CMB[nm(r['Player'])] = {'pos': POS_OLD.get(nm(r['Player'])), 'y': int(r['Year']), 'lane': fl(r['Agility']), 'sprint': fl(r['Sprint']), 'mvert': fl(r['Vertical (Max)']), 'svert': fl(r['Vertical (No Step)'])}
-for r in csv.DictReader((l for l in open(os.path.join(SRC, 'ext', 'combine_drills_nbacom_2018_2022.csv'), encoding='utf-8') if not l.startswith('#'))):
+for r in ([] if USE_CACHE else csv.DictReader((l for l in open(os.path.join(SRC, 'ext', 'combine_drills_nbacom_2018_2022.csv'), encoding='utf-8') if not l.startswith('#')))):
     CMB[nm(r['name'])] = {'pos': r['pos'], 'y': int(r['year']), 'lane': fl(r['lane']), 'sprint': fl(r['sprint']), 'mvert': fl(r['mvert']), 'svert': fl(r['svert']), 'shuttle': fl(r['shuttle'])}
 CZ = {}
 for k, sg in (('lane', -1), ('sprint', -1), ('mvert', 1), ('svert', 1), ('shuttle', -1)):
     v = [c[k] for c in CMB.values() if c.get(k)]
-    mu, sd = st.mean(v), st.pstdev(v)
+    mu, sd = (st.mean(v), st.pstdev(v)) if v else (0, 1)
     CZ[k] = (mu, sd, sg)
 def cz(c, k):
     if not c.get(k): return None
@@ -266,6 +270,7 @@ for k, tests in (('spd', ['sprint']), ('acc', ['lane', 'shuttle']), ('lat', ['la
     for g in 'GWB':
         v = [st.mean(x) for c in CMB.values() if _cpos(c) == g for x in [[cz(c, t) for t in tests if cz(c, t) is not None]] if x]
         POSOFF[g][k] = round(st.mean(v), 3) if v else 0
+if USE_CACHE: POSOFF = CC['posoff']
 print('posoff', POSOFF)
 
 
@@ -284,21 +289,23 @@ for (pid, s), r in TOT.items(): NAME[pid] = r['player']
 OUTD = {}
 for pid, f in F.items():
     age = f['_age']; rel = f['_rel']
-    c = CMB.get(nm(NAME.get(pid, '')))
+    c = CMB.get(nm(NAME.get(pid, ''))) if not USE_CACHE else CC['p'].get(pid)
     cage = None
-    if c:
+    if c and USE_CACHE: cage = c['age']
+    elif c:
         # 컴바인 나이 ≈ 지금 나이 − (현재 시즌 2027 − 컴바인 해) + 0.3 (6월 측정, 시즌 나이는 2월 1일 기준)
         cage = age - (2027 - c['y']) + .3
     ath = {}
     g = GRP.get(pid, 'W')
     perf = {   # 같은 포지션 묶음 안에서 비교(덩크·블록은 빅맨이 많은 게 당연하므로) + 포지션 평균 차(컴바인 실측의 포지션별 평균)
-        'spd': POSOFF[g]['spd'] + comb_g(pid, [('tr36', .35), ('dk36', .2), ('drv', .15), ('stl_percent', .1), ('sp_res', .2)]),
-        'acc': POSOFF[g]['acc'] + comb_g(pid, [('drv', .15), ('drv_fta', .15), ('dk36', .2), ('tr36', .2), ('stl_percent', .1), ('sp_res', .2)]),
+        'spd': POSOFF[g]['spd'] + comb_g(pid, [('tr36', .5), ('sp_res', .35), ('stl_percent', .15)]),   # 2026-12-20 겹침 정리: 최고 속도 = 속공 빈도·이동 속도(가속과 같은 지표를 나눠 쓰지 않음)
+        'acc': POSOFF[g]['acc'] + comb_g(pid, [('drv', .3), ('drv_fta', .25), ('drv_fg', .1), ('dk36', .15), ('sp_res', .1), ('stl_percent', .1)]),   # 첫걸음 = 드라이브 빈도·드라이브 자유투·마무리
         'lat': POSOFF[g]['lat'] + comb_g(pid, [('defl', .1), ('stl_percent', .1), ('con3', .1), ('dfg_diff', .2, -1), ('sp_res', .3), ('dlb', .2)]),
         'vert': POSOFF[g]['vert'] + comb_g(pid, [('dk36', .4), ('dk_rim', .1), ('blk_percent', .15), ('orb_percent', .2), ('tr36', .15)]),
     }
     cmbz = None
-    if c:
+    if c and USE_CACHE: cmbz = {k: c[k] for k in ('spd', 'acc', 'lat', 'vert')}
+    elif c:
         cmbz = {'spd': cz(c, 'sprint'), 'acc': (lambda a, b: a if b is None else b if a is None else (a + b) / 2)(cz(c, 'lane'), cz(c, 'shuttle')),
                 'lat': (lambda a, b: a if b is None else b if a is None else (a + b) / 2)(cz(c, 'lane'), cz(c, 'shuttle')), 'vert': (lambda a, b: a if b is None else b if a is None else .7 * a + .3 * b)(cz(c, 'mvert'), cz(c, 'svert'))}
     src = {}
@@ -321,26 +328,27 @@ for pid, f in F.items():
     r['close'] = comb(pid, [('p_cl', .55), ('paint_fg', .3), ('v_cl', .15)])
     r['layup'] = comb(pid, [('p_lay', .55), ('drv_fg', .3), ('v_rim', .15)])
     r['dunk'] = comb(pid, [('dk36', 1)])
-    r['sdunk'] = comb(pid, [('dk36', .6), ('and1', .4)])
-    r['hook'] = comb(pid, [('p_cl', .5), ('post_fg', .3), ('v_cl', .2)])
+    r['sdunk'] = comb(pid, [('dk_rim', .5), ('and1', .5)])   # 림 시도 중 덩크 비율·접촉 마무리(덩크 빈도만이면 덩크와 같은 값)
+    r['hook'] = comb(pid, [('post_fg', .35), ('p_cl', .3), ('post', .2), ('v_cl', .15)])   # 포스트업 빈도·성공률 비중↑(근거리와 같은 값이던 것)
     r['postc'] = comb(pid, [('post', .45), ('post_ppt', .25), ('post_ppp', .3)])
     r['pass'] = comb(pid, [('ast_percent', .35), ('potast', .25), ('apc', .2), ('bad', .2, -1)])
     r['handle'] = comb(pid, [('top', .3), ('drv', .15), ('pu_a', .2), ('lost', .2, -1), ('iso_sh', .15)])
     r['offball'] = comb(pid, [('cs_a', .3), ('astd3', .15), ('offb_sh', .25), ('offb_ppp', .15), ('prec', .15)])
-    r['perim'] = comb(pid, [('dlb', .3), ('dfg_diff', .25, -1), ('con3', .15), ('defl', .15), ('stl_percent', .15)])
-    r['diq'] = comb(pid, [('dlb', .5), ('chg', .15), ('pf100', .15, -1), ('dbpm', .2)])
+    r['perim'] = comb(pid, [('dfg_diff', .35, -1), ('con3', .2), ('defl', .2), ('stl_percent', .1), ('dlb', .15)])   # 맞대결 지표 중심(D-LEBRON은 수비 IQ 쪽)
+    r['diq'] = comb(pid, [('dlb', .45), ('chg', .2), ('pf100', .2, -1), ('dbpm', .15)])
     r['intd'] = comb(pid, [('rim_diff', .3, -1), ('rim_a', .2), ('blk_percent', .2), ('rim_onoff', .15, -1), ('dlb', .15)])
     r['blk'] = comb(pid, [('blk_percent', 1)])
     r['stl'] = comb(pid, [('stl_percent', 1)])
     r['str'] = comb(pid, [('and1', .25), ('sfd', .2), ('post', .15), ('dbox', .15), ('obox', .1), ('drv_fta', .15)])
     r['sta'] = comb(pid, [('mpg', .5), ('miles', .3), ('gshare', .2)])
     r['hus'] = comb(pid, [('loose', .3), ('defl', .2), ('chg', .15), ('dbox', .2), ('con2', .15)])
-    r['biq'] = comb(pid, [('olb', .4), ('ast_tov', .2), ('ts_percent', .2), ('onoff', .2)])
+    r['biq'] = comb(pid, [('ast_tov', .3), ('bad', .15, -1), ('olb', .25), ('offf', .1, -1), ('onoff', .1), ('ts_percent', .1)])   # 판단(어시스트/턴오버·나쁜 패스·공격자 파울) 중심, 영향력 지표 비중↓ — 두 번째 OVR이 되지 않게
+    r['clutch'] = comb(pid, [('iso_ppp', .3), ('pu_p2', .25), ('pu_p3', .15), ('ftp', .15), ('pu_a', .15)])   # 2026-12-20: 막판 접전 득점은 주로 스스로 만드는 슛(아이솔·풀업)과 자유투에서 나온다 — 클러치 전용 공개 기록이 없어 그 구성 요소로 잰다
     r['siq'] = comb(pid, [('ts_percent', .5), ('rim_share', .15), ('three_share', .1), ('tov_percent', .15, -1), ('p_mid', .1)])   # 긴 2점 비중을 깎지 않음(중거리가 주무기인 선수는 효율로 판단)
     r['oreb'] = comb(pid, [('orb_percent', 1)])
     r['dreb'] = comb(pid, [('drb_percent', 1)])
     for k in ('spd', 'acc', 'lat', 'vert'): r[k] = ath[k]
-    r['spdball'] = .5 * ath['spd'] + .3 * (z(pid, 'drv') or 0) + .2 * (z(pid, 'tr_sh') or 0)
+    r['spdball'] = .2 * ath['spd'] + .3 * (z(pid, 'drv') or 0) + .25 * (z(pid, 'tr_sh') or 0) + .25 * (z(pid, 'top') or 0)   # 공을 갖고: 드라이브·속공 비중·공 소유 시간
     for k in r:
         if k not in ('spd', 'acc', 'lat', 'vert'): r[k] *= .35 + .65 * rel   # 표본이 적으면 평균 쪽으로
     OUTD[pid] = {'nm': NAME.get(pid), 'z': {k: round(v, 3) for k, v in r.items()}, 'ath_src': src, 'cmb': c and {'y': c['y'], 'age': round(cage, 1)}, 'mp': round(f['_mp'])}
@@ -435,6 +443,6 @@ for pid in OUTD:
     if pid in SKD: OUTD[pid]['sk'] = SKD[pid]
 
 json.dump({'_src': 'B-Ref(sumitrodatta) 2024-25~2026-27 + NBA.com 트래킹/허슬/수비/플레이타입·LEBRON(site_Data) + 컴바인(2009~2017 정리본, 2018·2019·2022 NBA.com)',
-           '_note': 'z = 리그 z점수(표본 수축). clutch는 공개 원자료가 없어 기존 값을 쓴다. 운동능력 src: cmb=컴바인 기준값+나이 하락+경기 지표, est=경기 지표+나이 곡선',
+           '_note': 'z = 리그 z점수(표본 수축). clutch는 전용 공개 기록이 없어 자유투%·아이솔레이션·풀업 기록으로 잰다(2026-12-20). 운동능력 src: cmb=컴바인 기준값+나이 하락+경기 지표, est=경기 지표+나이 곡선',
            'skmeta': SKMETA, 'p': OUTD}, open(OUT, 'w'), ensure_ascii=False, separators=(',', ':'))
 print('players', len(OUTD), 'combine', sum(1 for v in OUTD.values() if v['cmb']))
