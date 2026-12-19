@@ -20,7 +20,7 @@ function fromReal(d, t) {
     rookie: d.ty === 'rookie', draftYear: d.dr && d.dr[0] ? d.dr[0] - 2027 : -9, pick: d.dr && d.dr[2] ? (d.dr[1] === 2 ? 30 + d.dr[2] : d.dr[2]) : null,
     real: { pos: d.pos, pos2: d.pos2, born: d.born, bd: d.bd || null, ht: d.ht, wt: d.wt, ws: d.ws || null, wsS: d.wsS || null, wsY: d.wsY || null, bbr: d.bbr || null, tr: d.tr || null, cty: d.cty, cc: d.cc, col: d.col, yos: d.yos, num: d.num, dr: d.dr, src: d.src, mp, g: d.g, ss: d.ss, b: d.b, inj: d.inj, ty: d.ty, ng: d.ng, salEst: d.salEst || null, salSrc: d.salSrc || null } });
   if (d.inj) p.flag.push('inj_note');
-  if (d.sk) p.sk = JSON.parse(JSON.stringify(d.sk));
+  if (d.sk) p.sk = Object.fromEntries(Object.entries(d.sk).map(([c, v]) => [c, v.slice(0, 2)]));   /* 등급·백분위만(근거 값은 카드가 REALDATA에서 찾음 — 세이브 크기) */
   if (d.dur) p.durM = d.dur;   /* 내구성(숨은 값): 부상 확률 배수 */   /* 특기(skills.js, 실제 기록 기준) */
   if (d.athS) p.real.athS = d.athS;   /* 운동능력 근거: c = 컴바인 기준값 + 나이 하락 + 경기 지표, e = 경기 지표 + 나이 곡선(추정) — 스피드·가속·횡이동·점프 순 */
   return p;

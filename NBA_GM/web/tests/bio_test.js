@@ -41,12 +41,12 @@ S.runSeasons(E, { seed: 7, team: 4, seasons: 2 });
     for (const p of y) if (p.bAdj && p.bAdj.ht > 0) grew++; for (const p of all) { if (p.bChg) chg++; }
     const real = y.filter(p => p.real && p.bAdj && p.bAdj.ht > 0).length, o1 = all.map(p => p.ovr + '|' + p.est + '|' + p.peak).join();
     const c = makeClass(5), L = c.map(p => { const B = cmbBody(p); return B.list - B.ht; }), mL = L.reduce((a, b) => a + b, 0) / L.length;
-    const im = all.map(bioInjMul), heavy = all.filter(p => bioBMI(p) > 27).length;
-    return { young: y.length, grew, real, chg, n: all.length, same: o0 === o1, mL, imMax: Math.max(...im), imMin: Math.min(...im), heavy, bpos: all.filter(p => p.bPos).length }; })())`));
+    const im = all.map(p => bioInjMul(p) / (p.durM || 1)), dm = all.map(p => p.durM || 1), heavy = all.filter(p => bioBMI(p) > 27).length;
+    return { young: y.length, grew, real, chg, n: all.length, same: o0 === o1, mL, imMax: Math.max(...im), imMin: Math.min(...im), dMin: Math.min(...dm), dMax: Math.max(...dm), heavy, bpos: all.filter(p => p.bPos).length }; })())`));
   ok('B13', r.grew > 0 && r.real > 0 && r.grew / r.young < .45, `21세 이하 ${r.young}명 중 4오프시즌 동안 키가 큰 선수 ${r.grew}명(실제 선수 ${r.real}명) · 경기 포지션이 바뀐 선수 ${r.bpos}명`);
   ok('B14', Math.abs(r.mL - 2.76) < .6, `생성 후보 학교 등록 키 − 맨발 실측 평균 ${r.mL.toFixed(2)}cm(실제 2.76)`);
   ok('B15', r.chg / r.n > .1 && r.chg / r.n < .35 && r.same, `4오프시즌 몸 관리 소식 ${r.chg}명 / ${r.n} · OVR·추정·잠재 그대로 ${r.same}`);
-  ok('B16', r.imMin === 1 && r.imMax <= 1.1 && r.heavy > 0, `부상 배수 ${r.imMin}~${r.imMax.toFixed(3)} · BMI 27 초과 ${r.heavy}명`); }
+  ok('B16', r.imMin === 1 && r.imMax <= 1.1 && r.heavy > 0 && r.dMin >= .75 && r.dMax <= 1.4, `체격 부상 배수 ${r.imMin}~${r.imMax.toFixed(3)} · BMI 27 초과 ${r.heavy}명 · 실제 결장 기록 내구성 배수 ${r.dMin}~${r.dMax}`); }
 // B17 역할·체격 가치 프리미엄: OVR 그대로, 가치만 — 같은 OVR이면 3&D 윙 > 기타, 긴 윙 > 짧은 윙, 림 프로텍터는 시장대로 낮게
 { const r = JSON.parse(E.ev(`JSON.stringify((() => { previewLeague(9, 'real'); newGame(4, 9, 'fixed'); const all = [...Object.values(G.teams).flat()];
     const mk = (arch, ws) => { const p = Object.assign(JSON.parse(JSON.stringify(all.find(q => q.real && q.real.pos === 'SF'))), { arch, ovr: 80, est: 80, peak: 80, age: 27, sal: 20, years: 3 }); p.real = Object.assign({}, p.real, { ht: 201, wt: 98, ws, pos: 'SF' }); return p; };

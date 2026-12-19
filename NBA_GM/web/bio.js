@@ -141,7 +141,7 @@ function bioFill() {
   for (const t in G.teams) all.push(...G.teams[t]); for (const t in G.tw || {}) all.push(...G.tw[t]);
   all.push(...(G.fa || []), ...(G.scout || []), ...((G.draft && G.draft.cls) || []));
   for (const p of all) {
-    if (p.real && p.sk === undefined) { const d = bioIx().get(p.name); if (d && d.sk) p.sk = JSON.parse(JSON.stringify(d.sk)); if (d && d.dur && p.durM == null) p.durM = d.dur; }   /* 옛 세이브: 실제 기록 특기 */
+    if (p.real && p.sk === undefined) { const d = bioIx().get(p.name); if (d && d.sk) p.sk = Object.fromEntries(Object.entries(d.sk).map(([c, v]) => [c, v.slice(0, 2)])); if (d && d.dur && p.durM == null) p.durM = d.dur; }   /* 옛 세이브: 실제 기록 특기 */
     if (p.real && !p.real.bd) {   /* 옛 세이브(2026-12-19 전): 원자료에서 생년월일·윙스팬을 채운다 */
       const d = bioIx().get(p.name), b = d && d.bd || bioBorn(p.real.born);
       if (d) { if (!p.real.ht && d.ht) { p.real.ht = d.ht; p.real.wt = d.wt; } if (d.ws && !p.real.ws) { p.real.ws = d.ws; p.real.wsS = d.wsS; p.real.wsY = d.wsY || null; } }

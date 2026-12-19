@@ -81,17 +81,28 @@ function skEng(p) {
   return a || b || f ? [a, b, f] : null;
 }
 /* 오프시즌 성장·쇠퇴 */
-function skGrow() {
+function skGrow() {   /* 실제 선수(특기가 고정된 선수)만: 기준값(지난 판정 때 연결 능력치)과 비교해 ±4면 한 단계. 생성 선수는 skCalc가 지금 능력치를 그대로 따른다 */
   const all = []; for (const t in G.teams) all.push(...G.teams[t]); for (const p of G.fa || []) all.push(p);
   for (const p of all) {
-    if (!p.at && typeof rtSync === 'function') rtSync(p); if (!p.at) continue; if (!p.sk) p.sk = skCalc(p); const s = p.sk; p.skB = p.skB || {};
-    for (const c of SK_CODES) {
-      const m = skLinked(p, c); if (p.skB[c] == null) { p.skB[c] = m; continue; }
-      const d = m - p.skB[c], t0 = s[c] ? s[c][0] : 0;
-      if (d >= 4 && t0 < 3 && m >= SK_CUT[t0] - 2) { s[c] = [t0 + 1]; p.skB[c] = m; if (p.team === G.user || t0 + 1 === 3) say(`${p.name} 새 특기: ${SK_DEF[c][1]}(${SK_TIER[t0 + 1]})`, 'news'); }
-      else if (d <= -4 && t0 > 0) { if (t0 === 1) delete s[c]; else s[c] = [t0 - 1]; p.skB[c] = m; if (p.team === G.user && SK_DEF[c][4]) say(`${p.name} 특기 약화: ${SK_DEF[c][1]}${t0 === 1 ? ' 사라짐' : ' → ' + SK_TIER[t0 - 1]} (운동능력 하락)`, 'news'); }
-    }
+    if (!p.sk) continue; if (!p.at && typeof rtSync === 'function') rtSync(p); if (!p.at) continue; const s = p.sk;
+    const B = typeof p.skB === 'string' && p.skB.length === SK_CODES.length ? p.skB.split('') : null, nb = [];   /* 기준값: 코드 순서대로 한 글자씩(세이브 크기를 줄이려고 정수를 문자 하나로) */
+    SK_CODES.forEach((c, i) => {
+      const m = skLinked(p, c), b0 = B ? B[i].charCodeAt(0) - 32 : null; let keep = b0;
+      if (b0 == null) keep = m;
+      else { const d = m - b0, t0 = s[c] ? s[c][0] : 0;
+        if (d >= 4 && t0 < 3 && m >= SK_CUT[t0] - 2) { s[c] = [t0 + 1]; keep = m; if (p.team === G.user || t0 + 1 === 3) say(`${p.name} 새 특기: ${SK_DEF[c][1]}(${SK_TIER[t0 + 1]})`, 'news'); }
+        else if (d <= -4 && t0 > 0) { if (t0 === 1) delete s[c]; else s[c] = [t0 - 1]; keep = m; if (p.team === G.user && SK_DEF[c][4]) say(`${p.name} 특기 약화: ${SK_DEF[c][1]}${t0 === 1 ? ' 사라짐' : ' → ' + SK_TIER[t0 - 1]} (운동능력 하락)`, 'news'); } }
+      nb.push(String.fromCharCode(32 + clamp(Math.round(keep), 0, 99)));
+    });
+    p.skB = nb.join('');
   }
+}
+/* 실제 기록 근거(카드 표시용): 세이브에는 [등급, 백분위]만 두고 근거 값은 REALDATA에서 찾는다 */
+let SK_EV = null;
+function skEv(p, c) {
+  if (!p || !p.real || typeof REALDATA === 'undefined') return null;
+  if (!SK_EV) { SK_EV = {}; const add = d => { if (d && d.sk) SK_EV[d.bbr || d.n] = d.sk; }; for (const t of Object.values(REALDATA.teams || {})) (t.players || []).forEach(add); (REALDATA.fa || []).forEach(add); }
+  const r = SK_EV[p.real.bbr || p.name]; return r && r[c] ? r[c].slice(2) : null;
 }
 /* 특기가 설명하는 숨은 기여(OVR 환산, 표시용 — OVR은 바뀌지 않는다). 계수는 실제 선수 숨은 기여를 특기 등급 합으로 회귀(음수 없음) */
 const SK_IRB = .057;   /* 실제 선수 462명: 숨은 기여 = 0.057 × 특기 등급 합 − 0.5 (상관 0.18 — 능력치가 이미 대부분을 잡는다) */
@@ -102,7 +113,7 @@ function skCard(p) {
   const by = {}; for (const c of vis) (by[SK_DEF[c][0]] = by[SK_DEF[c][0]] || []).push(c);
   const fmtV = (v, u) => v == null ? '-' : u === '%' ? v.toFixed(1) + '%' : u === 'pp' ? (v > 0 ? '+' : '') + v.toFixed(1) + '%p' : String(v);
   const rows = Object.keys(SK_GRP).filter(g => by[g]).map(g => `<div class="small mt-6"><b>${SK_GRP[g]}</b> ${by[g].sort((a, b) => s[b][0] - s[a][0]).map(c => {
-    const v = s[c], ev = v.length > 2 ? SK_DEF[c][2].map(([l, u], i) => `${l} ${fmtV(v[2 + i], u)}`).join(' · ') + (v[1] != null ? ` · 자격 선수 중 상위 ${100 - v[1]}%` : '') : '능력치로 판단(실제 기록 없음)';
+    const v = s[c], e = v.length > 2 ? v.slice(2) : skEv(p, c), ev = e ? SK_DEF[c][2].map(([l, u], i) => `${l} ${fmtV(e[i], u)}`).join(' · ') + (v[1] != null ? ` · 자격 선수 중 상위 ${100 - v[1]}%` : '') : v[1] != null ? `실제 기록 기준 · 자격 선수 중 상위 ${100 - v[1]}%` : '능력치로 판단(실제 기록 없음)';
     return `<details class="skd"><summary>${esc(SK_DEF[c][1])} <span class="muted">${SK_TIER[v[0]]}</span></summary><div class="small dim">${esc(ev)}</div></details>`; }).join('')}</div>`).join('');
   const part = skIrPart(p);
   return `${rows}${hid && vis.length < Object.keys(s).length ? '<div class="small muted mt-6">스카우트가 더 지켜보면 특기가 더 드러날 수 있습니다.</div>' : ''}${part > .3 ? `<div class="small dim mt-6">특기가 능력치 밖 기여 중 약 ${part.toFixed(1)}점을 설명합니다(OVR은 그대로).</div>` : ''}`;

@@ -68,11 +68,11 @@ const { chromium } = require('playwright'); const path = require('path');
     // K11 휴식: 경질 → 한 시즌 쉬기(사용자 구단 없음) → 세계 진행(드래프트·시즌·우승·AI 정산) → 시즌 종료 직후 다시 시장 → 취임 후 정상 진행
     { fresh(); G.metrics.owner = -100; endSeason(); const ch0 = G.champs.length, y0 = G.year; const r = careerRest(), nul = G.user === null; const ran = careerRestRun();
       const ai = G.fin.ai[u0], rost = [...Array(30).keys()].every(t => (n => n >= 13 && n <= 15)(G.teams[t].filter(p => !p.hship).length))   /* 플레이오프 하드십(시즌 끝까지 임시 계약)은 7월 만료 전까지 15인 밖 */;
-      const sv = await saveSlot(6), ld = await loadSlot(6); if (!G.career.offers.some(o => o.st === 'open')) { if (!G.career.vac.length) G.career.vac.push((u0 + 3) % 30); G.career.rep = 95; careerOpenMarket('rest'); }
+      const sv = await saveSlot(6), svm = SAVE_RES && SAVE_RES.msg, ld = await loadSlot(6); if (!G.career.offers.some(o => o.st === 'open')) { if (!G.career.vac.length) G.career.vac.push((u0 + 3) % 30); G.career.rep = 95; careerOpenMarket('rest'); }
       const o = G.career.offers.find(x => x.st === 'open'), acc = careerAccept(o.t); const d = G.draft; while (d.i < 60) { if (d.seq[d.i] === me()) draftUserPick(d.cls.find(x => !x.drafted).id); else aiPickAt(d.i); } draftFinish();
       let k = 0; while (!(G.phase === 'reg' && G.S.day >= 10) && k++ < 900) { for (const m of G.inbox) if (m.opts && m.st !== 'done') resolve(m.id, m.def); if (!stepOne()) break; }
       ok('K11', r.ok && nul && ran && G.champs.length === ch0 + 1 && ai && ai.y === y0 + 1 && rost && sv && ld && acc.ok && me() === o.t && G.phase === 'reg' && G.career.stints.length === 2 && G.career.stints[0].end === 'fired' && G.career.restN === 1,
-        `휴식 ${r.ok} · 사용자 구단 없음 ${nul} · 한 시즌 진행 후 시장 ${ran}(우승 기록 +${G.champs.length - ch0}) · 옛 구단 AI 정산 ${ai && ai.grade} · 로스터 13~15 ${rost} · 무직 저장/불러오기 ${sv}/${ld} · ${ABBR[o.t]} 취임 후 정규시즌 ${G.S && G.S.day}일`); }
+        `휴식 ${r.ok} · 사용자 구단 없음 ${nul} · 한 시즌 진행 후 시장 ${ran}(우승 기록 +${G.champs.length - ch0}) · 옛 구단 AI 정산 ${ai && ai.grade} · 로스터 13~15 ${rost} · 무직 저장/불러오기 ${sv}/${ld}${sv ? '' : '(' + svm + ')'} · ${ABBR[o.t]} 취임 후 정규시즌 ${G.S && G.S.day}일`); }
     // K12 시즌 중 경질(데드캡 논란 등): 공석 없음 → 쉬면서 시즌 종료까지 → 시장
     { fresh(); G = JSON.parse(snap); RNG.s = rs; G.phase = 'po'; G.over = true; const md = careerModal(); const win = careerWindow(); const r = careerRest(); const ran = careerRestRun();
       ok('K12', /쉬면서 시즌 종료까지/.test(md) && !win && r.ok && ran && G.phase === 'draft' && G.career.st === 'market' && G.user === null, `시즌 중 시장 창 ${win} · 휴식 → 시즌 종료 직후 시장 ${ran} · ${G.phase}`); }

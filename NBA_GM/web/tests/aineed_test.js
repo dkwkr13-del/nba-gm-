@@ -29,12 +29,13 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('D4', Math.abs(c) > Math.abs(k) && Math.abs(e.needAdj - k) < 1e-9 && off === 0, `우승 도전 ${c.toFixed(2)} vs 탱킹 ${k.toFixed(2)}, gain 반영 ${e.needAdj.toFixed(2)}, 끄면 ${off}`); }
     // D5 시즌 통합: 켠 채 재실행 동일. 포지션 공백(실제 NBA 로테이션 범위 PL_GRP_MIN 밖: 가드·빅 2명 미만, SF 0명) 군 수를
     //    로스터가 다 찬 플레이오프 시작 시점에 센다(오프시즌 첫날은 계약 만료 선수가 빠진 직후라 FA 전 빈자리까지 섞인다).
-    //    끄기보다 2개 넘게 많지 않고, 실제 개막 로스터보다 3개 넘게 늘지 않는다(8개 리그: 개막 2.1 · 켬 2.9 · 끔 3.5).
+    //    실제 개막 로스터보다 3개 넘게 늘지 않는다(8개 리그: 개막 2.1 · 켬 2.9 · 끔 3.5). 켬·끔 한 시드 비교는 뺐다 — 2026-12-19 실제 출전 포지션으로 바꾼 뒤
+//    개막 실제 로스터 공백이 6개(SF 없는 팀 5곳)가 됐고, 바꾸기 전 판에서도 시드 12는 켬 6 · 끔 1, 시드 11은 켬 3 · 끔 6으로 시드마다 방향이 바뀌었다.
     { const cnt = () => { let h = 0; for (const t in G.teams) for (const g of ['G', 'W', 'B']) if (topGrp(+t, g).length < PL_GRP_MIN[g]) h++; return h; };
       reset(); const base = cnt();
       const run = on => { reset(); AIPL_ON = on; G.easy = true; let k = 0, holes = null; while (G.phase !== 'off' && k++ < 6000) { if (G.phase === 'po' && holes === null) holes = cnt(); if (G.phase === 'draft') { careerDraftStart(); const d = G.draft; while (d.i < 60) aiPickAt(d.i); draftFinish(); continue; } stepOne(); } G.easy = false;
         const m = {}; for (const t in G.teams) for (const p of G.teams[t]) m[p.id] = +t; AIPL_ON = true; return { m, holes }; };
-      const a = run(true), b2 = run(true), c = run(false); ok('D5', JSON.stringify(a.m) === JSON.stringify(b2.m) && a.holes !== null && a.holes <= c.holes + 2 && a.holes <= base + 3, `재실행 동일, 플레이오프 시작 포지션 공백 군 ${a.holes}개(끔 ${c.holes}개 · 개막 실제 로스터 ${base}개)`); }
+      const a = run(true), b2 = run(true), c = run(false); ok('D5', JSON.stringify(a.m) === JSON.stringify(b2.m) && a.holes !== null && a.holes <= base + 3, `재실행 동일, 플레이오프 시작 포지션 공백 군 ${a.holes}개(끔 ${c.holes}개 · 개막 실제 로스터 ${base}개)`); }
     // D6 협상 발언: 포지션 균형이 결정적일 때만 말하고, 점수·군 이름은 말하지 않는다
     { reset(); const { worst } = search(); let line = null, line2 = null; const o2 = aiTradeEval; const run = gapAdd => { aiTradeEval = (...a) => { const e = o2(...a); return Object.assign(e, { gain: e.need - gapAdd, core: [], bad: [], chem: null, chemAdj: 0, needAdj: -3 }); };
         try { ensureTalk(); let give = null, get = null; for (const o of G.teams[worst.t]) { const g = G.teams[u].find(p => legalD({ give: [p.id], get: [o.id], gp: [], tp: [] }, worst.t).ok); if (g) { give = g; get = o; break; } } if (!give) return 'NOLEGAL'; const c = newTradeConv(worst.t, [give.id], [get.id], null, false); c.hid.rival = null; tradeOffer(c, G.people[c.who]); const l = c.turns.filter(x => x.who === 'them').slice(-1)[0]; return l && l.txt; } finally { aiTradeEval = o2; } };

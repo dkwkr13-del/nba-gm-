@@ -19,7 +19,7 @@ const { chromium } = require('playwright'); const path = require('path');
     const base = JSON.stringify(G), rs0 = RNG.s, reset = () => { G = JSON.parse(base); RNG.s = rs0; };
     // F3 성향: 우승을 중시하는 베테랑은 금액이 조금 낮아도 강팀을 고르고, 금액을 중시하는 선수는 큰 금액을 고른다
     { const ts = Object.keys(G.teams).map(Number).filter(t => t !== u).sort((a, c) => ratingEst(c) - ratingEst(a)), good = ts[0], bad = ts[ts.length - 1];
-      const L = G.fa.filter(p => p.est >= 70), byW = L.slice().sort((a, c) => faPref(c).win - faPref(a).win)[0], byM = L.slice().sort((a, c) => faPref(c).money - faPref(a).money)[0];
+      const L = G.fa.filter(p => p.est >= 70), byW = L.slice().sort((a, c) => faPref(c).win - faPref(a).win)[0], byM = (L.some(p => faPref(p).money >= .6) ? L : G.fa).slice().sort((a, c) => faPref(c).money - faPref(a).money)[0];   // 74+ FA 중 금액을 확실히 중시(0.6+)하는 선수가 없는 해는 FA 전체에서
       const pick = p => { const A = { t: good, sal: p.sal * .93, yrs: 2 }, B = { t: bad, sal: p.sal * 1.0, yrs: 2 }; return faUtil(p, A).u > faUtil(p, B).u ? 'good' : 'bad'; };
       ok('F3', pick(byW) === 'good' && pick(byM) === 'bad', `우승 중시 ${byW.name}(${faPref(byW).win.toFixed(2)}): ${pick(byW) === 'good' ? '강팀 93%' : '약팀 100%'} · 금액 중시 ${byM.name}(${faPref(byM).money.toFixed(2)}): ${pick(byM) === 'good' ? '강팀 93%' : '약팀 100%'}`); }
     // F4 구단 방향별 가치: 우승 도전 팀은 준비된 베테랑에, 리빌딩 팀은 젊은 선수에 더 낸다

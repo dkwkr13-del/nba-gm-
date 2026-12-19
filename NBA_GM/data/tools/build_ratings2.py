@@ -182,6 +182,15 @@ for pid, d in P.items():
     x['_rel'] = m / (m + 600); x['_mp'] = d['raw_mp']; x['_age'] = age
     F[pid] = x
 
+# 사용률 보정 이동 속도: 공격 이동 속도 ~ 사용률 직선의 잔차(출전 800분+). 기울기는 작지만(사용률 1%p당 −0.0015) 남겨 둔다.
+# 평균 이동 속도는 스타(르브론·듀랜트·하든·돈치치·에드워즈)가 일괄 최하위로 나와 '얼마나 뛰나'에 가깝다 → 스피드·가속에서는 비중 0.2로 낮추고 속공·덩크·드라이브(할 수 있는 능력)를 높였다
+_sp = [(f['sp_off'], f['usg_percent']) for f in F.values() if f.get('sp_off') is not None and f.get('usg_percent') is not None and f['_mp'] >= 800]
+_mx = st.mean(u for _, u in _sp); _my = st.mean(v for v, _ in _sp)
+_b = sum((u - _mx) * (v - _my) for v, u in _sp) / sum((u - _mx) ** 2 for _, u in _sp)
+for f in F.values():
+    f['sp_res'] = f['sp_off'] - (_my + _b * (f['usg_percent'] - _mx)) if f.get('sp_off') is not None and f.get('usg_percent') is not None else None
+print('speed~usage slope', round(_b, 4), 'n', len(_sp))
+
 # ── z점수 ──
 def zcol(k):
     v = [f[k] for f in F.values() if f.get(k) is not None]
@@ -283,9 +292,9 @@ for pid, f in F.items():
     ath = {}
     g = GRP.get(pid, 'W')
     perf = {   # 같은 포지션 묶음 안에서 비교(덩크·블록은 빅맨이 많은 게 당연하므로) + 포지션 평균 차(컴바인 실측의 포지션별 평균)
-        'spd': POSOFF[g]['spd'] + comb_g(pid, [('tr36', .3), ('drv', .1), ('drv_fta', .1), ('dk36', .1), ('stl_percent', .1), ('sp_off', .3)]),
-        'acc': POSOFF[g]['acc'] + comb_g(pid, [('drv', .15), ('drv_fta', .1), ('stl_percent', .1), ('defl', .15), ('sp_off', .5)]),
-        'lat': POSOFF[g]['lat'] + comb_g(pid, [('defl', .1), ('stl_percent', .1), ('con3', .1), ('dfg_diff', .2, -1), ('sp_off', .35), ('dlb', .15)]),
+        'spd': POSOFF[g]['spd'] + comb_g(pid, [('tr36', .35), ('dk36', .2), ('drv', .15), ('stl_percent', .1), ('sp_res', .2)]),
+        'acc': POSOFF[g]['acc'] + comb_g(pid, [('drv', .15), ('drv_fta', .15), ('dk36', .2), ('tr36', .2), ('stl_percent', .1), ('sp_res', .2)]),
+        'lat': POSOFF[g]['lat'] + comb_g(pid, [('defl', .1), ('stl_percent', .1), ('con3', .1), ('dfg_diff', .2, -1), ('sp_res', .3), ('dlb', .2)]),
         'vert': POSOFF[g]['vert'] + comb_g(pid, [('dk36', .4), ('dk_rim', .1), ('blk_percent', .15), ('orb_percent', .2), ('tr36', .15)]),
     }
     cmbz = None
@@ -327,7 +336,7 @@ for pid, f in F.items():
     r['sta'] = comb(pid, [('mpg', .5), ('miles', .3), ('gshare', .2)])
     r['hus'] = comb(pid, [('loose', .3), ('defl', .2), ('chg', .15), ('dbox', .2), ('con2', .15)])
     r['biq'] = comb(pid, [('olb', .4), ('ast_tov', .2), ('ts_percent', .2), ('onoff', .2)])
-    r['siq'] = comb(pid, [('ts_percent', .4), ('rim_share', .15), ('three_share', .15), ('long2', .2, -1), ('tov_percent', .1, -1)])
+    r['siq'] = comb(pid, [('ts_percent', .5), ('rim_share', .15), ('three_share', .1), ('tov_percent', .15, -1), ('p_mid', .1)])   # 긴 2점 비중을 깎지 않음(중거리가 주무기인 선수는 효율로 판단)
     r['oreb'] = comb(pid, [('orb_percent', 1)])
     r['dreb'] = comb(pid, [('drb_percent', 1)])
     for k in ('spd', 'acc', 'lat', 'vert'): r[k] = ath[k]
