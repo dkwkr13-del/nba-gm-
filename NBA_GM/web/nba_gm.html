@@ -297,6 +297,21 @@ td.wr .small{white-space:normal}
 .ptabs button{white-space:nowrap;flex:0 0 auto;background:none;border:0;padding:10px 12px;color:var(--tx2);border-bottom:2px solid transparent;font-size:var(--fs-md);cursor:pointer}.ptabs button.on{color:#fff;border-color:var(--acc2);font-weight:700}
 .ptp[hidden]{display:none}.ptp>.card:first-child,.ptp>details.card:first-child{margin-top:var(--s2)}.ptp .card+.card{margin-top:var(--s3)}
 @media (max-width:640px){.ptabs{padding:0 8px}.ptabs button{padding:10px 9px;min-height:40px}.pkey .pk{flex:1 1 auto}}
+/* 선수 카드 2차 정리(2026-12-19): 세부 능력치 묶음 칸 · 성향 줄 · 플레이 경향 칸 · 시즌별 기록 표 · 수상 */
+.rtgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2) var(--s3)}
+.rtgp{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.rtgp>summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:3px 0;list-style:none;font-size:var(--fs-md)}.rtgp>summary::-webkit-details-marker{display:none}
+.rtgp>summary::before{content:'▸';color:var(--tx3);margin-right:6px;font-size:10px}.rtgp[open]>summary::before{content:'▾'}.rtgp>summary b:first-of-type{flex:1}
+.rtsum b{font-size:var(--fs-md)}.rtgp[open]>summary{border-bottom:1px solid var(--line);margin-bottom:3px;padding-bottom:5px}
+.rtr{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:3px 0;font-size:var(--fs-md)}.rtr>span{color:var(--tx2)}.rtr>b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.rtlist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 var(--s4)}.rtlist .rtr{border-bottom:1px dashed var(--line)}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}.tcell{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:6px 9px;display:flex;flex-direction:column;gap:2px}.tcell span{font-size:var(--fs-sm);color:var(--tx3)}.tcell b{font-size:var(--fs-lg)}
+.tchips{display:flex;flex-wrap:wrap;gap:4px}.pill.aw1{background:#3a2c0c;color:var(--gold);border:1px solid #6a5116}
+.sst{overflow-x:auto;-webkit-overflow-scrolling:touch}.sst table{min-width:720px;font-size:var(--fs-md)}.sst th,.sst td{white-space:nowrap}
+.sst td:first-child,.sst th:first-child{position:sticky;left:0;background:var(--panel);z-index:1}
+.sst tr.po td{color:var(--tx2);font-size:var(--fs-sm)}.sst tr.real td{background:rgba(120,140,200,.07)}.sst tr.real td:first-child{background:var(--panel)}.sst tr.tot td{border-top:1px solid var(--line)}
+.awt td{padding:4px 8px 4px 0;font-size:var(--fs-md)}
+@media (max-width:640px){.rtgrid,.rtlist{grid-template-columns:1fr}}
 </style></head>
 <body><div id="app"></div><div id="modal"></div><div id="toast" role="status" aria-live="polite"></div>
 <script>'use strict';
@@ -8178,8 +8193,10 @@ function honorsSeason(aw) {
   pl.sort((a, b) => sc(b) - sc(a)).slice(0, 15).forEach((p, i) => { const h = honOf(p), k = 'a' + (Math.floor(i / 5) + 1); h[k]++; h.y.push({ y: G.year, k }); });
   if (aw.MVP) { const p = findPlayer(aw.MVP); if (p) { const h = honOf(p); h.mvp++; h.y.push({ y: G.year, k: 'mvp' }); } }
   if (aw.올해의수비수) { const p = findPlayer(aw.올해의수비수); if (p) { const h = honOf(p); h.dpoy++; h.y.push({ y: G.year, k: 'dpoy' }); } }
+  /* 2026-12-19: 선수 카드 수상 내역용 기록만 더 남긴다(신인왕·기량발전상·득점왕). 판정·결과에는 쓰지 않는다 */
+  for (const [k, id] of [['roy', aw.신인왕], ['mip', aw.기량발전상], ['scor', aw.득점왕]]) { const p = id && findPlayer(id); if (p) { const h = honOf(p); h[k] = (h[k] || 0) + 1; h.y.push({ y: G.year, k }); } }
 }
-const honText = p => { const h = p.hon; if (!h) return ''; const a = []; if (h.mvp) a.push(`MVP ${h.mvp}`); if (h.fmvp) a.push(`파이널 MVP ${h.fmvp}`); if (h.dpoy) a.push(`DPOY ${h.dpoy}`); const n = h.a1 + h.a2 + h.a3; if (n) a.push(`올-NBA ${n}회${h.a1 ? `(1팀 ${h.a1})` : ''}`); if (h.as) a.push(`올스타 ${h.as}회`); return a.join(' · '); };
+const honText = p => { const h = p.hon; if (!h) return ''; const a = []; if (h.mvp) a.push(`MVP ${h.mvp}`); if (h.fmvp) a.push(`파이널 MVP ${h.fmvp}`); if (h.dpoy) a.push(`DPOY ${h.dpoy}`); if (h.roy) a.push('신인왕'); if (h.mip) a.push(`기량발전상 ${h.mip}`); if (h.scor) a.push(`득점왕 ${h.scor}`); const n = h.a1 + h.a2 + h.a3; if (n) a.push(`올-NBA ${n}회${h.a1 ? `(1팀 ${h.a1})` : ''}`); if (h.as) a.push(`올스타 ${h.as}회`); return a.join(' · '); };
 
 /* ── 팀 옵션 ── */
 function rookieContract(p, slot, y0) {   /* draftApply·스태시 합류 (1라운드): 4년, 3·4년차 팀 옵션, 실제 스케일처럼 해마다 인상(engine rookieSched). y0 = 계약 첫 시즌 */
@@ -11061,12 +11078,39 @@ function injBodyTxt(p) { const B = p.injB; if (!B) return ''; return Object.keys
 
 /* ── ratings.js에서 옮김 ── */
 function rtShown(p) { const A = rtObsRaw(p, typeof obsV === 'function' ? obsV(p) : null); return A && A.map((v, i) => rt2k(RT_AT[i], v)); }
+/* 세부 능력치(2026-12-19 다시 정리): 묶음별 칸 — 줄마다 능력치 하나, 등급 범위는 오른쪽 정렬, 색은 등급에만. 묶음 제목에 묶음 평균 등급, 눌러서 접기 */
 function rtCard(p) {
-  const A = rtShown(p); if (!A) return ''; const t = p.tn, pc = x => Math.round(x * 100) + '%', sd = rtSdShown(p), cell = k => { const v = A[RT_IX[k]], g = grR(v - sd, v + sd); return `<span class="small">${RT_KO[k]} <b class="${grCls(grL(v))}">${g}</b></span>`; };
-  const rows = RT_GRPS.map(([g, ks]) => `<div class="mt-6"><b class="small">${g}</b> ${ks.map(cell).join(' · ')}</div>`).join('');
-  const tn = t ? `<div class="small mt-8"><b>기록 성향</b> 3점 시도 비중 ${pc(t[0])} · 림 근처 ${pc(t[1])} · 자유투 비율 ${t[7].toFixed(2)} · 사용률 ${t[4].toFixed(0)}% · 어시스트 ${t[5].toFixed(0)}% · 리바운드 공격 ${t[9].toFixed(1)}%/수비 ${t[10].toFixed(1)}% · 스틸 ${t[11].toFixed(1)}% · 블록 ${t[12].toFixed(1)}%</div>` : '';
+  const A = rtShown(p); if (!A) return ''; const sd = rtSdShown(p), rg = v => `<b class="${grCls(grL(v))}">${grR(v - sd, v + sd)}</b>`;
+  const grp = RT_GRPS.map(([g, ks]) => { const m = ks.reduce((a, k) => a + A[RT_IX[k]], 0) / ks.length;
+    return `<details class="rtgp" open><summary><b>${g}</b><span class="rtsum">${rg(m)}</span></summary>${ks.map(k => `<div class="rtr"><span>${RT_KO[k]}</span>${rg(A[RT_IX[k]])}</div>`).join('')}</details>`; }).join('');
   const src = p.real && p.real.src === 'stats' ? '실제 기록(Basketball-Reference 최근 3시즌, 출전 가중)을 리그 백분위로 옮긴 값에서 출발해 게임 속 성장·쇠퇴를 반영' : '기록이 없어 같은 유형 실제 선수를 본뜬 추정';
-  return `<details class="card mt-10"><summary><b>세부 능력치 30개</b> <span class="small dim">${typeof obsWho === 'function' ? obsWho(p) : '공개 추정'} · 등급(범위 = 불확실성) · 눌러서 펼치기</span></summary>${rows}${tn}<div class="small dim mt-6">${src}. 등급은 리그 안 순위 기준(A 상위권 · C 중간 · D 하위권)이고, 범위가 넓을수록 확신이 적습니다. 우리 선수는 코치진이 매일 봐서 좁고, 다른 팀 선수는 리그에서 뛴 시간이 쌓일수록 좁아집니다. 경기 기록(리바운드·어시스트·스틸·블록·슛 구성)은 이 성향으로 나뉩니다.</div></details>`;
+  return `<div class="card mt-10 rtc"><h3>세부 능력치 30개 <span class="r small dim">${typeof obsWho === 'function' ? obsWho(p) : '공개 추정'} · 범위 = 불확실성</span></h3><div class="rtgrid">${grp}</div>
+  <details class="mt-8"><summary class="small muted">등급 읽는 법</summary><div class="small dim mt-4">${src}. 등급은 리그 안 순위 기준(A 상위권 · C 중간 · D 하위권)이고, 범위가 넓을수록 확신이 적습니다. 우리 선수는 코치진이 매일 봐서 좁고, 다른 팀 선수는 리그에서 뛴 시간이 쌓일수록 좁아집니다. 묶음 옆 등급은 그 묶음의 평균입니다.</div></details></div>`;
+}
+/* 플레이 경향(공개 기록 성향 p.tn) — 작은 칸 묶음 */
+function rtTendCard(p) {
+  const t = p.tn; if (!t) return ''; const pc = x => Math.round(x * 100) + '%';
+  const L = [['3점 시도 비중', pc(t[0])], ['림 근처 시도', pc(t[1])], ['중거리 시도', pc(t[3])], ['자유투 얻는 비율', t[7].toFixed(2)], ['사용률', t[4].toFixed(0) + '%'], ['어시스트율', t[5].toFixed(0) + '%'], ['턴오버율', t[6].toFixed(0) + '%'], ['공격 리바운드율', t[9].toFixed(1) + '%'], ['수비 리바운드율', t[10].toFixed(1) + '%'], ['스틸율', t[11].toFixed(1) + '%'], ['블록율', t[12].toFixed(1) + '%']];
+  return `<div class="card mt-10"><h3>플레이 경향 <span class="r small dim">공개 기록 기준</span></h3><div class="tgrid">${L.map(([k, v]) => `<div class="tcell"><span>${k}</span><b>${v}</b></div>`).join('')}</div><div class="small dim mt-6">경기 기록(리바운드·어시스트·스틸·블록·슛 구성)은 이 경향대로 나뉩니다.</div></div>`;
+}
+/* 성향 탭 한 번에(2026-12-19): 계약 성향(등급 범위) · 성격 관찰(단서만) · 라커룸 성향(우리 선수) · 플레이 경향 */
+function traitsPane(p) {
+  const fa = typeof faPrefCard === 'function' ? faPrefCard(p) : '', ps = typeof psCard === 'function' ? psCard(p) : '';
+  const soc = p.team === G.user && typeof chemSocial === 'function' ? chemSocial(p) : [];
+  const ps2 = ps;   /* 단서가 없는 다른 팀 선수는 빈 카드를 두지 않는다(우리 선수는 psCard가 안내) */
+  return `${fa}${ps2}${soc.length ? `<div class="card mt-10"><h3>라커룸 성향 <span class="r small muted">코치진 관찰</span></h3><div class="tchips">${soc.map(x => `<span class="pill">${esc(x)}</span>`).join('')}</div></div>` : ''}${rtTendCard(p)}`;
+}
+/* 수상 내역(2026-12-19): 게임 속 시즌별 수상(p.hon.y)과 우승. 실제 NBA 과거 수상 기록은 데이터가 없어 넣지 않는다 */
+const AW_KO = { mvp: 'MVP', fmvp: '파이널 MVP', dpoy: '올해의 수비수', roy: '신인왕', mip: '기량발전상', scor: '득점왕', a1: '올-NBA 1팀', a2: '올-NBA 2팀', a3: '올-NBA 3팀', as: '올스타', asgmvp: '올스타전 MVP', cupmvp: 'NBA 컵 MVP', ring: '우승' };
+const AW_ORD = ['ring', 'mvp', 'fmvp', 'dpoy', 'roy', 'mip', 'scor', 'a1', 'a2', 'a3', 'as', 'asgmvp', 'cupmvp'];
+function awardsCard(p) {
+  const by = {}, add = (y, k) => (by[y] = by[y] || []).push(k);
+  for (const e of ((p.hon && p.hon.y) || [])) if (AW_KO[e.k]) add(e.y, e.k);
+  if (G.champs) for (const h of (p.hist || [])) if (G.champs.some(c => c.y === seasonLabel(h[0]) && c.t === h[3])) add(h[0], 'ring');
+  const Y = Object.keys(by).map(Number).sort((a, b) => b - a), cnt = {}; for (const y of Y) for (const k of by[y]) cnt[k] = (cnt[k] || 0) + 1;
+  const tot = AW_ORD.filter(k => cnt[k]).map(k => `<span class="pill${['ring', 'mvp', 'fmvp', 'dpoy'].includes(k) ? ' aw1' : ''}">${AW_KO[k]}${cnt[k] > 1 ? ' ×' + cnt[k] : ''}</span>`).join('');
+  const body = Y.length ? `<div class="tchips">${tot}</div><table class="mt-8 awt">${Y.map(y => `<tr><td class="dim">${seasonLabel(y)}</td><td>${AW_ORD.filter(k => by[y].includes(k)).map(k => AW_KO[k]).join(' · ')}</td></tr>`).join('')}</table>` : '<div class="small muted">게임 속 수상·선정 기록이 아직 없습니다.</div>';
+  return `<div class="card mt-10"><h3>수상 내역 <span class="r small dim">게임 속 기록</span></h3>${body}<div class="small dim mt-6">게임을 시작한 시즌부터 쌓입니다. 실제 NBA의 지난 수상 기록은 아직 게임 데이터에 없습니다.</div></div>`;
 }
 
 /* ── game.js에서 옮김 ── */
@@ -11554,10 +11598,10 @@ const FA_AVG = { money: .31, win: .2, role: .19, loyal: .1, market: .07, secure:
 function faPrefCard(p) {
   if (G.user == null || !p || typeof faPref !== 'function') return ''; const W = faPref(p), mine = p.team === G.user, inMkt = G.fa.includes(p) || G.pending.includes(p);
   const nObs = ((G.psObs && G.psObs[p.id]) || []).length, sd = Math.max(3, (mine ? 3 : inMkt ? 7 : 11) - nObs);
-  const v = k => clamp(70 + 30 * (W[k] / FA_AVG[k] - 1), 40, 99), cell = k => { const x = v(k), g = grR(x - sd, x + sd); return `<span class="small">${FA_PK_KO[k]} <b class="${grCls(grL(x))}">${g}</b></span>`; };
+  const v = k => clamp(70 + 30 * (W[k] / FA_AVG[k] - 1), 40, 99), cell = k => { const x = v(k), g = grR(x - sd, x + sd); return `<div class="rtr"><span>${FA_PK_KO[k]}</span><b class="${grCls(grL(x))}">${g}</b></div>`; };   /* 2026-12-19 줄마다 하나 */
   const top = FA_PK.slice().sort((a, b) => v(b) - v(a)).slice(0, 2).map(k => FA_PK_KO[k]);
-  return `<div class="card mt-10"><h3>계약 성향 <span class="r small muted">${mine ? '구단 면담·대리인 기준' : '대리인·업계 평판 기준'} · 등급(범위 = 불확실성)</span></h3><div class="small">${FA_PK.map(cell).join(' · ')}</div>
-    <div class="small mt-6">계약을 정할 때 크게 따지는 것(추정): <b>${top.join(', ')}</b></div>
+  return `<div class="card mt-10"><h3>계약 성향 <span class="r small muted">${mine ? '구단 면담·대리인 기준' : '대리인·업계 평판 기준'} · 등급(범위 = 불확실성)</span></h3><div class="rtlist">${FA_PK.map(cell).join('')}</div>
+    <div class="small mt-8">계약을 정할 때 크게 따지는 것(추정): <b>${top.join(', ')}</b></div>
     <div class="small dim mt-6">FA·재계약·연장·트레이드 요청 판단에 쓰입니다. 가장 큰 금액이 늘 이기지는 않습니다. 우리 선수일수록, 사건으로 드러난 단서가 쌓일수록 범위가 좁아집니다.</div></div>`;
 }
 /* FA 목록 칸: 다른 구단 제안 현황(보도·업계 소문 수준 — 금액은 비공개) */
@@ -12789,8 +12833,8 @@ function trqCard() {   /* 트레이드 요청 선수(리그 공개 정보): 시�
   return `<div class="card mb-12"><b class="small">트레이드 요청 선수 (공개)</b>${L.map(q => { const p = findPlayer(q.pid); return p ? `<div class="small clk" data-a="player" data-v="${p.id}">${p.name} · ${ABBR[q.t]} · ${posKo(p)} ${p.age}세 · 추정 OVR ${ovrShow(p)} · ${q.d} 요청 · ${esc(q.why)} · 선호 ${q.want.map(b => ABBR[b]).join('·')}</div>` : ''; }).join('') || '<div class="small muted">지금 요청 중인 선수는 없습니다.</div>'}${D.length ? `<div class="small dim mt-6">최근 정리: ${D.map(q => `${q.n}(${ABBR[q.t]}) ${(ST[q.st] || (() => ''))(q)}`).join(' · ')}</div>` : ''}<div class="small dim">요청한 선수의 원소속 구단은 오래 끌기 어려워 평소보다 낮은 대가에도 응합니다.</div></div>`;
 }
 function talkCard(p) { if (!G.promises || p.team !== me()) return ''; const L = G.promises.filter(q => q.pid === p.id).slice(-3).reverse(), tr = p.flag.includes('trade_req') || (typeof trqOpen === 'function' && trqOpen(p)), soc = typeof chemSocial === 'function' ? chemSocial(p) : [];
-  if (!L.length && !tr) return soc.length ? `<div class="card mt-10"><b class="small">라커룸 성향(코치진 관찰)</b><div class="small">${soc.join(' · ')}</div></div>` : ''; const ST = { open: '진행 중', kept: '지킴', broken: '어김', void: '판정 보류' };
-  return `<div class="card mt-10"><b class="small">GM과의 약속·관계</b>${soc.length ? `<div class="small muted">라커룸 성향(코치진 관찰): ${soc.join(' · ')}</div>` : ''}${tr ? `<div class="small bad">${typeof trqOpen === 'function' && trqOpen(p) ? `공개적으로 트레이드를 요청했습니다(${trqOf(p).d}). 요청이 풀릴 때까지 연장 협상에 응하지 않습니다.` : '트레이드를 원한다는 뜻을 밝혔습니다.'}</div>` : ''}${L.map(q => `<div class="small">${q.d} · ${q.games}경기 평균 ${q.mpg}분 — <b class="${q.st === 'kept' ? 'good' : q.st === 'broken' ? 'bad' : ''}">${ST[q.st]}</b>${q.avg != null ? ` (실제 ${q.played}경기 ${q.avg}분)` : q.st === 'open' ? (q.from == null ? ' (개막 후 시작 — 해외 합류 때 약속)' : ` (${Math.max(0, q.until - G.S.day)}경기 남음)`) : ''}</div>`).join('')}</div>`; }
+  if (!L.length && !tr) return ''; const ST = { open: '진행 중', kept: '지킴', broken: '어김', void: '판정 보류' };
+  return `<div class="card mt-10"><b class="small">GM과의 약속·관계</b>${tr ? `<div class="small bad">${typeof trqOpen === 'function' && trqOpen(p) ? `공개적으로 트레이드를 요청했습니다(${trqOf(p).d}). 요청이 풀릴 때까지 연장 협상에 응하지 않습니다.` : '트레이드를 원한다는 뜻을 밝혔습니다.'}</div>` : ''}${L.map(q => `<div class="small">${q.d} · ${q.games}경기 평균 ${q.mpg}분 — <b class="${q.st === 'kept' ? 'good' : q.st === 'broken' ? 'bad' : ''}">${ST[q.st]}</b>${q.avg != null ? ` (실제 ${q.played}경기 ${q.avg}분)` : q.st === 'open' ? (q.from == null ? ' (개막 후 시작 — 해외 합류 때 약속)' : ` (${Math.max(0, q.until - G.S.day)}경기 남음)`) : ''}</div>`).join('')}</div>`; }
 /* 선수 카드 시즌별 기록·평가 추이(2026-12-14): p.hist [5~8](game.js histX). 숨은 OVR(h[1])은 보여 주지 않는다 — 평가는 그 시즌 우리 관측의 등급 범위 */
 /* 선수 카드: 계약·부상·수상 한곳에(2026-12-14) — 모두 공개 정보(연봉표·옵션·버드 권리·트레이드 거부권, 부상 이력, 게임 내 수상) */
 function pfMiscCard(p) {
@@ -12801,9 +12845,7 @@ function pfMiscCard(p) {
     L.push(`<div class="small mt-4"><b>계약 끝</b> ${seasonLabel(end)} 시즌 뒤 ${p.rookie ? '제한 FA(우선 협상권)' : 'FA'}${bn ? ` · 버드 권리 ${bn.n >= 3 ? '완전' : bn.n === 2 ? '조기' : '없음(논버드)'}${bn.est ? '(추정)' : ''}` : ''}${p.ntc ? ' · <span class="warn">트레이드 거부권</span>' : ''}</div>`); }
   const IH = (p.injH || []).slice(-5).reverse();
   L.push(`<div class="small mt-6"><b>부상 이력</b> ${IH.length ? IH.map(h => `${seasonLabel(h.y)} ${esc(h.k)}${h.re ? ' <span class="bad">재발</span>' : ''} (${h.g >= 900 ? '시즌 아웃' : h.g + '경기'})`).join(' · ') : '<span class="dim">게임 속 기록된 부상 없음</span>'}</div>${p.injB && typeof injBodyTxt === 'function' ? `<div class="small mt-4"><b>부위별 통산 부상</b> ${injBodyTxt(p)}</div>` : ''}`);
-  const rings = G.champs ? (p.hist || []).filter(h => G.champs.some(c => c.y === seasonLabel(h[0]) && c.t === h[3])).length : 0, hon = p.hon && typeof honText === 'function' ? honText(p) : '';
-  L.push(`<div class="small mt-6"><b>수상·선정</b> ${hon || rings ? [rings ? `우승 ${rings}회` : '', hon].filter(Boolean).join(' · ') : '<span class="dim">게임 속 수상 없음</span>'}</div>`);
-  return card('계약·부상·수상', L.join(''), { cls: 'flat', mt: 10 });
+  return card('계약·부상', L.join(''), { cls: 'flat', mt: 10 });   /* 수상은 기록·수상 탭 awardsCard */
 }
 /* 선수 카드 최근 경기 로그(2026-12-14): 우리 팀 경기 박스(G.userLog — 우리 선수, 또는 우리와 맞붙은 상대 선수)에서 이번 시즌 최근 10경기.
    우리와 경기가 없던 다른 팀 선수는 공개 박스 요약(p.ss.f10 — 득점·리바·어시)만. 표시 전용 */
@@ -12816,24 +12858,30 @@ function gameLogP(p) {
     : `<div class="small">최근 ${f10.length}경기 (득점-리바-어시): ${f10.slice().reverse().map(x => x.join('-')).join(' · ')}</div><div class="small dim mt-6">다른 팀 경기는 공개 박스 요약만 있습니다.</div>`;
   return `<details class="card mt-10"><summary><b>최근 경기 로그</b> <span class="small dim">${out.length ? out.length + '경기' : '요약'} · 눌러서 펼치기</span></summary>${body}</details>`;
 }
+/* 시즌별 기록(2026-12-19 다시 정리): 시즌마다 한 줄(팀·경기·분·득점·리바·어시·스틸·블록·야투·3점·자유투·TS%·평가), 플레이오프는 바로 아래 줄.
+   게임 속 기록(p.hist [0]=연도 [3]=팀 [5][6]=그 시즌 관측 등급 [7]=정규 HX_F [8]=플레이오프) + 실제 기록(B-Ref 최근 시즌 가중 평균, 시즌별 분리 자료 없음) */
 function careerCardP(p) {
-  const H = (p.hist || []).slice(), f1 = (a, g) => g ? (a / g).toFixed(1) : '-', pc = (m, a) => a ? (m / a * 100).toFixed(1) : '-';
+  const H = (p.hist || []).slice(), f1 = (a, g) => g ? (a / g).toFixed(1) : '-', pc = (m, a) => a ? (m / a * 100).toFixed(1) : '-', ts = z => z[9] + z[13] ? (z[2] / (2 * (z[9] + .44 * z[13])) * 100).toFixed(1) : '-';
   const cur = p.ss && p.ss.g && ['reg', 'po'].includes(G.phase) ? [G.year, null, null, p.team, null, null, null, hxLine(p.ss), null, 1] : null; const R = cur ? H.concat([cur]) : H;
-  if (!R.length) return card('시즌별 기록', '<div class="small muted">게임 속 기록이 아직 없습니다.</div>', { cls: 'flat' });
+  const cells = z => `<td class="r">${z[0]}</td><td class="r">${f1(z[1], z[0])}</td><td class="r"><b>${f1(z[2], z[0])}</b></td><td class="r">${f1(z[3], z[0])}</td><td class="r">${f1(z[4], z[0])}</td><td class="r">${f1(z[5], z[0])}</td><td class="r">${f1(z[6], z[0])}</td><td class="r">${pc(z[8], z[9])}</td><td class="r">${pc(z[10], z[11])}</td><td class="r">${pc(z[12], z[13])}</td><td class="r">${ts(z)}</td>`;
+  const dash = n => '<td class="r dim">-</td>'.repeat(n);
   const row = h => { const z = h[7], tm = h[3] != null ? ABBR[h[3]] : 'FA', ev = h[9] ? `<span class="dim">진행 중</span>` : h[5] != null ? `<b class="${grCls(grL(o2k(h[5])))}">${grRng(h[5], h[6] || 1)}</b>` : '<span class="dim">—</span>';
-    const st = z ? `<td class="r">${z[0]}</td><td class="r">${f1(z[1], z[0])}</td><td class="r"><b>${f1(z[2], z[0])}</b></td><td class="r">${f1(z[3], z[0])}</td><td class="r">${f1(z[4], z[0])}</td><td class="r hm">${pc(z[8], z[9])}</td><td class="r hm">${pc(z[10], z[11])}</td>` : `<td class="r dim">-</td><td class="r dim">-</td><td class="r"><b>${h[2] != null ? h[2] : '-'}</b></td><td class="r dim">-</td><td class="r dim">-</td><td class="r dim hm">-</td><td class="r dim hm">-</td>`;
-    const po = h[8] ? `<tr class="small dim"><td></td><td colspan="9">플레이오프 ${h[8][0]}경기 · ${f1(h[8][2], h[8][0])}점 ${f1(h[8][3], h[8][0])}리바 ${f1(h[8][4], h[8][0])}어시 · 야투 ${pc(h[8][8], h[8][9])}%</td></tr>` : '';
+    const st = z ? cells(z) : `${dash(2)}<td class="r"><b>${h[2] != null ? h[2] : '-'}</b></td>${dash(8)}`;
+    const po = h[8] ? `<tr class="po"><td class="small">↳ 플레이오프</td><td></td>${cells(h[8])}<td></td></tr>` : '';
     return `<tr><td>${seasonLabel(h[0])}</td><td>${tm}</td>${st}<td class="r">${ev}</td></tr>${po}`; };
-  const T = R.filter(h => h[7]).map(h => h[7]), sum = i => T.reduce((a, z) => a + z[i], 0), G0 = sum(0);
-  const tot = T.length >= 2 ? `<tr class="small"><td><b>통산</b></td><td></td><td class="r">${G0}</td><td class="r">${f1(sum(1), G0)}</td><td class="r"><b>${f1(sum(2), G0)}</b></td><td class="r">${f1(sum(3), G0)}</td><td class="r">${f1(sum(4), G0)}</td><td class="r hm">${pc(sum(8), sum(9))}</td><td class="r hm">${pc(sum(10), sum(11))}</td><td></td></tr>` : '';
+  const r = p.real, b = r && r.b, rs = r && (r.ss || []).map(Number).filter(Boolean).sort((x, y) => x - y);
+  const real = b && r.g && r.src === 'stats' ? `<tr class="real"><td>${rs && rs.length ? (rs.length > 1 ? `${seasonLabel(rs[0])}~${seasonLabel(rs[rs.length - 1]).slice(-5)}` : seasonLabel(rs[0])) : '이전'}<div class="small dim">실제 · 가중 평균</div></td><td class="dim">NBA</td><td class="r">${Math.round(r.g)}</td><td class="r">${(r.mp / r.g).toFixed(1)}</td><td class="r"><b>${b.pts ?? '-'}</b></td><td class="r">${b.trb ?? '-'}</td><td class="r">${b.ast ?? '-'}</td>${dash(3)}<td class="r">${b.fg3 ? (b.fg3 * 100).toFixed(1) : '-'}</td><td class="r dim">-</td><td class="r">${b.ts ? (b.ts * 100).toFixed(1) : '-'}</td><td></td></tr>` : '';
+  if (!R.length && !real) return card('시즌별 기록', '<div class="small muted">기록이 아직 없습니다.</div>', { cls: 'flat' });
+  const T = R.filter(h => h[7]).map(h => h[7]), sum = i => T.reduce((a, z) => a + z[i], 0), tz = T.length ? HX_F.map((f, i) => sum(i)) : null;
+  const tot = T.length >= 2 ? `<tr class="tot"><td><b>게임 통산</b></td><td></td>${cells(tz)}<td></td></tr>` : '';
   const ev = H.filter(h => h[5] != null).slice(-6), trend = ev.length >= 2 ? `<div class="small mt-6"><b>평가 추이</b> ${ev.map(h => grL(o2k(h[5]))).join(' → ')} → 지금 ${ovrRng(p)}</div>` : '';
-  const shown = R.slice(-4).reverse(), more = R.length > 4 ? R.slice(0, -4).reverse() : [];
-  const head = '<tr><th>시즌</th><th>팀</th><th class="r">경기</th><th class="r">분</th><th class="r">득점</th><th class="r">리바</th><th class="r">어시</th><th class="r hm">야투%</th><th class="r hm">3점%</th><th class="r">평가</th></tr>';
-  return card('시즌별 기록 (게임 내)', `<div class="ovf"><table>${head}${shown.map(row).join('')}${tot}</table></div>${more.length ? `<details class="mt-6"><summary class="small">이전 ${more.length}시즌 펼치기</summary><div class="ovf"><table>${head}${more.map(row).join('')}</table></div></details>` : ''}${trend}<div class="small dim mt-6">경기당 평균. 평가는 그 시즌 끝에 우리가 본 등급 범위입니다(숨은 실제 능력치가 아님).</div>`, { cls: 'flat' });
+  const shown = R.slice(-6).reverse(), more = R.length > 6 ? R.slice(0, -6).reverse() : [];
+  const head = '<tr><th>시즌</th><th>팀</th><th class="r">경기</th><th class="r">분</th><th class="r">득점</th><th class="r">리바</th><th class="r">어시</th><th class="r">스틸</th><th class="r">블록</th><th class="r">야투%</th><th class="r">3점%</th><th class="r">자유투%</th><th class="r">TS%</th><th class="r">평가</th></tr>';
+  return card('시즌별 기록', `<div class="sst"><table>${head}${shown.map(row).join('')}${more.length ? '' : real}${tot}</table></div>${more.length ? `<details class="mt-6"><summary class="small">이전 ${more.length}시즌 펼치기</summary><div class="sst"><table>${head}${more.map(row).join('')}${real}</table></div></details>` : ''}${trend}<div class="small dim mt-6">경기당 평균. 평가는 그 시즌 끝에 우리가 본 등급 범위입니다(숨은 실제 능력치가 아님).${real ? ' "실제" 줄은 Basketball-Reference 최근 시즌을 출전 시간으로 가중한 평균이라 시즌별로 나뉘어 있지 않고, 스틸·블록·야투·자유투는 자료에 없습니다.' : ''}</div>`, { cls: 'flat' });
 }
 /* 선수 카드(2026-12-19 정리): 머리(이름·팀·포지션·나이·OVR 등급·계약 한 줄·기분·이번 시즌) + 탭 6개.
    탭은 보기 상태(UI.modal.tab)만 바꾸고, 모든 탭 내용은 그려 두되 고른 탭만 보인다(hidden). 게임 상태는 읽기만 한다. */
-const PT_TABS = [['ov', '개요'], ['rt', '능력치'], ['rec', '기록'], ['con', '계약·부상'], ['per', '성향·소식'], ['bio', '프로필']];
+const PT_TABS = [['ov', '개요'], ['rt', '능력치'], ['per', '성향'], ['rec', '기록·수상'], ['con', '계약·부상'], ['bio', '프로필']];
 function pcConShort(p) {   /* 머리용 계약 한 줄(자세한 건 계약·부상 탭) */
   if (p.stashOf != null) return '해외 스태시 권리';
   if (p.tw) return '투웨이 계약';
@@ -12863,11 +12911,11 @@ function playerModal(id) {
   const draftRep = p.draftRep ? `<div class="card mt-10"><h3>지명 당시 우리 평가 <span class="r">${p.draftRep.d} 기준</span></h3><div class="small">현재 기량 ${rng1(p.draftRep.est, p.draftRep.sdN)} · 상한 ${rng1(p.draftRep.ceil, p.draftRep.sdC)} · 보고서 ${p.draftRep.n}건 (${esc(p.draftRep.who.join(', ') || '공개 정보')})</div><div class="small dim">과거 관측입니다. 이후 성장·부상으로 지금과 다를 수 있습니다.</div></div>` : '';
   const press = p.draftPress ? `<div class="small dim mt-10">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : '';
   const P = {
-    ov: `${typeof scoutRepCard === 'function' ? scoutRepCard(p) : ''}${form}${typeof gevCard === 'function' ? gevCard(p) : ''}`,
-    rt: rt ? pub + opn(rt) : pub,
-    rec: `${ssn || psn ? `<div class="card mt-10">${ssn}${psn}</div>` : ''}${typeof olStashCard === 'function' ? olStashCard(p) : ''}<div class="mt-10">${careerCardP(p)}</div>${opn(gameLogP(p))}`,
-    con: `${cont}${pfMiscCard(p)}${typeof faPrefCard === 'function' ? faPrefCard(p) : ''}${typeof twInfo === 'function' ? twInfo(p) : ''}`,
-    per: `${talkCard(p)}${typeof psCard === 'function' ? psCard(p) : ''}${typeof rumorCard === 'function' ? rumorCard(p) : ''}`,
+    ov: `${typeof scoutRepCard === 'function' ? scoutRepCard(p) : ''}${form}${typeof gevCard === 'function' ? gevCard(p) : ''}${talkCard(p)}${typeof rumorCard === 'function' ? rumorCard(p) : ''}`,
+    rt: pub + rt,
+    rec: `${ssn || psn ? `<div class="card mt-10">${ssn}${psn}</div>` : ''}${typeof olStashCard === 'function' ? olStashCard(p) : ''}<div class="mt-10">${careerCardP(p)}</div>${typeof awardsCard === 'function' ? awardsCard(p) : ''}${opn(gameLogP(p))}`,
+    con: `${cont}${pfMiscCard(p)}${typeof twInfo === 'function' ? twInfo(p) : ''}`,
+    per: typeof traitsPane === 'function' ? traitsPane(p) : '',
     bio: `${realInfo(p)}${typeof cmbPlayerCard === 'function' ? cmbPlayerCard(p) : ''}${draftRep}${press}`
   };
   if (!P.ov) P.ov = '<div class="small muted mt-10">스카우팅 리포트가 아직 없습니다. 능력치·기록 탭을 보세요.</div>';

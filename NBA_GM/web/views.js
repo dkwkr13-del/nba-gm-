@@ -6,12 +6,39 @@ function injBodyTxt(p) { const B = p.injB; if (!B) return ''; return Object.keys
 
 /* ── ratings.js에서 옮김 ── */
 function rtShown(p) { const A = rtObsRaw(p, typeof obsV === 'function' ? obsV(p) : null); return A && A.map((v, i) => rt2k(RT_AT[i], v)); }
+/* 세부 능력치(2026-12-19 다시 정리): 묶음별 칸 — 줄마다 능력치 하나, 등급 범위는 오른쪽 정렬, 색은 등급에만. 묶음 제목에 묶음 평균 등급, 눌러서 접기 */
 function rtCard(p) {
-  const A = rtShown(p); if (!A) return ''; const t = p.tn, pc = x => Math.round(x * 100) + '%', sd = rtSdShown(p), cell = k => { const v = A[RT_IX[k]], g = grR(v - sd, v + sd); return `<span class="small">${RT_KO[k]} <b class="${grCls(grL(v))}">${g}</b></span>`; };
-  const rows = RT_GRPS.map(([g, ks]) => `<div class="mt-6"><b class="small">${g}</b> ${ks.map(cell).join(' · ')}</div>`).join('');
-  const tn = t ? `<div class="small mt-8"><b>기록 성향</b> 3점 시도 비중 ${pc(t[0])} · 림 근처 ${pc(t[1])} · 자유투 비율 ${t[7].toFixed(2)} · 사용률 ${t[4].toFixed(0)}% · 어시스트 ${t[5].toFixed(0)}% · 리바운드 공격 ${t[9].toFixed(1)}%/수비 ${t[10].toFixed(1)}% · 스틸 ${t[11].toFixed(1)}% · 블록 ${t[12].toFixed(1)}%</div>` : '';
+  const A = rtShown(p); if (!A) return ''; const sd = rtSdShown(p), rg = v => `<b class="${grCls(grL(v))}">${grR(v - sd, v + sd)}</b>`;
+  const grp = RT_GRPS.map(([g, ks]) => { const m = ks.reduce((a, k) => a + A[RT_IX[k]], 0) / ks.length;
+    return `<details class="rtgp" open><summary><b>${g}</b><span class="rtsum">${rg(m)}</span></summary>${ks.map(k => `<div class="rtr"><span>${RT_KO[k]}</span>${rg(A[RT_IX[k]])}</div>`).join('')}</details>`; }).join('');
   const src = p.real && p.real.src === 'stats' ? '실제 기록(Basketball-Reference 최근 3시즌, 출전 가중)을 리그 백분위로 옮긴 값에서 출발해 게임 속 성장·쇠퇴를 반영' : '기록이 없어 같은 유형 실제 선수를 본뜬 추정';
-  return `<details class="card mt-10"><summary><b>세부 능력치 30개</b> <span class="small dim">${typeof obsWho === 'function' ? obsWho(p) : '공개 추정'} · 등급(범위 = 불확실성) · 눌러서 펼치기</span></summary>${rows}${tn}<div class="small dim mt-6">${src}. 등급은 리그 안 순위 기준(A 상위권 · C 중간 · D 하위권)이고, 범위가 넓을수록 확신이 적습니다. 우리 선수는 코치진이 매일 봐서 좁고, 다른 팀 선수는 리그에서 뛴 시간이 쌓일수록 좁아집니다. 경기 기록(리바운드·어시스트·스틸·블록·슛 구성)은 이 성향으로 나뉩니다.</div></details>`;
+  return `<div class="card mt-10 rtc"><h3>세부 능력치 30개 <span class="r small dim">${typeof obsWho === 'function' ? obsWho(p) : '공개 추정'} · 범위 = 불확실성</span></h3><div class="rtgrid">${grp}</div>
+  <details class="mt-8"><summary class="small muted">등급 읽는 법</summary><div class="small dim mt-4">${src}. 등급은 리그 안 순위 기준(A 상위권 · C 중간 · D 하위권)이고, 범위가 넓을수록 확신이 적습니다. 우리 선수는 코치진이 매일 봐서 좁고, 다른 팀 선수는 리그에서 뛴 시간이 쌓일수록 좁아집니다. 묶음 옆 등급은 그 묶음의 평균입니다.</div></details></div>`;
+}
+/* 플레이 경향(공개 기록 성향 p.tn) — 작은 칸 묶음 */
+function rtTendCard(p) {
+  const t = p.tn; if (!t) return ''; const pc = x => Math.round(x * 100) + '%';
+  const L = [['3점 시도 비중', pc(t[0])], ['림 근처 시도', pc(t[1])], ['중거리 시도', pc(t[3])], ['자유투 얻는 비율', t[7].toFixed(2)], ['사용률', t[4].toFixed(0) + '%'], ['어시스트율', t[5].toFixed(0) + '%'], ['턴오버율', t[6].toFixed(0) + '%'], ['공격 리바운드율', t[9].toFixed(1) + '%'], ['수비 리바운드율', t[10].toFixed(1) + '%'], ['스틸율', t[11].toFixed(1) + '%'], ['블록율', t[12].toFixed(1) + '%']];
+  return `<div class="card mt-10"><h3>플레이 경향 <span class="r small dim">공개 기록 기준</span></h3><div class="tgrid">${L.map(([k, v]) => `<div class="tcell"><span>${k}</span><b>${v}</b></div>`).join('')}</div><div class="small dim mt-6">경기 기록(리바운드·어시스트·스틸·블록·슛 구성)은 이 경향대로 나뉩니다.</div></div>`;
+}
+/* 성향 탭 한 번에(2026-12-19): 계약 성향(등급 범위) · 성격 관찰(단서만) · 라커룸 성향(우리 선수) · 플레이 경향 */
+function traitsPane(p) {
+  const fa = typeof faPrefCard === 'function' ? faPrefCard(p) : '', ps = typeof psCard === 'function' ? psCard(p) : '';
+  const soc = p.team === G.user && typeof chemSocial === 'function' ? chemSocial(p) : [];
+  const ps2 = ps;   /* 단서가 없는 다른 팀 선수는 빈 카드를 두지 않는다(우리 선수는 psCard가 안내) */
+  return `${fa}${ps2}${soc.length ? `<div class="card mt-10"><h3>라커룸 성향 <span class="r small muted">코치진 관찰</span></h3><div class="tchips">${soc.map(x => `<span class="pill">${esc(x)}</span>`).join('')}</div></div>` : ''}${rtTendCard(p)}`;
+}
+/* 수상 내역(2026-12-19): 게임 속 시즌별 수상(p.hon.y)과 우승. 실제 NBA 과거 수상 기록은 데이터가 없어 넣지 않는다 */
+const AW_KO = { mvp: 'MVP', fmvp: '파이널 MVP', dpoy: '올해의 수비수', roy: '신인왕', mip: '기량발전상', scor: '득점왕', a1: '올-NBA 1팀', a2: '올-NBA 2팀', a3: '올-NBA 3팀', as: '올스타', asgmvp: '올스타전 MVP', cupmvp: 'NBA 컵 MVP', ring: '우승' };
+const AW_ORD = ['ring', 'mvp', 'fmvp', 'dpoy', 'roy', 'mip', 'scor', 'a1', 'a2', 'a3', 'as', 'asgmvp', 'cupmvp'];
+function awardsCard(p) {
+  const by = {}, add = (y, k) => (by[y] = by[y] || []).push(k);
+  for (const e of ((p.hon && p.hon.y) || [])) if (AW_KO[e.k]) add(e.y, e.k);
+  if (G.champs) for (const h of (p.hist || [])) if (G.champs.some(c => c.y === seasonLabel(h[0]) && c.t === h[3])) add(h[0], 'ring');
+  const Y = Object.keys(by).map(Number).sort((a, b) => b - a), cnt = {}; for (const y of Y) for (const k of by[y]) cnt[k] = (cnt[k] || 0) + 1;
+  const tot = AW_ORD.filter(k => cnt[k]).map(k => `<span class="pill${['ring', 'mvp', 'fmvp', 'dpoy'].includes(k) ? ' aw1' : ''}">${AW_KO[k]}${cnt[k] > 1 ? ' ×' + cnt[k] : ''}</span>`).join('');
+  const body = Y.length ? `<div class="tchips">${tot}</div><table class="mt-8 awt">${Y.map(y => `<tr><td class="dim">${seasonLabel(y)}</td><td>${AW_ORD.filter(k => by[y].includes(k)).map(k => AW_KO[k]).join(' · ')}</td></tr>`).join('')}</table>` : '<div class="small muted">게임 속 수상·선정 기록이 아직 없습니다.</div>';
+  return `<div class="card mt-10"><h3>수상 내역 <span class="r small dim">게임 속 기록</span></h3>${body}<div class="small dim mt-6">게임을 시작한 시즌부터 쌓입니다. 실제 NBA의 지난 수상 기록은 아직 게임 데이터에 없습니다.</div></div>`;
 }
 
 /* ── game.js에서 옮김 ── */
@@ -499,10 +526,10 @@ const FA_AVG = { money: .31, win: .2, role: .19, loyal: .1, market: .07, secure:
 function faPrefCard(p) {
   if (G.user == null || !p || typeof faPref !== 'function') return ''; const W = faPref(p), mine = p.team === G.user, inMkt = G.fa.includes(p) || G.pending.includes(p);
   const nObs = ((G.psObs && G.psObs[p.id]) || []).length, sd = Math.max(3, (mine ? 3 : inMkt ? 7 : 11) - nObs);
-  const v = k => clamp(70 + 30 * (W[k] / FA_AVG[k] - 1), 40, 99), cell = k => { const x = v(k), g = grR(x - sd, x + sd); return `<span class="small">${FA_PK_KO[k]} <b class="${grCls(grL(x))}">${g}</b></span>`; };
+  const v = k => clamp(70 + 30 * (W[k] / FA_AVG[k] - 1), 40, 99), cell = k => { const x = v(k), g = grR(x - sd, x + sd); return `<div class="rtr"><span>${FA_PK_KO[k]}</span><b class="${grCls(grL(x))}">${g}</b></div>`; };   /* 2026-12-19 줄마다 하나 */
   const top = FA_PK.slice().sort((a, b) => v(b) - v(a)).slice(0, 2).map(k => FA_PK_KO[k]);
-  return `<div class="card mt-10"><h3>계약 성향 <span class="r small muted">${mine ? '구단 면담·대리인 기준' : '대리인·업계 평판 기준'} · 등급(범위 = 불확실성)</span></h3><div class="small">${FA_PK.map(cell).join(' · ')}</div>
-    <div class="small mt-6">계약을 정할 때 크게 따지는 것(추정): <b>${top.join(', ')}</b></div>
+  return `<div class="card mt-10"><h3>계약 성향 <span class="r small muted">${mine ? '구단 면담·대리인 기준' : '대리인·업계 평판 기준'} · 등급(범위 = 불확실성)</span></h3><div class="rtlist">${FA_PK.map(cell).join('')}</div>
+    <div class="small mt-8">계약을 정할 때 크게 따지는 것(추정): <b>${top.join(', ')}</b></div>
     <div class="small dim mt-6">FA·재계약·연장·트레이드 요청 판단에 쓰입니다. 가장 큰 금액이 늘 이기지는 않습니다. 우리 선수일수록, 사건으로 드러난 단서가 쌓일수록 범위가 좁아집니다.</div></div>`;
 }
 /* FA 목록 칸: 다른 구단 제안 현황(보도·업계 소문 수준 — 금액은 비공개) */

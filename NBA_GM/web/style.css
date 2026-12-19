@@ -297,3 +297,18 @@ td.wr .small{white-space:normal}
 .ptabs button{white-space:nowrap;flex:0 0 auto;background:none;border:0;padding:10px 12px;color:var(--tx2);border-bottom:2px solid transparent;font-size:var(--fs-md);cursor:pointer}.ptabs button.on{color:#fff;border-color:var(--acc2);font-weight:700}
 .ptp[hidden]{display:none}.ptp>.card:first-child,.ptp>details.card:first-child{margin-top:var(--s2)}.ptp .card+.card{margin-top:var(--s3)}
 @media (max-width:640px){.ptabs{padding:0 8px}.ptabs button{padding:10px 9px;min-height:40px}.pkey .pk{flex:1 1 auto}}
+/* 선수 카드 2차 정리(2026-12-19): 세부 능력치 묶음 칸 · 성향 줄 · 플레이 경향 칸 · 시즌별 기록 표 · 수상 */
+.rtgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2) var(--s3)}
+.rtgp{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.rtgp>summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:3px 0;list-style:none;font-size:var(--fs-md)}.rtgp>summary::-webkit-details-marker{display:none}
+.rtgp>summary::before{content:'▸';color:var(--tx3);margin-right:6px;font-size:10px}.rtgp[open]>summary::before{content:'▾'}.rtgp>summary b:first-of-type{flex:1}
+.rtsum b{font-size:var(--fs-md)}.rtgp[open]>summary{border-bottom:1px solid var(--line);margin-bottom:3px;padding-bottom:5px}
+.rtr{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:3px 0;font-size:var(--fs-md)}.rtr>span{color:var(--tx2)}.rtr>b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.rtlist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 var(--s4)}.rtlist .rtr{border-bottom:1px dashed var(--line)}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}.tcell{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:6px 9px;display:flex;flex-direction:column;gap:2px}.tcell span{font-size:var(--fs-sm);color:var(--tx3)}.tcell b{font-size:var(--fs-lg)}
+.tchips{display:flex;flex-wrap:wrap;gap:4px}.pill.aw1{background:#3a2c0c;color:var(--gold);border:1px solid #6a5116}
+.sst{overflow-x:auto;-webkit-overflow-scrolling:touch}.sst table{min-width:720px;font-size:var(--fs-md)}.sst th,.sst td{white-space:nowrap}
+.sst td:first-child,.sst th:first-child{position:sticky;left:0;background:var(--panel);z-index:1}
+.sst tr.po td{color:var(--tx2);font-size:var(--fs-sm)}.sst tr.real td{background:rgba(120,140,200,.07)}.sst tr.real td:first-child{background:var(--panel)}.sst tr.tot td{border-top:1px solid var(--line)}
+.awt td{padding:4px 8px 4px 0;font-size:var(--fs-md)}
+@media (max-width:640px){.rtgrid,.rtlist{grid-template-columns:1fr}}

@@ -14,8 +14,10 @@ function honorsSeason(aw) {
   pl.sort((a, b) => sc(b) - sc(a)).slice(0, 15).forEach((p, i) => { const h = honOf(p), k = 'a' + (Math.floor(i / 5) + 1); h[k]++; h.y.push({ y: G.year, k }); });
   if (aw.MVP) { const p = findPlayer(aw.MVP); if (p) { const h = honOf(p); h.mvp++; h.y.push({ y: G.year, k: 'mvp' }); } }
   if (aw.올해의수비수) { const p = findPlayer(aw.올해의수비수); if (p) { const h = honOf(p); h.dpoy++; h.y.push({ y: G.year, k: 'dpoy' }); } }
+  /* 2026-12-19: 선수 카드 수상 내역용 기록만 더 남긴다(신인왕·기량발전상·득점왕). 판정·결과에는 쓰지 않는다 */
+  for (const [k, id] of [['roy', aw.신인왕], ['mip', aw.기량발전상], ['scor', aw.득점왕]]) { const p = id && findPlayer(id); if (p) { const h = honOf(p); h[k] = (h[k] || 0) + 1; h.y.push({ y: G.year, k }); } }
 }
-const honText = p => { const h = p.hon; if (!h) return ''; const a = []; if (h.mvp) a.push(`MVP ${h.mvp}`); if (h.fmvp) a.push(`파이널 MVP ${h.fmvp}`); if (h.dpoy) a.push(`DPOY ${h.dpoy}`); const n = h.a1 + h.a2 + h.a3; if (n) a.push(`올-NBA ${n}회${h.a1 ? `(1팀 ${h.a1})` : ''}`); if (h.as) a.push(`올스타 ${h.as}회`); return a.join(' · '); };
+const honText = p => { const h = p.hon; if (!h) return ''; const a = []; if (h.mvp) a.push(`MVP ${h.mvp}`); if (h.fmvp) a.push(`파이널 MVP ${h.fmvp}`); if (h.dpoy) a.push(`DPOY ${h.dpoy}`); if (h.roy) a.push('신인왕'); if (h.mip) a.push(`기량발전상 ${h.mip}`); if (h.scor) a.push(`득점왕 ${h.scor}`); const n = h.a1 + h.a2 + h.a3; if (n) a.push(`올-NBA ${n}회${h.a1 ? `(1팀 ${h.a1})` : ''}`); if (h.as) a.push(`올스타 ${h.as}회`); return a.join(' · '); };
 
 /* ── 팀 옵션 ── */
 function rookieContract(p, slot, y0) {   /* draftApply·스태시 합류 (1라운드): 4년, 3·4년차 팀 옵션, 실제 스케일처럼 해마다 인상(engine rookieSched). y0 = 계약 첫 시즌 */
