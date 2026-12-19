@@ -28,8 +28,10 @@ export function SummerLeagueStashCenter() {
     cba,
     offseason,
     seasonStartYear,
+    leagueSettings,
     runLasVegasSummerLeague,
     signRookieScaleDeal,
+    openNegotiationDialogue,
     stashUserDraftedRookie,
     callUpStashedPlayer,
     openPlayerProfile,
@@ -658,10 +660,22 @@ export function SummerLeagueStashCenter() {
                         id="btn-confirm-rookie-scale"
                         type="button"
                         className="btn btn-primary btn-sm"
-                        onClick={() => void signRookieScaleDeal(activeDeal.playerId, activeScalePct)}
+                        onClick={() => {
+                          if (leagueSettings.quickAutoNegotiation) {
+                            void signRookieScaleDeal(activeDeal.playerId, activeScalePct);
+                          } else {
+                            openNegotiationDialogue({
+                              domain: 'rookie_scale',
+                              playerId: activeDeal.playerId,
+                              scalePct: activeScalePct,
+                            });
+                          }
+                        }}
                       >
                         <CheckCircle2 size={13} />
-                        {activeScalePct}% 루키 스케일 계약 확정 ({formatMillions(activeTerms.year1Salary)})
+                        {leagueSettings.quickAutoNegotiation
+                          ? `${activeScalePct}% 루키 스케일 계약 확정 (${formatMillions(activeTerms.year1Salary)})`
+                          : `💬 ${activeScalePct}% 루키 스케일 협상실 입장 (${formatMillions(activeTerms.year1Salary)})`}
                       </button>
                     </div>
                   )}

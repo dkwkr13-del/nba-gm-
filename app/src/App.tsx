@@ -56,6 +56,9 @@ const ExpansionCenterModal = lazy(() =>
 const GmCareerReviewModal = lazy(() =>
   import('./components/GmCareerReviewModal').then((m) => ({ default: m.GmCareerReviewModal }))
 );
+const DialogueRoomModal = lazy(() =>
+  import('./components/DialogueRoomModal').then((m) => ({ default: m.DialogueRoomModal }))
+);
 
 function TabLoadingFallback() {
   return (
@@ -135,6 +138,7 @@ export default function App() {
     setActiveBoxScore,
     liveMatch,
     activeEvent,
+    activeDialogue,
     expansionModalOpen,
     careerReviewModalOpen,
     toast,
@@ -305,6 +309,7 @@ export default function App() {
           <PlayerProfileModal playerId={profilePlayerId} onClose={() => openPlayerProfile(null)} />
         )}
         {activeEvent && <NarrativeModal event={activeEvent} />}
+        {activeDialogue && <DialogueRoomModal />}
       </Suspense>
 
       {toast && (

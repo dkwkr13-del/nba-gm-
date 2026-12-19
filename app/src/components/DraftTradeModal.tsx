@@ -60,7 +60,16 @@ export function DraftTradeModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const { teams, userTeamId, offseason, cba, seasonStartYear, executeDraftNightTrade } = useGameStore();
+  const {
+    teams,
+    userTeamId,
+    offseason,
+    cba,
+    seasonStartYear,
+    leagueSettings,
+    executeDraftNightTrade,
+    openNegotiationDialogue,
+  } = useGameStore();
 
   const [partnerTeamId, setPartnerTeamId] = useState(initialPartnerTeamId);
   const [userGivePickNumbers, setUserGivePickNumbers] = useState<number[]>(initialUserGivePickNumbers);
@@ -219,7 +228,9 @@ export function DraftTradeModal({
 
   if (!offseason || !userTeam || !partnerTeam) return null;
 
-  const canConfirm = validation.valid && Boolean(aiEval?.accepted);
+  const canConfirm = leagueSettings.quickAutoNegotiation
+    ? validation.valid && Boolean(aiEval?.accepted)
+    : validation.valid;
   const ratioPct = aiEval ? Math.round(aiEval.ratio * 100) : 0;
   const thresholdPct = aiEval ? Math.round(aiEval.threshold * 100) : 97;
 
@@ -249,8 +260,16 @@ export function DraftTradeModal({
   };
 
   const handleSubmit = async () => {
-    const ok = await executeDraftNightTrade(proposal);
-    if (ok) onClose();
+    if (leagueSettings.quickAutoNegotiation) {
+      const ok = await executeDraftNightTrade(proposal);
+      if (ok) onClose();
+    } else {
+      const opened = openNegotiationDialogue({
+        domain: 'draft_trade',
+        proposal,
+      });
+      if (opened) onClose();
+    }
   };
 
   return (
@@ -770,7 +789,9 @@ export function DraftTradeModal({
                 onClick={handleSubmit}
               >
                 <ArrowLeftRight size={14} />
-                드래프트 당일 트레이드 공식 확정!
+                {leagueSettings.quickAutoNegotiation
+                  ? '드래프트 당일 트레이드 공식 확정!'
+                  : '💬 드래프트 워룸 협상실 입장'}
               </button>
             </div>
           </div>

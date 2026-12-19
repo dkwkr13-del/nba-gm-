@@ -255,7 +255,23 @@ import type {
   PlayoffAdjustmentId,
   PreseasonProgressionReport,
   TeamBusinessState,
+  DialogueCooldownEntry,
+  DialogueLiveTerms,
+  DialogueSession,
+  DialogueTranscriptEntry,
 } from '../types/game';
+import {
+  applyCounterOfferToSession,
+  buildDialogueTranscript,
+  createDialogueCooldown,
+  createNegotiationDialogueSession,
+  getActiveDialogueCooldown,
+  processDialogueUserTurn,
+  updateDialogueLiveTerms,
+  type DialogueWorldContext,
+  type OpenDialogueRequest,
+} from '../engine/dialogueEngine';
+import { maybeEnhanceDialogueReplyWithLlm } from '../engine/dialogueLlmAdapter';
 import {
   createInitialNewsFeed,
   generateDraftNightAiTradeNews,
@@ -485,7 +501,10 @@ interface GameStore {
   simToNextUserDraftPick: () => Promise<void>;
   simCurrentRound: () => Promise<void>;
   simRestOfDraft: () => Promise<void>;
-  executeDraftNightTrade: (proposal: DraftNightTradeProposal) => Promise<boolean>;
+  executeDraftNightTrade: (
+    proposal: DraftNightTradeProposal,
+    options?: { agreedFromDialogue?: boolean }
+  ) => Promise<boolean>;
   acceptDraftTradeDownOffer: (offerId: string) => Promise<void>;
   dismissDraftTradeDownOffer: (offerId: string) => void;
   counterDraftTradeDownOffer: (offerId: string) => { improved: boolean; summary: string; gmQuote: string };
@@ -504,6 +523,7 @@ interface GameStore {
     hasNtc: boolean;
     exceptionUsed: FaExceptionType;
     rolePromise?: FaRolePromise;
+    agreedFromDialogue?: boolean;
   }) => Promise<boolean>;
   // Phase 32: Las Vegas Summer League · 1R Rookie Scale (80-120%) · Draft-and-Stash · FA Role Promise Resolution
   runLasVegasSummerLeague: () => Promise<void>;
@@ -511,7 +531,10 @@ interface GameStore {
   stashUserDraftedRookie: (playerId: string) => Promise<boolean>;
   callUpStashedPlayer: (stashId: string) => Promise<boolean>;
   resolvePlayerRolePromise: (playerId: string, resolution: RolePromiseResolutionAction) => Promise<boolean>;
-  submitSignAndTrade: (proposal: SignAndTradeProposal) => Promise<boolean>;
+  submitSignAndTrade: (
+    proposal: SignAndTradeProposal,
+    options?: { agreedFromDialogue?: boolean }
+  ) => Promise<boolean>;
   // Phase 30: Owner Luxury Tax Approval Gate (FA + Trade) & Multi-Round Interactive FA Negotiation
   faNegotiations: Record<string, FaNegotiationSession>;
   requestOwnerBudgetException: (
@@ -554,7 +577,7 @@ interface GameStore {
   // Phase 9A: Trade Deadline War Room, 48h Waiver Wire & Buyout Market Actions
   requestWarRoomOffers: () => Promise<void>;
   toggleWaiverClaim: (entryId: string) => Promise<void>;
-  negotiatePlayerBuyout: (playerId: string) => Promise<void>;
+  negotiatePlayerBuyout: (playerId: string, givebackPctOverride?: number) => Promise<void>;
   signBuyoutPlayer: (candidateId: string) => Promise<void>;
   simToTradeDeadline: (target: 'warroom' | 'buyout') => Promise<void>;
 
@@ -601,7 +624,11 @@ interface GameStore {
   selectBusinessDeal: (dealId: string) => Promise<boolean>;
 
   // Phase 12A: Multi-Year Cap, Extensions & TO/PO Decisions
-  offerContractExtension: (playerId: string, offer: ExtensionOfferInput) => Promise<boolean>;
+  offerContractExtension: (
+    playerId: string,
+    offer: ExtensionOfferInput,
+    options?: { agreedFromDialogue?: boolean }
+  ) => Promise<boolean>;
   decideTeamOption: (
     playerId: string,
     targetSeasonStartYear: number,
@@ -650,6 +677,18 @@ interface GameStore {
     preFaDecisions: PreFaDecisionMap;
     targetSeasonStartYear: number;
   }) => Promise<void>;
+
+  // Phase 33: 전면 대화형 협상 · 면담 시스템 (공용 대화룸 · 쿨다운 · 대화록 아카이브)
+  activeDialogue: DialogueSession | null;
+  dialogueBusy: boolean;
+  dialogueCooldowns: Record<string, DialogueCooldownEntry>;
+  dialogueTranscripts: DialogueTranscriptEntry[];
+  openNegotiationDialogue: (req: OpenDialogueRequest) => boolean;
+  sendDialogueMessage: (text: string) => Promise<void>;
+  patchDialogueTerms: (patch: Partial<DialogueLiveTerms>) => void;
+  applyDialogueCounterOffer: () => void;
+  finalizeDialogueAgreement: () => Promise<boolean>;
+  closeDialogueSession: () => void;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -709,6 +748,8 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       leagueRecords: state.leagueRecords,
       newsFeed: state.newsFeed,
       preFaDecisions: state.preFaDecisions,
+      dialogueCooldowns: state.dialogueCooldowns,
+      dialogueTranscripts: state.dialogueTranscripts.slice(0, 60),
     },
   };
 }
@@ -1857,6 +1898,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   leagueRecords: createInitialLeagueRecordsState(),
   newsFeed: createInitialNewsFeed(cloneInitialTeams(), null, initialData.meta.season, initialData.meta.startDate),
   preFaDecisions: {},
+  activeDialogue: null,
+  dialogueBusy: false,
+  dialogueCooldowns: {},
+  dialogueTranscripts: [],
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -1957,6 +2002,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       leagueRecords: createInitialLeagueRecordsState(),
       newsFeed: createInitialNewsFeed(freshTeams, teamId, initialData.meta.season, initialData.meta.startDate),
       preFaDecisions: {},
+      activeDialogue: null,
+      dialogueBusy: false,
+      dialogueCooldowns: {},
+      dialogueTranscripts: [],
       logs: [initLog],
       activeTab: 'home',
       selectedPlayerId: null,
@@ -3950,7 +3999,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
-  negotiatePlayerBuyout: async (playerId) => {
+  negotiatePlayerBuyout: async (playerId, givebackPctOverride) => {
     const state = get();
     if (!state.userTeamId) return;
     const teamIdx = state.teams.findIndex((t) => t.id === state.userTeamId);
@@ -3971,6 +4020,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       playerId,
       market: baseMarket,
       currentDate: state.currentDate,
+      givebackPctOverride,
     });
     if (!res.ok) {
       set({ toast: { message: res.error ?? '바이아웃 협상에 실패했습니다.', tone: 'error' } });
@@ -5405,7 +5455,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
-  executeDraftNightTrade: async (proposal) => {
+  executeDraftNightTrade: async (proposal, options) => {
     const state = get();
     if (!state.userTeamId || !state.offseason || state.offseason.stage !== 'draft') return false;
 
@@ -5422,16 +5472,18 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return false;
     }
 
-    const aiEval = evaluateDraftNightTradeAI({
-      teams: state.teams,
-      userTeamId: state.userTeamId,
-      offseason: state.offseason,
-      proposal,
-      seasonStartYear: state.seasonStartYear,
-    });
-    if (!aiEval.accepted) {
-      set({ toast: { message: aiEval.comment, tone: 'error' } });
-      return false;
+    if (!options?.agreedFromDialogue) {
+      const aiEval = evaluateDraftNightTradeAI({
+        teams: state.teams,
+        userTeamId: state.userTeamId,
+        offseason: state.offseason,
+        proposal,
+        seasonStartYear: state.seasonStartYear,
+      });
+      if (!aiEval.accepted) {
+        set({ toast: { message: aiEval.comment, tone: 'error' } });
+        return false;
+      }
     }
 
     const applied = applyDraftNightTrade({
@@ -5929,7 +5981,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       rolePromise: input.rolePromise ?? state.faNegotiations[fa.id]?.agreedOffer?.rolePromise,
     };
 
-    const agreedSession = state.faNegotiations[fa.id]?.status === 'agreed';
+    const agreedSession = Boolean(input.agreedFromDialogue) || state.faNegotiations[fa.id]?.status === 'agreed';
 
     // Regular Season (non-July FA) immediate signing when player accepts or multi-round negotiation agreed
     if (!state.freeAgency) {
@@ -5978,7 +6030,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       (o) => !(o.faId === fa.id && o.teamId === userTeam.id && o.status === 'pending')
     );
 
-    if (interest.verdict !== 'accept_ready') {
+    if (interest.verdict !== 'accept_ready' && !agreedSession) {
       nextFaState.offers.push(offerObj);
       set({
         freeAgency: nextFaState,
@@ -6201,7 +6253,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({ faNegotiations: next });
   },
 
-  submitSignAndTrade: async (proposal) => {
+  submitSignAndTrade: async (proposal, options) => {
     const state = get();
     if (!state.freeAgency || !state.userTeamId) return false;
 
@@ -6246,21 +6298,23 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
-    const ai = evaluateSignAndTradeAI({
-      teams: state.teams,
-      freeAgents: state.freeAgents,
-      freeAgency: state.freeAgency,
-      proposal,
-      cba: state.cba,
-      seasonStartYear: state.seasonStartYear,
-    });
-    if (!ai.playerAccepted) {
-      set({ toast: { message: ai.playerComment, tone: 'error' } });
-      return false;
-    }
-    if (!ai.originAccepted) {
-      set({ toast: { message: ai.originComment, tone: 'error' } });
-      return false;
+    if (!options?.agreedFromDialogue) {
+      const ai = evaluateSignAndTradeAI({
+        teams: state.teams,
+        freeAgents: state.freeAgents,
+        freeAgency: state.freeAgency,
+        proposal,
+        cba: state.cba,
+        seasonStartYear: state.seasonStartYear,
+      });
+      if (!ai.playerAccepted) {
+        set({ toast: { message: ai.playerComment, tone: 'error' } });
+        return false;
+      }
+      if (!ai.originAccepted) {
+        set({ toast: { message: ai.originComment, tone: 'error' } });
+        return false;
+      }
     }
 
     const applied = applySignAndTrade({
@@ -6796,6 +6850,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
           snap.state.newsFeed ??
           createInitialNewsFeed(staffTeams, snap.state.userTeamId, snap.state.season, snap.state.currentDate),
         preFaDecisions: snap.state.preFaDecisions ?? {},
+        activeDialogue: null,
+        dialogueBusy: false,
+        dialogueCooldowns: snap.state.dialogueCooldowns ?? {},
+        dialogueTranscripts: snap.state.dialogueTranscripts ?? [],
         activeTab: 'home',
         selectedPlayerId: null,
         profilePlayerId: null,
@@ -7578,7 +7636,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   // ================= PHASE 12A: MULTI-YEAR CAP, EXTENSIONS & TO/PO DECISIONS =================
-  offerContractExtension: async (playerId, offer) => {
+  offerContractExtension: async (playerId, offer, options) => {
     const state = get();
     const userTeam = state.teams.find((t) => t.id === state.userTeamId);
     if (!userTeam) return false;
@@ -7591,6 +7649,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentDate: state.currentDate,
       season: state.season,
       offer,
+      roll: options?.agreedFromDialogue ? 0 : undefined,
     });
 
     const nextTeams = state.teams.map((t) => (t.id === userTeam.id ? res.team : t));
@@ -8421,6 +8480,258 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
     await get().saveToSlot(0, '자동 저장 (AUTO)');
     return res.success;
+  },
+
+  // ================= PHASE 33: 전면 대화형 협상 · 면담 시스템 액션 =================
+  openNegotiationDialogue: (req) => {
+    const state = get();
+    if (!state.userTeamId) return false;
+    const world: DialogueWorldContext = {
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      freeAgents: state.freeAgents,
+      freeAgency: state.freeAgency,
+      offseason: state.offseason,
+      deadlineMarket: state.deadlineMarket,
+      frontOffice: state.frontOffice,
+      business: state.business,
+      cba: state.cba,
+      currentDate: state.currentDate,
+      seasonStartYear: state.seasonStartYear,
+      leagueSettings: state.leagueSettings,
+    };
+    const created = createNegotiationDialogueSession(req, world);
+    if (!created.session) {
+      set({ toast: { message: created.error ?? '협상실을 열 수 없습니다.', tone: 'error' } });
+      return false;
+    }
+
+    const activeCd = getActiveDialogueCooldown(
+      state.dialogueCooldowns,
+      created.session.cooldownKey,
+      state.currentDate
+    );
+    if (activeCd) {
+      set({
+        toast: {
+          message: `⏳ ${activeCd.targetName} 협상 쿨다운 중입니다 (${activeCd.untilDate} 이후 재협상 가능 · 사유: ${activeCd.reason})`,
+          tone: 'error',
+        },
+      });
+      return false;
+    }
+
+    set({ activeDialogue: created.session, dialogueBusy: false });
+    return true;
+  },
+
+  patchDialogueTerms: (patch) => {
+    const state = get();
+    if (!state.activeDialogue || !state.userTeamId || state.activeDialogue.status !== 'active') return;
+    const world: DialogueWorldContext = {
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      freeAgents: state.freeAgents,
+      freeAgency: state.freeAgency,
+      offseason: state.offseason,
+      deadlineMarket: state.deadlineMarket,
+      frontOffice: state.frontOffice,
+      business: state.business,
+      cba: state.cba,
+      currentDate: state.currentDate,
+      seasonStartYear: state.seasonStartYear,
+      leagueSettings: state.leagueSettings,
+    };
+    const next = updateDialogueLiveTerms(state.activeDialogue, patch, world);
+    set({ activeDialogue: next });
+  },
+
+  applyDialogueCounterOffer: () => {
+    const state = get();
+    if (!state.activeDialogue || !state.userTeamId || state.activeDialogue.status !== 'active') return;
+    const world: DialogueWorldContext = {
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      freeAgents: state.freeAgents,
+      freeAgency: state.freeAgency,
+      offseason: state.offseason,
+      deadlineMarket: state.deadlineMarket,
+      frontOffice: state.frontOffice,
+      business: state.business,
+      cba: state.cba,
+      currentDate: state.currentDate,
+      seasonStartYear: state.seasonStartYear,
+      leagueSettings: state.leagueSettings,
+    };
+    const next = applyCounterOfferToSession(state.activeDialogue, world);
+    set({ activeDialogue: next });
+  },
+
+  sendDialogueMessage: async (text) => {
+    const state = get();
+    if (!state.activeDialogue || !state.userTeamId || state.dialogueBusy) return;
+    if (state.activeDialogue.status !== 'active') return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
+    const world: DialogueWorldContext = {
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      freeAgents: state.freeAgents,
+      freeAgency: state.freeAgency,
+      offseason: state.offseason,
+      deadlineMarket: state.deadlineMarket,
+      frontOffice: state.frontOffice,
+      business: state.business,
+      cba: state.cba,
+      currentDate: state.currentDate,
+      seasonStartYear: state.seasonStartYear,
+      leagueSettings: state.leagueSettings,
+    };
+
+    const res = processDialogueUserTurn({
+      session: state.activeDialogue,
+      text: trimmed,
+      world,
+    });
+
+    const nextCooldowns = { ...state.dialogueCooldowns };
+    if (res.shouldRecordCooldown) {
+      nextCooldowns[res.session.cooldownKey] = createDialogueCooldown({
+        key: res.session.cooldownKey,
+        domain: res.session.domain,
+        targetName: res.session.targetName,
+        currentDate: state.currentDate,
+        days: res.session.cooldownDaysOnFail,
+        reason: '협상 결렬',
+      });
+    }
+
+    const llmConfig = state.leagueSettings.llmDialogueAdapter;
+    const wantsLlm = Boolean(llmConfig?.enabled);
+
+    set({
+      activeDialogue: res.session,
+      dialogueCooldowns: nextCooldowns,
+      dialogueBusy: wantsLlm,
+    });
+
+    if (wantsLlm && res.localReply) {
+      const enhanced = await maybeEnhanceDialogueReplyWithLlm({
+        config: llmConfig,
+        session: res.session,
+        gmMessage: trimmed,
+        localReply: res.localReply,
+        outcomeHint: res.outcomeHint,
+      });
+      const latest = get().activeDialogue;
+      if (latest && latest.id === res.session.id) {
+        if (enhanced.usedLlm && latest.messages.length > 0) {
+          const updatedMsgs = [...latest.messages];
+          const lastIdx = updatedMsgs.length - 1;
+          if (updatedMsgs[lastIdx].sender === 'counterparty') {
+            updatedMsgs[lastIdx] = {
+              ...updatedMsgs[lastIdx],
+              text: enhanced.text,
+              usedLlm: true,
+            };
+          }
+          set({
+            activeDialogue: { ...latest, messages: updatedMsgs },
+            dialogueBusy: false,
+          });
+        } else {
+          set({ dialogueBusy: false });
+        }
+      } else {
+        set({ dialogueBusy: false });
+      }
+    }
+  },
+
+  finalizeDialogueAgreement: async () => {
+    const state = get();
+    const dlg = state.activeDialogue;
+    if (!dlg || dlg.status !== 'agreed' || dlg.finalActionApplied) return false;
+    if (!dlg.liveTerms.cbaValid) {
+      set({
+        toast: {
+          message: dlg.liveTerms.cbaWarnings[0] ?? 'CBA 규정 조건을 충족해야 최종 확정할 수 있습니다.',
+          tone: 'error',
+        },
+      });
+      return false;
+    }
+
+    let ok = false;
+    const lt = dlg.liveTerms;
+    if (dlg.domain === 'fa_negotiation') {
+      ok = await get().submitFaOffer({
+        faId: dlg.targetId,
+        years: lt.years ?? 2,
+        firstYearSalary: lt.firstYearSalary ?? state.cba.vetMinCapHit,
+        option: lt.option ?? 'none',
+        hasNtc: Boolean(lt.hasNtc),
+        exceptionUsed: lt.exceptionUsed ?? 'vet_min',
+        rolePromise: lt.rolePromise,
+        agreedFromDialogue: true,
+      });
+    } else if (dlg.domain === 'sign_and_trade' && lt.sntProposal) {
+      ok = await get().submitSignAndTrade(lt.sntProposal, { agreedFromDialogue: true });
+    } else if (dlg.domain === 'contract_extension') {
+      ok = await get().offerContractExtension(
+        dlg.targetId,
+        {
+          years: lt.years ?? 3,
+          firstYearSalary: lt.firstYearSalary ?? state.cba.vetMinCapHit,
+          option: lt.option ?? 'none',
+          hasNtc: Boolean(lt.hasNtc),
+        },
+        { agreedFromDialogue: true }
+      );
+    } else if (dlg.domain === 'rookie_scale') {
+      ok = await get().signRookieScaleDeal(dlg.targetId, lt.rookieScalePct ?? 120);
+    } else if (dlg.domain === 'buyout') {
+      if (lt.buyoutMode === 'market_sign') {
+        await get().signBuyoutPlayer(dlg.targetId);
+        ok = get().toast?.tone !== 'error';
+      } else {
+        await get().negotiatePlayerBuyout(dlg.targetId, lt.buyoutGivebackPct ?? 20);
+        ok = get().toast?.tone !== 'error';
+      }
+    } else if (dlg.domain === 'trade_negotiation' && lt.tradeProposal) {
+      await get().executeMultiTeamTrade(lt.tradeProposal);
+      ok = get().toast?.tone !== 'error';
+    } else if (dlg.domain === 'draft_trade' && lt.draftTradeProposal) {
+      ok = await get().executeDraftNightTrade(lt.draftTradeProposal, { agreedFromDialogue: true });
+    }
+
+    if (ok) {
+      const latest = get();
+      const entry = buildDialogueTranscript({ ...dlg, finalActionApplied: true }, latest.currentDate);
+      set({
+        activeDialogue: null,
+        dialogueBusy: false,
+        dialogueTranscripts: [entry, ...latest.dialogueTranscripts].slice(0, 60),
+      });
+      await get().saveToSlot(0, '자동 저장 (AUTO)');
+    }
+    return ok;
+  },
+
+  closeDialogueSession: () => {
+    const state = get();
+    const dlg = state.activeDialogue;
+    if (!dlg) return;
+    const nextTranscripts =
+      dlg.turn > 0
+        ? [buildDialogueTranscript(dlg, state.currentDate), ...state.dialogueTranscripts].slice(0, 60)
+        : state.dialogueTranscripts;
+    set({
+      activeDialogue: null,
+      dialogueBusy: false,
+      dialogueTranscripts: nextTranscripts,
+    });
   },
 }));
 

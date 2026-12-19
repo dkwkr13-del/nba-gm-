@@ -113,6 +113,7 @@ export function MultiYearCapPanel() {
     leagueSettings,
     openPlayerProfile,
     offerContractExtension,
+    openNegotiationDialogue,
     decideTeamOption,
     requestPlayerOptionDecision,
   } = useGameStore();
@@ -588,16 +589,27 @@ export function MultiYearCapPanel() {
                     type="button"
                     className="btn btn-primary"
                     style={{ flex: 1, justifyContent: 'center' }}
-                    onClick={() =>
-                      offerContractExtension(activeExtPlayer.id, {
+                    onClick={() => {
+                      const extPayload = {
                         years: extYears,
                         firstYearSalary: extSalary,
                         option: extOption,
                         hasNtc: extNtc,
-                      })
-                    }
+                      };
+                      if (leagueSettings.quickAutoNegotiation) {
+                        void offerContractExtension(activeExtPlayer.id, extPayload);
+                      } else {
+                        openNegotiationDialogue({
+                          domain: 'contract_extension',
+                          playerId: activeExtPlayer.id,
+                          offer: extPayload,
+                        });
+                      }
+                    }}
                   >
-                    ✍️ 연장 계약 공식 제안 ({extYears}년 {formatMillionsShort(liveEval.totalValue)})
+                    {leagueSettings.quickAutoNegotiation
+                      ? `✍️ 연장 계약 공식 제안 (${extYears}년 ${formatMillionsShort(liveEval.totalValue)})`
+                      : `💬 연장 계약 협상실 입장 (${extYears}년 ${formatMillionsShort(liveEval.totalValue)})`}
                   </button>
                 </div>
               </>

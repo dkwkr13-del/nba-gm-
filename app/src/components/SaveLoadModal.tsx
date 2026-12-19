@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   CheckCircle2,
@@ -21,6 +21,13 @@ import {
 } from 'lucide-react';
 import { CUSTOM_PROSPECT_TEMPLATES, computeOvrFromRatings } from '../engine/commissionerEngine';
 import {
+  clearLlmApiKey,
+  getDialogueEngineModeLabel,
+  getSavedLlmApiKey,
+  saveLlmApiKey,
+} from '../engine/dialogueLlmAdapter';
+import {
+  DEFAULT_LLM_ADAPTER_CONFIG,
   LEAGUE_PRESETS,
   type LeaguePresetKey,
   type SaveJsonValidationResult,
@@ -30,7 +37,13 @@ import {
   validateSaveSnapshotJson,
 } from '../engine/settingsEngine';
 import { useGameStore } from '../store/gameStore';
-import type { CustomProspectDraftInput, PlayerRatings, ScoutingSpeed, TradeDifficulty } from '../types/game';
+import type {
+  CustomProspectDraftInput,
+  LlmDialogueAdapterConfig,
+  PlayerRatings,
+  ScoutingSpeed,
+  TradeDifficulty,
+} from '../types/game';
 import { formatMillions, formatMillionsShort } from '../utils/format';
 
 interface SaveLoadModalProps {
@@ -72,6 +85,10 @@ export function SaveLoadModal({ initialTab = 'saves', onClose }: SaveLoadModalPr
   const [isDragging, setIsDragging] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  // Phase 33: Optional LLM Dialogue Adapter API Key (browser localStorage only — NEVER saved in JSON)
+  const [llmKeyDraft, setLlmKeyDraft] = useState<string>(() => getSavedLlmApiKey());
+  const [llmKeySavedNotice, setLlmKeySavedNotice] = useState(false);
 
   // God Mode CBA sandbox local draft
   const [capDraftM, setCapDraftM] = useState<number>(() => Math.round(cba.salaryCap / 1_000_000));
@@ -660,7 +677,183 @@ export function SaveLoadModal({ initialTab = 'saves', onClose }: SaveLoadModalPr
                       {leagueSettings.aiTradesEnabled ? 'ON (활성)' : 'OFF (중단)'}
                     </button>
                   </div>
+
+                  <div className="settings-toggle-row">
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 12.5 }}>반복 플레이 단순 자동 처리 (협상실 생략)</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        기본값 OFF(전면 대화형 협상). ON으로 켜면 계약·트레이드 시 대화룸을 생략하고 즉시 자동 처리합니다.
+                      </div>
+                    </div>
+                    <button
+                      id="toggle-quick-auto-negotiation"
+                      className={`btn btn-sm ${leagueSettings.quickAutoNegotiation ? 'btn-amber' : ''}`}
+                      style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                      onClick={() =>
+                        updateLeagueSettings({
+                          quickAutoNegotiation: !leagueSettings.quickAutoNegotiation,
+                        })
+                      }
+                    >
+                      {leagueSettings.quickAutoNegotiation ? 'ON (단순 처리)' : 'OFF (전면 대화형)'}
+                    </button>
+                  </div>
                 </div>
+
+                {/* Phase 33: Conversational Dialogue Engine & Optional LLM Adapter Card */}
+                {(() => {
+                  const llmCfg: LlmDialogueAdapterConfig = {
+                    ...DEFAULT_LLM_ADAPTER_CONFIG,
+                    ...(leagueSettings.llmDialogueAdapter ?? {}),
+                  };
+                  const modeMeta = getDialogueEngineModeLabel(llmCfg);
+                  const patchLlm = (p: Partial<LlmDialogueAdapterConfig>) =>
+                    updateLeagueSettings({ llmDialogueAdapter: { ...llmCfg, ...p } });
+                  const darkFieldStyle: CSSProperties = {
+                    width: '100%',
+                    fontSize: 12,
+                    padding: '7px 9px',
+                    background: '#0a0e1a',
+                    border: '1px solid rgba(148,163,184,0.32)',
+                    borderRadius: 7,
+                    color: '#f1f5f9',
+                    outline: 'none',
+                  };
+                  return (
+                    <div
+                      id="settings-dialogue-adapter-card"
+                      className="settings-card"
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                        borderColor:
+                          modeMeta.mode === 'llm' ? 'rgba(56, 189, 248, 0.5)' : 'rgba(52, 211, 153, 0.35)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 13 }}>💬 대화형 협상 엔진 & LLM 어댑터</strong>
+                        <span
+                          className={`badge ${modeMeta.mode === 'llm' ? 'badge-sky' : 'badge-green'}`}
+                          style={{ fontSize: 10, whiteSpace: 'nowrap' }}
+                        >
+                          {modeMeta.label}
+                        </span>
+                      </div>
+
+                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                        기본 내장 <strong>한국어 오프라인 파서 + 로컬 페르소나 엔진</strong>이 API 키 없이 무료로 동작합니다.
+                        원할 경우 Gemini / OpenAI 호환 키를 연결해 상대 대사 표현력만 확장할 수 있습니다. (CBA·수치는 로컬 엔진 고정)
+                      </div>
+
+                      <div className="settings-toggle-row">
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: 12 }}>외부 LLM 대사 어댑터 사용</div>
+                          <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                            API 오류·타임아웃 시 자동으로 로컬 페르소나 엔진으로 폴백합니다.
+                          </div>
+                        </div>
+                        <button
+                          id="toggle-llm-adapter"
+                          type="button"
+                          className={`btn btn-sm ${llmCfg.enabled ? 'btn-sky' : ''}`}
+                          style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                          onClick={() => patchLlm({ enabled: !llmCfg.enabled })}
+                        >
+                          {llmCfg.enabled ? 'ON (연결)' : 'OFF (로컬 전용)'}
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
+                            공급자 (Provider)
+                          </label>
+                          <select
+                            id="select-llm-provider"
+                            style={darkFieldStyle}
+                            value={llmCfg.provider}
+                            onChange={(e) => {
+                              const nextProv = e.target.value as LlmDialogueAdapterConfig['provider'];
+                              patchLlm({
+                                provider: nextProv,
+                                model:
+                                  nextProv === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini',
+                                endpoint:
+                                  nextProv === 'gemini'
+                                    ? 'https://generativelanguage.googleapis.com/v1beta'
+                                    : 'https://api.openai.com/v1',
+                              });
+                            }}
+                          >
+                            <option value="gemini" style={{ background: '#0f172a', color: '#f1f5f9' }}>
+                              Google Gemini API
+                            </option>
+                            <option value="openai_compatible" style={{ background: '#0f172a', color: '#f1f5f9' }}>
+                              OpenAI 호환 API
+                            </option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
+                            모델명
+                          </label>
+                          <input
+                            id="input-llm-model"
+                            type="text"
+                            style={darkFieldStyle}
+                            value={llmCfg.model}
+                            onChange={(e) => patchLlm({ model: e.target.value })}
+                            placeholder="gemini-2.5-flash"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
+                          브라우저 로컬 API 키 (localStorage 전용 · 세이브 JSON에 절대 미저장)
+                        </label>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <input
+                            id="input-llm-apikey"
+                            type="password"
+                            style={{ ...darkFieldStyle, flex: 1, width: 'auto' }}
+                            value={llmKeyDraft}
+                            onChange={(e) => setLlmKeyDraft(e.target.value)}
+                            placeholder="선택 사항: 키 미입력 시 오프라인 대화형 100% 작동"
+                          />
+                          <button
+                            id="btn-save-llm-apikey"
+                            type="button"
+                            className="btn btn-sm btn-sky"
+                            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                            onClick={() => {
+                              saveLlmApiKey(llmKeyDraft);
+                              setLlmKeySavedNotice(true);
+                              setTimeout(() => setLlmKeySavedNotice(false), 1800);
+                            }}
+                          >
+                            {llmKeySavedNotice ? '저장됨!' : '키 저장'}
+                          </button>
+                          {llmKeyDraft && (
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                              onClick={() => {
+                                clearLlmApiKey();
+                                setLlmKeyDraft('');
+                              }}
+                            >
+                              삭제
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Live Impact Readout */}
                 <div

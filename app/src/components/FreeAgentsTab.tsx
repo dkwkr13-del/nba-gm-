@@ -112,6 +112,7 @@ export function FreeAgentsTab() {
     finishFreeAgencyAndStartSeason,
     signFreeAgentWithDpe,
     signTenDayFreeAgent,
+    openNegotiationDialogue,
   } = useGameStore();
 
   const [activeSubTab, setActiveSubTab] = useState<FaCenterTab>('market');
@@ -445,24 +446,44 @@ export function FreeAgentsTab() {
 
   const handleSubmitDirect = async () => {
     if (!selectedFa) return;
-    await submitFaOffer({
-      faId: selectedFa.id,
-      years: effectiveYears,
-      firstYearSalary: effectiveSalary,
-      option: offerOption,
-      hasNtc: offerNtc,
-      exceptionUsed: selectedException,
-      rolePromise: offerRolePromise,
-    });
+    if (leagueSettings.quickAutoNegotiation) {
+      await submitFaOffer({
+        faId: selectedFa.id,
+        years: effectiveYears,
+        firstYearSalary: effectiveSalary,
+        option: offerOption,
+        hasNtc: offerNtc,
+        exceptionUsed: selectedException,
+        rolePromise: offerRolePromise,
+      });
+    } else {
+      openNegotiationDialogue({
+        domain: 'fa_negotiation',
+        faId: selectedFa.id,
+        years: effectiveYears,
+        firstYearSalary: effectiveSalary,
+        option: offerOption,
+        hasNtc: offerNtc,
+        rolePromise: offerRolePromise,
+        exceptionUsed: selectedException,
+      });
+    }
   };
 
   const handleSubmitSnt = async () => {
     if (!sntProposal) return;
-    const ok = await submitSignAndTrade(sntProposal);
-    if (ok) {
-      setSntSendPlayerIds([]);
-      setSntSendPickKeys([]);
-      setBuilderMode('direct');
+    if (leagueSettings.quickAutoNegotiation) {
+      const ok = await submitSignAndTrade(sntProposal);
+      if (ok) {
+        setSntSendPlayerIds([]);
+        setSntSendPickKeys([]);
+        setBuilderMode('direct');
+      }
+    } else {
+      openNegotiationDialogue({
+        domain: 'sign_and_trade',
+        proposal: sntProposal,
+      });
     }
   };
 
@@ -1421,20 +1442,22 @@ export function FreeAgentsTab() {
                       disabled={
                         !directValidation?.valid ||
                         Boolean(directOwnerGate?.requiresApproval) ||
-                        isNegotiationWalkedAway
+                        (Boolean(leagueSettings.quickAutoNegotiation) && isNegotiationWalkedAway)
                       }
                       onClick={handleSubmitDirect}
                     >
                       <FileSignature size={15} />
                       {directOwnerGate?.requiresApproval
                         ? '구단주 사치세 예산 승인 필요'
-                        : isNegotiationAgreed
-                          ? `✍️ 합의 계약서 공식 서명 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`
-                          : selectedFa.isRfa && selectedFa.prevTeamId !== userTeam.id && !selectedFa.renounced
-                            ? `RFA 오퍼시트 제출 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`
-                            : freeAgency?.isMoratorium
-                              ? `모라토리엄 구두 합의 제안 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`
-                              : `공식 계약 체결 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`}
+                        : !leagueSettings.quickAutoNegotiation
+                          ? `💬 에이전트 계약 협상실 입장 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`
+                          : isNegotiationAgreed
+                            ? `✍️ 합의 계약서 공식 서명 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`
+                            : selectedFa.isRfa && selectedFa.prevTeamId !== userTeam.id && !selectedFa.renounced
+                              ? `RFA 오퍼시트 제출 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`
+                              : freeAgency?.isMoratorium
+                                ? `모라토리엄 구두 합의 제안 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`
+                                : `공식 계약 체결 (${effectiveYears}년 ${formatMillions(effectiveTotalValue)})`}
                     </button>
 
                     {/* Phase 27: 시즌 중 10일 단기/하드십 계약 & 부상 예외조항(DPE) 긴급 영입 */}
@@ -1740,16 +1763,18 @@ export function FreeAgentsTab() {
                       style={{ justifyContent: 'center', padding: '10px 14px', fontSize: 13.5 }}
                       disabled={
                         !sntValidation?.valid ||
-                        !sntAiEval?.playerAccepted ||
-                        !sntAiEval?.originAccepted ||
-                        Boolean(sntOwnerGate?.requiresApproval)
+                        Boolean(sntOwnerGate?.requiresApproval) ||
+                        (Boolean(leagueSettings.quickAutoNegotiation) &&
+                          (!sntAiEval?.playerAccepted || !sntAiEval?.originAccepted))
                       }
                       onClick={handleSubmitSnt}
                     >
                       <ArrowLeftRight size={15} />
                       {sntOwnerGate?.requiresApproval
                         ? '구단주 사치세 예산 승인 필요 (S&T)'
-                        : '사인앤트레이드 공식 실행 (1st Apron 하드캡 적용)'}
+                        : leagueSettings.quickAutoNegotiation
+                          ? '사인앤트레이드 공식 실행 (1st Apron 하드캡 적용)'
+                          : '💬 사인앤트레이드 3자 협상실 입장 (1st Apron · BYC)'}
                     </button>
                   </div>
                 )}

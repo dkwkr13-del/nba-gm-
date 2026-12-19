@@ -122,6 +122,7 @@ export function TradeTab() {
     clearCounterOfferDraft,
     clearTradePartnerDraft,
     openPlayerProfile,
+    openNegotiationDialogue,
   } = useGameStore();
   const userTeam = teams.find((t) => t.id === userTeamId);
   const otherTeams = useMemo(() => teams.filter((t) => t.id !== userTeamId), [teams, userTeamId]);
@@ -499,6 +500,13 @@ export function TradeTab() {
 
   const handlePropose = async () => {
     if (!cbaCheck.valid) return;
+    if (!leagueSettings.quickAutoNegotiation) {
+      openNegotiationDialogue({
+        domain: 'trade_negotiation',
+        proposal,
+      });
+      return;
+    }
     setLastResponses(aiEval.evaluations);
     if (aiEval.allAccepted) {
       await executeMultiTeamTrade(proposal);
@@ -1427,9 +1435,13 @@ export function TradeTab() {
                     <ArrowLeftRight size={14} />
                     {tradeOwnerGate.requiresApproval
                       ? '구단주 예산 승인 필요'
-                      : tradeMode === '3team'
-                        ? '3팀 트레이드 제안하기'
-                        : '트레이드 제안하기'}
+                      : !leagueSettings.quickAutoNegotiation
+                        ? tradeMode === '3team'
+                          ? '💬 3팀 트레이드 협상실 입장'
+                          : '💬 단장 간 트레이드 협상실 입장'
+                        : tradeMode === '3team'
+                          ? '3팀 트레이드 제안하기'
+                          : '트레이드 제안하기'}
                   </button>
                 </div>
               </div>

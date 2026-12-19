@@ -1930,6 +1930,13 @@ export interface ScoutingState {
 export type TradeDifficulty = 'casual' | 'realistic' | 'hardcore';
 export type ScoutingSpeed = 'fast' | 'normal' | 'slow';
 
+export interface LlmDialogueAdapterConfig {
+  enabled: boolean;
+  provider: 'gemini' | 'openai_compatible';
+  endpoint: string;
+  model: string;
+}
+
 export interface LeagueSettings {
   injuryFrequency: number; // 0.0 .. 2.0 (1.0 = realistic NBA)
   tradeDifficulty: TradeDifficulty;
@@ -1940,6 +1947,10 @@ export interface LeagueSettings {
   godMode: boolean;
   forceTrades: boolean;
   regularSeasonGames: 82 | 58 | 29;
+  /** Phase 33: 반복 플레이용 단순 자동 협상 토글 (기본 OFF · 전면 대화형 강제) */
+  quickAutoNegotiation?: boolean;
+  /** Phase 33: 선택적 LLM 대사 어댑터 설정 (API 키는 브라우저 localStorage에만 저장) */
+  llmDialogueAdapter?: LlmDialogueAdapterConfig;
 }
 
 export interface CommissionerPlayerEdit {
@@ -2631,6 +2642,179 @@ export interface NewsFeedState {
   lastReadNewsDate: string | null;
 }
 
+// ================= Phase 33~34: 공용 대화형 협상 · 면담 시스템 스키마 =================
+export type DialogueDomain =
+  | 'fa_negotiation'
+  | 'contract_extension'
+  | 'rookie_scale'
+  | 'buyout'
+  | 'trade_negotiation'
+  | 'draft_trade'
+  | 'sign_and_trade'
+  // Phase 34 예약 (라커룸 · 프론트 · 소식함)
+  | 'player_meeting'
+  | 'role_promise_meeting'
+  | 'press_conference'
+  | 'owner_budget'
+  | 'staff_interview'
+  | 'inbox_event';
+
+export type DialogueTone =
+  | 'vision'
+  | 'money'
+  | 'role_trust'
+  | 'apology'
+  | 'firm'
+  | 'ultimatum'
+  | 'rude'
+  | 'neutral';
+
+export interface ParsedDialogueIntent {
+  rawText: string;
+  tones: DialogueTone[];
+  primaryTone: DialogueTone;
+  salaryUsd?: number;
+  years?: number;
+  option?: ContractOptionType;
+  hasNtc?: boolean;
+  rolePromise?: FaRolePromise;
+  rookieScalePct?: number;
+  buyoutGivebackPct?: number;
+  pickProtection?: PickProtectionType;
+  wantSwap?: boolean;
+  cashUsd?: number;
+  wantMax?: boolean;
+  wantMin?: boolean;
+  acceptCounter?: boolean;
+  walkAway?: boolean;
+  extractedTags: string[];
+  isAmbiguous: boolean;
+}
+
+export interface DialogueImpactChip {
+  label: string;
+  positive: boolean;
+}
+
+export interface DialogueMessage {
+  id: string;
+  sender: 'counterparty' | 'gm' | 'system';
+  senderName: string;
+  text: string;
+  turnNumber: number;
+  extractedTags?: string[];
+  impactChips?: DialogueImpactChip[];
+  usedLlm?: boolean;
+}
+
+export interface DialogueCounterpartyProfile {
+  name: string;
+  title: string;
+  subtitle: string;
+  badgeLabel: string;
+  accentColor: string;
+  avatarAbbr: string;
+  priorities: { label: string; weightPct: number; color: string }[];
+  stanceNote: string;
+}
+
+export interface DialogueQuickPrompt {
+  id: string;
+  label: string;
+  text: string;
+  tone: DialogueTone;
+}
+
+export interface DialogueLiveTerms {
+  // FA / Extension / S&T 공통
+  years?: number;
+  minYears?: number;
+  maxYears?: number;
+  firstYearSalary?: number;
+  minSalary?: number;
+  maxSalary?: number;
+  askingSalary?: number;
+  option?: ContractOptionType;
+  hasNtc?: boolean;
+  canOfferNtc?: boolean;
+  rolePromise?: FaRolePromise;
+  exceptionUsed?: FaExceptionType;
+  raisePct?: number;
+  // 1R 루키 스케일
+  pickNumber?: number;
+  draftYear?: number;
+  rookieScalePct?: number;
+  // 바이아웃 (자팀 베테랑 방출 또는 바이아웃 마켓 영입)
+  buyoutMode?: 'own_waive' | 'market_sign';
+  buyoutCandidateId?: string;
+  buyoutGivebackPct?: number; // 12..30%
+  // 정규 트레이드 / 드래프트 트레이드 / S&T
+  tradeProposal?: MultiTeamTradeProposal;
+  draftTradeProposal?: DraftNightTradeProposal;
+  sntProposal?: SignAndTradeProposal;
+  partnerTeamId?: string;
+  // 상대 역제안 스냅샷 (클릭 한 번으로 좌측 조건에 반영)
+  counterOfferNote?: string;
+  counterOfferTerms?: {
+    years?: number;
+    firstYearSalary?: number;
+    option?: ContractOptionType;
+    rolePromise?: FaRolePromise;
+    rookieScalePct?: number;
+    buyoutGivebackPct?: number;
+    tradeProposal?: MultiTeamTradeProposal;
+    draftTradeProposal?: DraftNightTradeProposal;
+  };
+  // 실시간 CBA / 구단주 경고
+  cbaValid: boolean;
+  cbaWarnings: string[];
+  summaryHeadline: string;
+}
+
+export interface DialogueSession {
+  id: string;
+  domain: DialogueDomain;
+  domainLabel: string;
+  targetId: string;
+  targetName: string;
+  cooldownKey: string;
+  cooldownDaysOnFail: number;
+  openedDate: string;
+  counterparty: DialogueCounterpartyProfile;
+  patience: number; // 0..100
+  trust: number; // 0..100
+  agreementScore: number; // 0..100
+  turn: number;
+  maxTurns: number;
+  status: 'active' | 'agreed' | 'walked_away' | 'closed';
+  messages: DialogueMessage[];
+  liveTerms: DialogueLiveTerms;
+  quickPrompts: DialogueQuickPrompt[];
+  persuasionBonus: number; // 대화 어조·설득으로 누적된 보정 (-18..+14)
+  finalActionApplied?: boolean;
+}
+
+export interface DialogueCooldownEntry {
+  key: string;
+  domain: DialogueDomain;
+  targetName: string;
+  untilDate: string;
+  reason: string;
+}
+
+export interface DialogueTranscriptEntry {
+  id: string;
+  date: string;
+  domain: DialogueDomain;
+  domainLabel: string;
+  targetName: string;
+  counterpartyName: string;
+  outcome: 'agreed' | 'walked_away' | 'closed';
+  summary: string;
+  turnsCount: number;
+  messages: DialogueMessage[];
+}
+
 export interface PersistedGameSnapshot {
   meta: SaveSlotMeta;
   state: {
@@ -2671,6 +2855,8 @@ export interface PersistedGameSnapshot {
     leagueRecords?: LeagueRecordsState | null;
     newsFeed?: NewsFeedState | null;
     preFaDecisions?: PreFaDecisionMap;
+    dialogueCooldowns?: Record<string, DialogueCooldownEntry>;
+    dialogueTranscripts?: DialogueTranscriptEntry[];
   };
 }
 

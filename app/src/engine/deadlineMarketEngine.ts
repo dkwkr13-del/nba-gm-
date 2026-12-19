@@ -421,6 +421,7 @@ export function negotiateUserPlayerBuyout(params: {
   playerId: string;
   market: DeadlineMarketState;
   currentDate: string;
+  givebackPctOverride?: number;
 }): {
   ok: boolean;
   error?: string;
@@ -430,7 +431,7 @@ export function negotiateUserPlayerBuyout(params: {
   deadCapAdded: number;
   playerName: string;
 } {
-  const { team, playerId, market, currentDate } = params;
+  const { team, playerId, market, currentDate, givebackPctOverride } = params;
   const player = team.players.find((p) => p.id === playerId);
   if (!player) {
     return {
@@ -466,8 +467,11 @@ export function negotiateUserPlayerBuyout(params: {
     };
   }
 
-  // Player gives back 15%..24% of salary to reach freedom on a contender
-  const pct = 0.15 + ((hashStr(player.id) % 10) * 0.01);
+  // Player gives back negotiated % (10%..30%) or default 15%..24% of salary to reach freedom on a contender
+  const pct =
+    givebackPctOverride !== undefined
+      ? Math.max(0.1, Math.min(0.3, givebackPctOverride / 100))
+      : 0.15 + ((hashStr(player.id) % 10) * 0.01);
   const forgivenAmount = Math.round(player.salary * pct);
   const deadCapAdded = Math.max(0, player.salary - forgivenAmount);
 

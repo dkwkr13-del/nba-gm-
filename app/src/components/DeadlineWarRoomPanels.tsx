@@ -532,8 +532,10 @@ export function WaiverWirePanel() {
     currentDate,
     seasonStartYear,
     deadlineMarket,
+    leagueSettings,
     toggleWaiverClaim,
     negotiatePlayerBuyout,
+    openNegotiationDialogue,
     advanceDays,
     openPlayerProfile,
   } = useGameStore();
@@ -729,9 +731,20 @@ export function WaiverWirePanel() {
                 <button
                   id={`btn-buyout-own-${p.id}`}
                   className="btn btn-sm"
-                  onClick={() => negotiatePlayerBuyout(p.id)}
+                  onClick={() => {
+                    if (leagueSettings.quickAutoNegotiation) {
+                      void negotiatePlayerBuyout(p.id);
+                    } else {
+                      openNegotiationDialogue({
+                        domain: 'buyout',
+                        mode: 'own_waive',
+                        targetId: p.id,
+                        initialGivebackPct: 20,
+                      });
+                    }
+                  }}
                 >
-                  바이아웃 합의
+                  {leagueSettings.quickAutoNegotiation ? '바이아웃 합의' : '💬 바이아웃 협상실'}
                 </button>
               </div>
             ))}
@@ -792,7 +805,9 @@ export function BuyoutMarketPanel() {
     currentDate,
     seasonStartYear,
     deadlineMarket,
+    leagueSettings,
     signBuyoutPlayer,
+    openNegotiationDialogue,
     simToTradeDeadline,
     openPlayerProfile,
   } = useGameStore();
@@ -981,10 +996,23 @@ export function BuyoutMarketPanel() {
                         className={`btn btn-sm ${check.eligible ? 'btn-primary' : ''}`}
                         style={{ width: '100%', justifyContent: 'center' }}
                         disabled={!check.eligible}
-                        onClick={() => signBuyoutPlayer(cand.id)}
+                        onClick={() => {
+                          if (leagueSettings.quickAutoNegotiation) {
+                            void signBuyoutPlayer(cand.id);
+                          } else {
+                            openNegotiationDialogue({
+                              domain: 'buyout',
+                              mode: 'market_sign',
+                              targetId: cand.id,
+                              initialRolePromise: cand.player.ovr >= 78 ? 'sixth_man' : 'rotation',
+                            });
+                          }
+                        }}
                       >
                         {check.eligible
-                          ? `🏆 바이아웃 영입 (${formatMillions(check.proratedSalary)})`
+                          ? leagueSettings.quickAutoNegotiation
+                            ? `🏆 바이아웃 영입 (${formatMillions(check.proratedSalary)})`
+                            : `💬 바이아웃 영입 면담 (${formatMillions(check.proratedSalary)})`
                           : check.apronBlocked
                             ? '⛔ CBA 에이프런 영입 불가'
                             : '영입 불가'}

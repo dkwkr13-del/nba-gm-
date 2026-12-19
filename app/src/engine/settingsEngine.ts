@@ -1,5 +1,12 @@
 import type { LeagueSettings, PersistedGameSnapshot, ScoutingSpeed, TradeDifficulty } from '../types/game';
 
+export const DEFAULT_LLM_ADAPTER_CONFIG = {
+  enabled: false,
+  provider: 'gemini' as const,
+  endpoint: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+  model: 'gemini-2.5-flash',
+};
+
 export const DEFAULT_LEAGUE_SETTINGS: LeagueSettings = {
   injuryFrequency: 1.0,
   tradeDifficulty: 'realistic',
@@ -10,6 +17,8 @@ export const DEFAULT_LEAGUE_SETTINGS: LeagueSettings = {
   godMode: false,
   forceTrades: false,
   regularSeasonGames: 82,
+  quickAutoNegotiation: false,
+  llmDialogueAdapter: { ...DEFAULT_LLM_ADAPTER_CONFIG },
 };
 
 export type LeaguePresetKey = 'realistic' | 'casual' | 'hardcore';
@@ -38,6 +47,8 @@ export const LEAGUE_PRESETS: Record<
       godMode: false,
       forceTrades: false,
       regularSeasonGames: 82,
+      quickAutoNegotiation: false,
+      llmDialogueAdapter: { ...DEFAULT_LLM_ADAPTER_CONFIG },
     },
   },
   hardcore: {
@@ -54,12 +65,14 @@ export const LEAGUE_PRESETS: Record<
       godMode: false,
       forceTrades: false,
       regularSeasonGames: 82,
+      quickAutoNegotiation: false,
+      llmDialogueAdapter: { ...DEFAULT_LLM_ADAPTER_CONFIG },
     },
   },
 };
 
 export function normalizeLeagueSettings(raw?: Partial<LeagueSettings> | null): LeagueSettings {
-  if (!raw) return { ...DEFAULT_LEAGUE_SETTINGS };
+  if (!raw) return { ...DEFAULT_LEAGUE_SETTINGS, llmDialogueAdapter: { ...DEFAULT_LLM_ADAPTER_CONFIG } };
   const injRaw = typeof raw.injuryFrequency === 'number' && Number.isFinite(raw.injuryFrequency)
     ? raw.injuryFrequency
     : DEFAULT_LEAGUE_SETTINGS.injuryFrequency;
@@ -80,6 +93,20 @@ export function normalizeLeagueSettings(raw?: Partial<LeagueSettings> | null): L
   const regularSeasonGames: 82 | 58 | 29 =
     raw.regularSeasonGames === 58 || raw.regularSeasonGames === 29 ? raw.regularSeasonGames : 82;
 
+  const llmRaw = raw.llmDialogueAdapter;
+  const llmDialogueAdapter = {
+    enabled: Boolean(llmRaw?.enabled),
+    provider: llmRaw?.provider === 'openai_compatible' ? ('openai_compatible' as const) : ('gemini' as const),
+    endpoint:
+      typeof llmRaw?.endpoint === 'string' && llmRaw.endpoint.trim().length > 0
+        ? llmRaw.endpoint.trim()
+        : DEFAULT_LLM_ADAPTER_CONFIG.endpoint,
+    model:
+      typeof llmRaw?.model === 'string' && llmRaw.model.trim().length > 0
+        ? llmRaw.model.trim()
+        : DEFAULT_LLM_ADAPTER_CONFIG.model,
+  };
+
   return {
     injuryFrequency: Math.round(Math.max(0, Math.min(2, injRaw)) * 10) / 10,
     tradeDifficulty,
@@ -90,6 +117,8 @@ export function normalizeLeagueSettings(raw?: Partial<LeagueSettings> | null): L
     godMode: typeof raw.godMode === 'boolean' ? raw.godMode : false,
     forceTrades: typeof raw.forceTrades === 'boolean' ? raw.forceTrades : false,
     regularSeasonGames,
+    quickAutoNegotiation: typeof raw.quickAutoNegotiation === 'boolean' ? raw.quickAutoNegotiation : false,
+    llmDialogueAdapter,
   };
 }
 

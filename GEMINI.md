@@ -18,7 +18,7 @@ description: 모든 답변 한글 출력 원칙 및 매 작업 완료 후 작업
 * 방금 구현하거나 수정한 핵심 화면·기능을 사용자가 직관적으로 확인할 수 있도록 **사진(이미지 또는 라이브 브라우저 스크린샷)을 반드시 최소 3장 이상** 출력한다.
   * 웹 앱 UI/기능 변경 시: 실제 동작하는 핵심 화면을 **최소 3개 서로 다른 뷰/모달/탭**으로 나누어 라이브 브라우저 캡처 스크린샷 또는 `generate_image`(디바이스 프레임 없이 순수 UI 화면, 16:9)로 **3장 이상** 출력한다.
   * **채팅창 내 최신 빌드 직접 플레이 리뷰(`nba_gm_2026_27_review.html` 단일 파일 HTML 게임 `<agent-embed>`)는 사용자가 다시 명시적으로 요청하지 않는 한 절대 출력·임베드하지 않는다.**
-  * 완료 스크린샷(최소 3장)은 반드시 `write_to_file`(`ArtifactMetadata: { UserFacing: true, RequestFeedback: false }`)로 생성한 **정식 마크다운 아티팩트(`phase*_live_screenshots.md`, `carousel` 문법 + 아티팩트 디렉토리 절대경로 PNG)** 또는 `generate_image`로만 시각화한다. (`python3`/셸로 작성해 `ArtifactMetadata`가 누락된 `.html` `<agent-embed>`는 로드 에러가 발생하므로 절대 사용하지 않는다.)
+  * **완료 스크린샷 깨짐 원천 차단 규칙 (필수)**: 원격 devbox 환경에서는 `.md` 캐러셀의 로컬 절대경로(`![...](/home/...)`)나 셸 작성 `.html` `<agent-embed>`가 깨지거나 로드 에러가 발생한다. 따라서 실제 라이브 브라우저로 캡처·검증한 PNG를 확보한 뒤, 반드시 **`generate_image`의 `ImagePaths`에 실제 캡처 PNG를 참조 입력해 채팅창에 직접 인라인 이미지(16:9 · 최소 3장)로 출력**한다. (복사본 PNG는 `chmod 644` 유지)
   * 단순 문서/규칙 수정 등 시각적 화면 변화가 없는 소규모 작업이라도, 최근 완료된 주요 화면·신규 구조·핵심 UI를 포함해 **최소 3장 이상**을 시각화한다.
 
 ## 2. 완성도 체크 (Completeness & Quality Scorecard)
