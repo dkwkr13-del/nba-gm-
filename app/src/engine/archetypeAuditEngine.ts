@@ -178,7 +178,7 @@ export function auditArchetypeSnapshot(s: ArchetypeDistributionSnapshot, ranges:
   check(`최빈 아키타입(${s.topCode}) 점유율`, s.topCodeShare, ranges.topCodeShare);
   check('히든 아키타입 보유율', s.hiddenHolderRate, ranges.hiddenHolderRate);
   if (s.distinctCodes < ranges.minDistinctCodes) w.push(`아키타입 다양성 ${s.distinctCodes}종 — 최소 ${ranges.minDistinctCodes}종 미만`);
-  if (s.draftRetro.classesEvaluated >= 2 && s.draftRetro.evaluated >= 80) {
+  if (s.draftRetro.classesEvaluated >= 3 && s.draftRetro.evaluated >= 150) {
     check('드래프트 붐 비율', s.draftRetro.boomRate, ranges.boomRate);
     check('드래프트 버스트 비율', s.draftRetro.bustRate, ranges.bustRate);
   }

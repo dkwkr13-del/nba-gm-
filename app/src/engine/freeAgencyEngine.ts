@@ -828,7 +828,7 @@ export function finalizeFaSigningOnState(params: {
   newPlayer.jerseyNumber = jerseyRes.jerseyNumber;
 
   team.players.push(newPlayer);
-  team.payroll = team.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
+  team.payroll = team.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0) + (team.deadCap ?? 0);
   team.teamOvr = computeTeamOvr(team.players);
 
   // Update team exceptions & NBA CBA Hard Cap triggers
@@ -1181,7 +1181,8 @@ export function applySignAndTrade(params: {
       : `${recTeam.abbr} ${pk.round}`;
   }
 
-  origTeam.payroll = origTeam.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
+  origTeam.payroll =
+    origTeam.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0) + (origTeam.deadCap ?? 0);
   origTeam.teamOvr = computeTeamOvr(origTeam.players);
 
   // Now finalize the FA signing onto recTeam (also triggers 1st Apron hardCap!)

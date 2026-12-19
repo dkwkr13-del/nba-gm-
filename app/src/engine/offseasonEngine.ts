@@ -33,6 +33,8 @@ import {
 } from './cbaRulesEngine';
 import { createDraftRng, hydrateDraftClassArchetypes } from './draftArchetypeEngine';
 import { getLatentHiddenArchetypes, hasHiddenArchetype, recordHiddenActivation } from './hiddenArchetypeEngine';
+import { assignJerseyNumberForTeam } from './jerseyNumberEngine';
+import { createInitialLeagueRecordsState } from './recordsEngine';
 import { computeDeclinedQoUfaCapHold } from './offseasonOptionHubEngine';
 import { applySecondApronPickDrops, resolveStructuredPickObligations } from './pickProtectionEngine';
 import { computeRealisticPlayerProgression } from './progressionEngine';
@@ -1536,13 +1538,65 @@ export function fillUnderstaffedAiRosters(
 ): { teams: Team[]; freeAgents: FreeAgent[] } {
   const nextTeams = structuredClone(teams);
   const pool = [...freeAgents].sort((a, b) => b.ovr - a.ovr);
+  const baseRecords = createInitialLeagueRecordsState();
 
   for (const team of nextTeams) {
     if (team.id === userTeamId) continue;
+
+    // 1) Trim excess standard (>15) or two-way (>3) players on AI rosters to enforce NBA roster cap
+    // Real NBA front offices protect recent young draftees (rookie-scale) and waive older end-of-bench vets first.
+    const stdPlayers = team.players.filter((p) => !p.isTwoWay);
+    if (stdPlayers.length > 15) {
+      const trimKeepScore = (p: Player) => {
+        const parsedDraftYear = p.rookieMeta?.draftYear ?? Number(p.draft?.match(/^(\d{4})/)?.[1] ?? 0);
+        const isProtectedRookie =
+          (parsedDraftYear >= seasonStartYear - 2 && parsedDraftYear > 0) ||
+          (p.age <= 22 && Boolean(p.rookieMeta));
+        const hasLargeGuarantee = p.salary > cba.vetMinCapHit * 2.5 ? 4 : 0;
+        return p.ovr + (isProtectedRookie ? 12 : 0) + hasLargeGuarantee;
+      };
+      const toTrim = [...stdPlayers]
+        .sort((a, b) => trimKeepScore(a) - trimKeepScore(b) || a.salary - b.salary)
+        .slice(0, stdPlayers.length - 15);
+      const trimSet = new Set(toTrim.map((p) => p.id));
+      team.players = team.players.filter((p) => !trimSet.has(p.id));
+      if (team.starterIds) {
+        team.starterIds = team.starterIds.filter((id) => !trimSet.has(id));
+      }
+      for (const cut of toTrim) {
+        pool.push({
+          id: `fa-trim-${seasonStartYear}-${cut.id.slice(-8)}`,
+          name: cut.name,
+          pos: cut.pos,
+          age: cut.age,
+          expectedDeal: 'Vet Min',
+          askingSalary: cba.vetMinCapHit,
+          draft: cut.draft,
+          note: `${team.abbr} 프리시즌 정원 정리`,
+          ovr: cut.ovr,
+          ratings: cut.ratings,
+          subRatings: cut.subRatings,
+          badges: cut.badges,
+          hiddenProfile: cut.hiddenProfile,
+          rookieMeta: cut.rookieMeta,
+          archetypeState: cut.archetypeState,
+          hiddenArchetypes: cut.hiddenArchetypes,
+        });
+      }
+    }
+
+    const twPlayers = team.players.filter((p) => p.isTwoWay);
+    if (twPlayers.length > 3) {
+      const trimTw = [...twPlayers].sort((a, b) => a.ovr - b.ovr).slice(0, twPlayers.length - 3);
+      const trimTwSet = new Set(trimTw.map((p) => p.id));
+      team.players = team.players.filter((p) => !trimTwSet.has(p.id));
+    }
+
+    // 2) Fill understaffed AI rosters to minimum 12 standard players with collision-free jersey numbers
     let stdCount = team.players.filter((p) => !p.isTwoWay).length;
     while (stdCount < 12 && pool.length > 0) {
       const fa = pool.shift()!;
-      team.players.push({
+      const rawWalkOn: Player = {
         id: `${team.abbr.toLowerCase()}-camp-${seasonStartYear}-${fa.id.slice(-8)}`,
         name: fa.name,
         pos: fa.pos,
@@ -1561,10 +1615,21 @@ export function fillUnderstaffedAiRosters(
         rookieMeta: fa.rookieMeta,
         archetypeState: fa.archetypeState,
         hiddenArchetypes: fa.hiddenArchetypes,
+      };
+      const jRes = assignJerseyNumberForTeam({
+        player: rawWalkOn,
+        teamId: team.id,
+        existingRoster: team.players,
+        leagueRecords: baseRecords,
       });
+      rawWalkOn.jerseyNumber = jRes.jerseyNumber;
+      team.players.push(rawWalkOn);
       stdCount += 1;
     }
-    team.payroll = team.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
+
+    // Preserve team deadCap (including carried-over Stretch Provision dead cap!)
+    team.payroll =
+      team.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0) + (team.deadCap ?? 0);
     team.teamOvr = computeTeamOvr(team.players);
   }
 

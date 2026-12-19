@@ -8,6 +8,7 @@ import { computeLeagueHealthSnapshot } from '../engine/leagueBalanceAuditEngine'
 import { ARCHETYPE_AUDIT_RANGES, computeArchetypeDistributionSnapshot } from '../engine/archetypeAuditEngine';
 import { useGameStore } from '../store/gameStore';
 import { formatMillionsShort } from '../utils/format';
+import { FiveSeasonHealthAuditConsole } from './FiveSeasonHealthAuditConsole';
 
 type AdvancedSortKey = 'bpm' | 'vorp' | 'per' | 'tsPct' | 'usgPct' | 'netImpact';
 
@@ -72,6 +73,9 @@ export function LineupAnalyticsPanel() {
 
   return (
     <div id="lineup-sabermetrics-lab" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Phase 44 (P0-1): 5-Season Integrated Health, CBA Inflation & 65G Awards Audit Console */}
+      <FiveSeasonHealthAuditConsole />
+
       {/* Section 0: Live League Economy & Balance Health Audit (Phase 17) */}
       <div className="card" id="league-health-audit-card" style={{ borderColor: 'rgba(74, 222, 128, 0.3)' }}>
         <div className="card-header" style={{ flexWrap: 'wrap', gap: 8 }}>

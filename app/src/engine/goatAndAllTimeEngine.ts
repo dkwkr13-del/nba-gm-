@@ -1050,6 +1050,20 @@ export function detectMilestoneOvertakesAndNews(params: {
     const formattedNewVal = isGoat ? `${ev.newValue.toFixed(1)}점` : `${ev.newValue.toLocaleString()}${ev.unitLabel}`;
     const formattedOldVal = isGoat ? `${ev.overtakenValue.toFixed(1)}점` : `${ev.overtakenValue.toLocaleString()}${ev.unitLabel}`;
 
+    const hasBatchim = (str: string): boolean => {
+      const trimmed = str.replace(/[)\]'".,!?\s]+$/g, '');
+      if (!trimmed) return false;
+      const ch = trimmed.charCodeAt(trimmed.length - 1);
+      if (ch >= 0xac00 && ch <= 0xd7a3) {
+        return (ch - 0xac00) % 28 !== 0;
+      }
+      // English letter heuristic for common NBA player names (n, m, l, r, k, t, d, g, p, b -> consonant sound)
+      const lastChar = trimmed[trimmed.length - 1].toLowerCase();
+      return ['l', 'm', 'n', 'r', 'k', 't', 'd', 'g', 'p', 'b', 'c', 'x'].includes(lastChar);
+    };
+    const eulReul = (word: string) => `${word}${hasBatchim(word) ? '을' : '를'}`;
+    const iGa = (word: string) => `${word}${hasBatchim(word) ? '이' : '가'}`;
+
     const outlet = isGoat || isTop1 ? 'ESPN · NBA 역사 특보' : 'The Athletic · NBA 마일스톤';
     const author = isGoat || isTop1 ? 'Zach Lowe & Brian Windhorst' : 'Shams Charania (마일스톤 특보)';
 
@@ -1059,15 +1073,15 @@ export function detectMilestoneOvertakesAndNews(params: {
 
     const body = isGoat
       ? `${date} (${season} 시즌) — NBA 역사의 판도가 다시 쓰였다.\n\n` +
-        `${ev.overtakerTeamAbbr} 소속 ${ev.overtakerName} 선수가 가상시즌 누적 스탯과 수상·우승 업적을 바탕으로 통합 GOAT 지수 ${formattedNewVal}을 기록하며, 전설 ${ev.overtakenName}(${formattedOldVal})을 제치고 NBA 역대 GOAT 순위 ${ev.newRank}위에 공식 등극했다.\n\n` +
+        `${ev.overtakerTeamAbbr} 소속 ${ev.overtakerName} 선수가 가상시즌 누적 스탯과 수상·우승 업적을 바탕으로 통합 GOAT 지수 ${eulReul(formattedNewVal)} 기록하며, 전설 ${ev.overtakenName}(${formattedOldVal})을 넘어 NBA 역대 GOAT 순위 ${ev.newRank}위에 공식 등극했다.\n\n` +
         `${isTop1 ? '마침내 NBA 농구 역사상 최고의 선수(GOAT #1) 왕좌가 교체되는 순간이다. 전 세계 농구 팬들과 미디어가 이 역사적인 대관식을 집중 조명하고 있다.' : `이제 ${ev.overtakerName}의 시선은 역대 ${ev.newRank - 1}위 자리를 향하고 있으며, 향후 플레이오프와 커리어 누적에 따라 더 높은 왕좌를 노릴 전망이다.`}`
       : `${date} (${season} 시즌) — 위대한 NBA 역대 통산기록 마일스톤이 새로 쓰였다.\n\n` +
-        `${ev.overtakerTeamAbbr}의 ${ev.overtakerName} 선수가 ${ev.categoryLabel} 부문에서 통산 ${formattedNewVal}을 돌파하며, 역대 전설 ${ev.overtakenName}(${formattedOldVal})을 넘어 NBA 역대 ${ev.newRank}위로 올라섰다.\n\n` +
+        `${ev.overtakerTeamAbbr}의 ${ev.overtakerName} 선수가 ${ev.categoryLabel} 부문에서 통산 ${eulReul(formattedNewVal)} 돌파하며, 역대 전설 ${ev.overtakenName}(${formattedOldVal})을 넘어 NBA 역대 ${ev.newRank}위로 올라섰다.\n\n` +
         `가상시즌 매 경기 꾸준히 스탯을 쌓아 올린 결실이며, ${isTop1 ? 'NBA 역대 단독 1위라는 불멸의 금자탑을 세웠다.' : `이제 역대 ${ev.newRank - 1}위 추격을 향한 새로운 카운트다운이 시작되었다.`}`;
 
     const panelQuote1 = isGoat
-      ? `"${ev.overtakerName}이(가) 결국 ${ev.overtakenName}을 넘어 역대 GOAT ${ev.newRank}위까지 올라섰습니다. 이제 논쟁의 차원이 완전히 달라졌습니다!"`
-      : `"${ev.overtakenName}의 ${formattedOldVal} 기록은 영원할 줄 알았는데, ${ev.overtakerName}이(가) 결국 해냈습니다. 역사적인 밤입니다."`;
+      ? `"${iGa(ev.overtakerName)} 결국 ${ev.overtakenName}의 위상을 넘어 역대 GOAT ${ev.newRank}위까지 올라섰습니다. 이제 논쟁의 차원이 완전히 달라졌습니다!"`
+      : `"${ev.overtakenName}의 ${formattedOldVal} 기록은 영원할 줄 알았는데, ${iGa(ev.overtakerName)} 결국 해냈습니다. 역사적인 밤입니다."`;
 
     articles.push({
       id: articleId,

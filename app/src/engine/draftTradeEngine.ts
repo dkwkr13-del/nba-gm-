@@ -15,6 +15,8 @@ import type {
 } from '../types/game';
 import { computeTeamOvr, formatMillions } from '../utils/format';
 import { getTeamTradeCashStatus } from './cbaRulesEngine';
+import { assignJerseyNumberForTeam } from './jerseyNumberEngine';
+import { createInitialLeagueRecordsState } from './recordsEngine';
 import {
   createStructuredPickObligation,
   formatPickTransferLabel,
@@ -822,11 +824,30 @@ export function applyDraftNightTrade(params: {
   if (userTeam.starterIds) userTeam.starterIds = userTeam.starterIds.filter((id) => !userOutSet.has(id));
   if (partnerTeam.starterIds) partnerTeam.starterIds = partnerTeam.starterIds.filter((id) => !partnerOutSet.has(id));
 
-  userTeam.players.push(...partnerOutPlayers);
-  partnerTeam.players.push(...userOutPlayers);
+  const baseRec = createInitialLeagueRecordsState();
+  for (const p of partnerOutPlayers) {
+    p.jerseyNumber = assignJerseyNumberForTeam({
+      player: p,
+      teamId: userTeam.id,
+      existingRoster: userTeam.players,
+      leagueRecords: baseRec,
+    }).jerseyNumber;
+    userTeam.players.push(p);
+  }
+  for (const p of userOutPlayers) {
+    p.jerseyNumber = assignJerseyNumberForTeam({
+      player: p,
+      teamId: partnerTeam.id,
+      existingRoster: partnerTeam.players,
+      leagueRecords: baseRec,
+    }).jerseyNumber;
+    partnerTeam.players.push(p);
+  }
 
-  userTeam.payroll = userTeam.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
-  partnerTeam.payroll = partnerTeam.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0);
+  userTeam.payroll =
+    userTeam.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0) + (userTeam.deadCap ?? 0);
+  partnerTeam.payroll =
+    partnerTeam.players.filter((p) => !p.isTwoWay).reduce((a, p) => a + p.salary, 0) + (partnerTeam.deadCap ?? 0);
   userTeam.teamOvr = computeTeamOvr(userTeam.players);
   partnerTeam.teamOvr = computeTeamOvr(partnerTeam.players);
 
