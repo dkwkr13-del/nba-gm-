@@ -93,6 +93,27 @@ function bioLine(p) {
   const ch = (B && B.grew >= 1 ? `<div class="small mt-4">키 변화: 처음보다 +${B.grew.toFixed(1)}cm${p.bPos && p.bPos !== posP(p) ? ` · 경기 포지션 ${p.bPos}` : ''}</div>` : '') + (p.bChg && G && p.bChg.y === G.year ? `<div class="small mt-4">이번 시즌 몸 관리: ${BIO_CHG_KO[p.bChg.k]}(${p.bChg.kg > 0 ? '+' : ''}${p.bChg.kg}kg)</div>` : '');
   return tag + ch + `<div class="kv small mt-8"><span>생년월일</span><b>${bdKo(b)} (만 ${ageNow(p)}세)${est}</b><span>키 · 몸무게</span><b>${B ? B.ht + 'cm' : '-'} · ${B && B.wt ? B.wt + 'kg' : '-'}</b><span>윙스팬</span><b>${ws}</b></div>`;
 }
+/* ═══ 역할·체격 가치 프리미엄(2026-12-19, 사용자: "신체조건은 오버롤에만 영향이 없는 거지 선수 가치 매기는 데에는 플러스 요소") ═══
+   OVR·추정·잠재·아키타입은 그대로, 트레이드 가치(tradeValue)·FA 시장가(marketOffer)·AI 평가(aiVal)·AI 드래프트 보드에만 'OVR 환산 점수'로 더한다.
+   크기 = 실제 2026-27 베테랑 계약 184명(24~32세, 연봉 $3M+)의 연봉을 엔진 시장가 함수로 거꾸로 푼 'OVR' − 기록 추정 OVR(est) 잔차, 아키타입군 평균(기타 군 +1.14 대비), n/(n+20) 수축:
+     3&D 윙(37명) +0.79 → +0.5 · 수비형 빅윙(11명) +0.72 → +0.3 · 스트레치 빅(8명) +1.71 → +0.5 · 림 프로텍터(29명) −1.51 → −0.9(기록 추정이 이미 빅맨 박스 기록을 후하게 쳐서 시장은 그만큼 덜 낸다).
+     윙 길이: 3&D·빅윙 40명에서 길이((키+윙스팬)/2) 10cm당 잔차 +2.26 → +1.5(수축), ±2 한도. 가드·빅은 길이와 잔차 관계가 0에 가까워(전체 −0.37) 넣지 않는다.
+   팀마다(AI 평가·드래프트): 우승 도전 팀은 24세 이상 역할 선수 프리미엄 ×1.3, 리빌딩 팀은 24세 이하 긴 윙의 길이 몫 ×1.3, 주전 10명 안에 같은 군이 3명 이상이면 ×0.5. */
+const VP_CLS = { '3D': ['AS-01', 'RP-01', 'RP-06', 'AS-16', 'AS-12', 'RP-11'], BIGW: ['AS-10', 'AS-05', 'RP-04', 'SS-15', 'AS-04'], RIM: ['AS-09', 'RP-10', 'AS-19', 'SS-11', 'AS-13'], STR: ['AS-03', 'RP-12'] };
+const VP_ADD = { '3D': .5, BIGW: .3, STR: .5, RIM: -.9 }, VP_LEN = .15;   /* VP_LEN: 길이 1cm당 */
+const vpCls = a => { for (const k in VP_CLS) if (VP_CLS[k].includes(a)) return k; return null; };
+function valPremParts(p) {
+  const c = vpCls(p.arch), base = c ? VP_ADD[c] : 0; let len = 0;
+  if (c === '3D' || c === 'BIGW') { const B = bodyOf(p), n = { PG: 1, SG: 2, SF: 3, PF: 4, C: 5 }[posP(p)] || 3; if (B) len = clamp(((B.ht + B.ws) / 2 - (typeof PX_POS_L !== 'undefined' ? PX_POS_L[n] : 205.9)) * VP_LEN, -2, 2); }
+  return { c, base, len };
+}
+const valPrem = p => { if (!p || !p.arch) return 0; const v = valPremParts(p); return v.base + v.len; };
+function valPremTeam(t, p) {
+  if (!p || !p.arch || t == null) return valPrem(p); const v = valPremParts(p); if (!v.c) return 0; const m = typeof teamMode === 'function' ? teamMode(t) : null;
+  let b = v.base, l = v.len; if (m === 'contend' && p.age >= 24 && b > 0) b *= 1.3; if (m === 'rebuild' && p.age <= 24 && l > 0) l *= 1.3;
+  const R = (G.teams[t] || []).filter(q => q !== p).sort((a, b2) => b2.est - a.est).slice(0, 10); if (R.filter(q => vpCls(q.arch) === v.c).length >= 3) { b *= .5; l *= .5; }
+  return b + l;
+}
 /* 실제 선수 시즌별 정규시즌 기록·수상(realhist.js, 화면 전용 — 능력치·경기 결과에 쓰지 않는다) */
 const RH_AW = [['ring', '우승'], ['fmvp', '파이널 MVP'], ['mvp', 'MVP'], ['dpoy', '올해의 수비수'], ['roy', '신인왕'], ['smoy', '식스맨'], ['mip', '기량발전상'], ['clutch', '클러치 선수'], ['scor', '득점왕'], ['as', '올스타']];
 const rhSeason = y => `${y - 1}-${String(y).slice(2)}`;

@@ -25,7 +25,7 @@ function aiVal0(t, p, mo) {
   if (isRight(p) && typeof stashVal === 'function') return stashVal(t, p, mo);   /* 해외 스태시 권리: 원 지명 순번 가치의 20~50% */
   const est = freshRight(p) && typeof aiView === 'function' ? aiView(t, p).est : p.est;   /* 드래프트 당일 방금 지명된 선수: 우리 스카우트 추정이 아니라 그 팀 자체 관측 */
   if (typeof AIPL_ON !== 'undefined' && AIPL_ON && typeof aiValPl === 'function') return aiValPl(t, p, est, mo);   /* 구단 계획·성장·부상 이력 반영(aiplan.js) */
-  const base = tradeValue(Object.assign({}, p, { ovr: est, peak: est + Math.max(0, 24 - p.age) * 1.2 }), G.year), m = mo || teamMode(t); let v = base;
+  const base = tradeValue(Object.assign({}, p, { ovr: est, peak: est + Math.max(0, 24 - p.age) * 1.2, _vp: typeof valPremTeam === 'function' ? valPremTeam(t, p) : 0 }), G.year), m = mo || teamMode(t); let v = base;
   if (m === 'rebuild') { if (p.age <= 24) v += Math.max(0, base) * .25 + 2; if (p.age >= 30) v -= Math.max(0, base) * .4; }
   else if (m === 'contend') { if (est >= 74 && p.age >= 26) v += Math.max(0, base) * .2 + 1.5; if (p.age <= 22 && est < 70) v -= 1.5; }
   return v;

@@ -435,7 +435,7 @@ function marketEst(p, t) {
    조금 내려와도 맥스를 받는다(2023~25: 빌·조지·하든·카와이 31~33세 맥스). 29~34세이고 커리어 최고가 88 이상이면 최고와의 차이의 절반(최대 +3)을 몸값 추정에 더한다 */
 const repBump = p => p.age >= 29 && p.age <= 34 && (p.maxOvr || 0) >= 88 ? clamp(((p.maxOvr || 0) - p.ovr) * .5, 0, 3) : 0;
 function marketOffer(p, t, bubble = 0) {
-  let est = p.ovr + repBump(p) + gauss(0, 1.4) + bubble + (rnd() < .10 ? uni(2, 5) : 0);
+  let est = p.ovr + repBump(p) + gauss(0, 1.4) + bubble + (rnd() < .10 ? uni(2, 5) : 0) + (typeof valPrem === 'function' ? valPrem(p) : 0);   /* 역할·체격 프리미엄(bio.js) */
   let yrs = p.age <= 27 ? pick([4, 5]) : p.age <= 31 ? pick([3, 4]) : pick([1, 2]); if (est < 73) yrs = Math.min(yrs, 2);
   let o = est, num = 0, den = 0;
   for (let k = 0; k < yrs; k++) { num += FV(o) * Math.pow(P.GROW, k) * Math.pow(.92, k); den += Math.pow(1.05, k) * Math.pow(.92, k); o += driftExp(p.age + k); }
@@ -454,7 +454,7 @@ function r2Contract(p, y0) { p.sched = Array(p.years).fill(p.sal); p.opt = p.yea
 const TVW = [[86, 41], [88, 52], [90, 60], [93, 72], [96, 86], [99, 100]];
 const tvWorth = (p, t, o) => { if (o < 86) return value(p, t, o); const c = Math.min(o, 99); return Math.exp(interp(TVW.map(([a, v]) => [a, Math.log(v)]), c)) * price(t) * Math.pow(p.avail, .9); };
 function tradeValue(p, t = G.year) {
-  let tv = 0, o = p.ovr;
+  let tv = 0, o = p.ovr + (p._vp != null ? p._vp : typeof valPrem === 'function' ? valPrem(p) : 0);   /* 역할·체격 가치 프리미엄(bio.js, OVR 환산 — OVR 자체는 그대로) */
   /* 나이 곡선: 25세 이하 +1.5(성장 몫은 아래 정점 가산과 함께), 26세부터는 계약 산정과 같은 기대 변화(driftExp — 30세 −0.5 · 33세 −1.3 · 35세 −2.3). 예전 30세부터 일률 −2는 30대 초반 스타 장기 계약을 크게 깎았다 */
   for (let k = 0; k < Math.max(1, p.years); k++) { tv += (tvWorth(p, t + k, o) - p.sal * Math.pow(1.05, k)) * Math.pow(.9, k); o += (p.age + k <= 25 ? 1.5 : driftExp(p.age + k)); }
   if (p.age <= 23) tv += Math.max(0, p.peak - p.ovr) * 1.5;
@@ -857,7 +857,7 @@ function boxRec(S, t, act, lines) {   /* 박스 한 줄씩 시즌(p.ss)·플레�
    난수: 경기마다 주 난수 1회로 시드를 받아 엔진 전용 난수(mulberry32)를 쓴다 — 경기 안의 난수 사용량이 바뀌어도 시즌 난수열(부상 등)은 경기 수만큼만 움직인다.
    보정값 출처: 리그 평균(B-Ref 2025-26 정규·2026 플레이오프 팀 경기당, boxaudit 표), 구역별 2점 성공률(설계 추정 — NBA 슛 거리별 리그 평균 근사),
    수비·OVR·숨은 기여·클러치 강도는 여러 시드 장기 시뮬레이션의 팀 승수 분포·실제 선수 기록 비율로 맞춘 설계값(측정은 룰_경기엔진 [ENG-PX]). */
-const PX = { szL: .139, szW: .070, pace: 98.2, poPace: 93.8, poTo: 1.035, poStl: .86, poEff: .915, poAst: .9, poNs: .12, Z: [.655, .44, .425], ns: .087, tmReb: .115, stl: .58, kP: .08, kI: .08, kH: .003, kO: .005, kE: .03, kTo: .5, kC: .3, kOff: -.048, k3: .05, kT: .25, kHv: 1.6, kOr: 1, kB: .9, kL: .06, lgStl: 8, lgAst: 78, ftOr: .5, eR: 1.25, eA: 1.25,
+const PX = { szL: .139, szW: .070, pace: 98.2, poPace: 93.8, poTo: 1.035, poStl: .86, poEff: .915, poAst: .9, poNs: .12, Z: [.655, .44, .425], ns: .087, tmReb: .115, stl: .58, kP: .08, kI: .08, kH: .003, kO: .005, kE: .03, kTo: .5, kC: .3, kOff: -.058, k3: .05, kT: .25, kHv: 1.6, kOr: 1, kB: .9, kL: .06, lgStl: 8, lgAst: 78, ftOr: .5, eR: 1.25, eA: 1.25,
   kq: .65, f3: .2, a1: [.105, .05, .017, .004], trS: .6, trD: .28, trO: .03, trT: 4, trQ: 1.2, tr3: .8, trR: 1.8, trE: .25, trDf: .5, hcL: 1.08, kTv: 1.06, hc3: 1.02, hcR: .63,
   mWp: .45, mWi: .3, hpB: .22, hpK: .05, hpS: .03, koB: .38, koS: .08, koE: .15, hlE: .35, nhE: .07, hlB: 1.5, nhB: .95, ct: .055, ctE: .15, ctO: .03, kSp: .05, rS: .05, sc3: .35, asK: .95, asP: .85, e3: .75,
   xsT: 1, xsK: 2, xsM: .45, xsD: 4, xsL: .35, xsB: .05, xsP: .3, hcM: 1.12,
@@ -1731,6 +1731,27 @@ function bioLine(p) {
   const tag = p.body && (p.body.mut || p.body.brk) && typeof CMB_MUT_KO !== 'undefined' ? `<div class="small gold mt-4">스카우트 메모: ${p.body.mut ? CMB_MUT_KO[p.body.mut] : CMB_BRK_KO[p.body.brk]}</div>` : '';
   const ch = (B && B.grew >= 1 ? `<div class="small mt-4">키 변화: 처음보다 +${B.grew.toFixed(1)}cm${p.bPos && p.bPos !== posP(p) ? ` · 경기 포지션 ${p.bPos}` : ''}</div>` : '') + (p.bChg && G && p.bChg.y === G.year ? `<div class="small mt-4">이번 시즌 몸 관리: ${BIO_CHG_KO[p.bChg.k]}(${p.bChg.kg > 0 ? '+' : ''}${p.bChg.kg}kg)</div>` : '');
   return tag + ch + `<div class="kv small mt-8"><span>생년월일</span><b>${bdKo(b)} (만 ${ageNow(p)}세)${est}</b><span>키 · 몸무게</span><b>${B ? B.ht + 'cm' : '-'} · ${B && B.wt ? B.wt + 'kg' : '-'}</b><span>윙스팬</span><b>${ws}</b></div>`;
+}
+/* ═══ 역할·체격 가치 프리미엄(2026-12-19, 사용자: "신체조건은 오버롤에만 영향이 없는 거지 선수 가치 매기는 데에는 플러스 요소") ═══
+   OVR·추정·잠재·아키타입은 그대로, 트레이드 가치(tradeValue)·FA 시장가(marketOffer)·AI 평가(aiVal)·AI 드래프트 보드에만 'OVR 환산 점수'로 더한다.
+   크기 = 실제 2026-27 베테랑 계약 184명(24~32세, 연봉 $3M+)의 연봉을 엔진 시장가 함수로 거꾸로 푼 'OVR' − 기록 추정 OVR(est) 잔차, 아키타입군 평균(기타 군 +1.14 대비), n/(n+20) 수축:
+     3&D 윙(37명) +0.79 → +0.5 · 수비형 빅윙(11명) +0.72 → +0.3 · 스트레치 빅(8명) +1.71 → +0.5 · 림 프로텍터(29명) −1.51 → −0.9(기록 추정이 이미 빅맨 박스 기록을 후하게 쳐서 시장은 그만큼 덜 낸다).
+     윙 길이: 3&D·빅윙 40명에서 길이((키+윙스팬)/2) 10cm당 잔차 +2.26 → +1.5(수축), ±2 한도. 가드·빅은 길이와 잔차 관계가 0에 가까워(전체 −0.37) 넣지 않는다.
+   팀마다(AI 평가·드래프트): 우승 도전 팀은 24세 이상 역할 선수 프리미엄 ×1.3, 리빌딩 팀은 24세 이하 긴 윙의 길이 몫 ×1.3, 주전 10명 안에 같은 군이 3명 이상이면 ×0.5. */
+const VP_CLS = { '3D': ['AS-01', 'RP-01', 'RP-06', 'AS-16', 'AS-12', 'RP-11'], BIGW: ['AS-10', 'AS-05', 'RP-04', 'SS-15', 'AS-04'], RIM: ['AS-09', 'RP-10', 'AS-19', 'SS-11', 'AS-13'], STR: ['AS-03', 'RP-12'] };
+const VP_ADD = { '3D': .5, BIGW: .3, STR: .5, RIM: -.9 }, VP_LEN = .15;   /* VP_LEN: 길이 1cm당 */
+const vpCls = a => { for (const k in VP_CLS) if (VP_CLS[k].includes(a)) return k; return null; };
+function valPremParts(p) {
+  const c = vpCls(p.arch), base = c ? VP_ADD[c] : 0; let len = 0;
+  if (c === '3D' || c === 'BIGW') { const B = bodyOf(p), n = { PG: 1, SG: 2, SF: 3, PF: 4, C: 5 }[posP(p)] || 3; if (B) len = clamp(((B.ht + B.ws) / 2 - (typeof PX_POS_L !== 'undefined' ? PX_POS_L[n] : 205.9)) * VP_LEN, -2, 2); }
+  return { c, base, len };
+}
+const valPrem = p => { if (!p || !p.arch) return 0; const v = valPremParts(p); return v.base + v.len; };
+function valPremTeam(t, p) {
+  if (!p || !p.arch || t == null) return valPrem(p); const v = valPremParts(p); if (!v.c) return 0; const m = typeof teamMode === 'function' ? teamMode(t) : null;
+  let b = v.base, l = v.len; if (m === 'contend' && p.age >= 24 && b > 0) b *= 1.3; if (m === 'rebuild' && p.age <= 24 && l > 0) l *= 1.3;
+  const R = (G.teams[t] || []).filter(q => q !== p).sort((a, b2) => b2.est - a.est).slice(0, 10); if (R.filter(q => vpCls(q.arch) === v.c).length >= 3) { b *= .5; l *= .5; }
+  return b + l;
 }
 /* 실제 선수 시즌별 정규시즌 기록·수상(realhist.js, 화면 전용 — 능력치·경기 결과에 쓰지 않는다) */
 const RH_AW = [['ring', '우승'], ['fmvp', '파이널 MVP'], ['mvp', 'MVP'], ['dpoy', '올해의 수비수'], ['roy', '신인왕'], ['smoy', '식스맨'], ['mip', '기량발전상'], ['clutch', '클러치 선수'], ['scor', '득점왕'], ['as', '올스타']];
@@ -2765,7 +2786,7 @@ function aiVal0(t, p, mo) {
   if (isRight(p) && typeof stashVal === 'function') return stashVal(t, p, mo);   /* 해외 스태시 권리: 원 지명 순번 가치의 20~50% */
   const est = freshRight(p) && typeof aiView === 'function' ? aiView(t, p).est : p.est;   /* 드래프트 당일 방금 지명된 선수: 우리 스카우트 추정이 아니라 그 팀 자체 관측 */
   if (typeof AIPL_ON !== 'undefined' && AIPL_ON && typeof aiValPl === 'function') return aiValPl(t, p, est, mo);   /* 구단 계획·성장·부상 이력 반영(aiplan.js) */
-  const base = tradeValue(Object.assign({}, p, { ovr: est, peak: est + Math.max(0, 24 - p.age) * 1.2 }), G.year), m = mo || teamMode(t); let v = base;
+  const base = tradeValue(Object.assign({}, p, { ovr: est, peak: est + Math.max(0, 24 - p.age) * 1.2, _vp: typeof valPremTeam === 'function' ? valPremTeam(t, p) : 0 }), G.year), m = mo || teamMode(t); let v = base;
   if (m === 'rebuild') { if (p.age <= 24) v += Math.max(0, base) * .25 + 2; if (p.age >= 30) v -= Math.max(0, base) * .4; }
   else if (m === 'contend') { if (est >= 74 && p.age >= 26) v += Math.max(0, base) * .2 + 1.5; if (p.age <= 22 && est < 70) v -= 1.5; }
   return v;
@@ -3890,7 +3911,7 @@ function plTrend(p, base) {
   return p.age >= 28 ? (d < 0 ? pb * d * .3 : 0) : p.age <= 25 && d > 0 ? pb * d * .25 : 0;
 }
 function aiValPl(t, p, est, mo) {
-  const W = plW(t, mo), g = plGrowth(t, p, est), base = tradeValue(Object.assign({}, p, { ovr: est, peak: est, avail: plAvail(p) }), G.year) + g * 1.5 * PL_GW * W.gr, pb = Math.max(0, base); let v = base;
+  const W = plW(t, mo), g = plGrowth(t, p, est), base = tradeValue(Object.assign({}, p, { ovr: est, peak: est, avail: plAvail(p), _vp: typeof valPremTeam === 'function' ? valPremTeam(t, p) : 0 }), G.year) + g * 1.5 * PL_GW * W.gr, pb = Math.max(0, base); let v = base;
   if (p.age <= 24) v += pb * W.yb + W.ya;
   if (p.age >= 30) v -= pb * W.om;
   if (est >= 74 && p.age >= 26) v += pb * W.vb + W.va;
@@ -5361,7 +5382,8 @@ function aiBoardScore(t, p, salt) {
   const ch = draftChemTerm(t, p);
   const med = typeof cmbAIPenalty === 'function' ? cmbAIPenalty(t, p) : 0;   // 공개 메디컬 소견 × 팀 위험 회피(combine.js)
   const smk = typeof smkBonus === 'function' ? smkBonus(t, p) : 0;   // 우리 연막을 믿은 앞 순번 구단(smoke.js)
-  return { sc: bpa + np * needW * 1.1 + nrmH('dday', salt, t, p.id) * .5 + ch + med + smk, bpa, np, fit, needW, ch };
+  const vp = typeof valPremTeam === 'function' ? valPremTeam(t, p) * .5 : 0;   /* 역할·체격 프리미엄 절반(유망주는 역할이 아직 불확실) */
+  return { sc: bpa + np * needW * 1.1 + nrmH('dday', salt, t, p.id) * .5 + ch + med + smk + vp, bpa, np, fit, needW, ch };
 }
 /* 케미·성격 고려(aichem.js 재사용): 그 팀의 로테이션과 맞는지(−3~+2.5점)를 지명 점수에 더한다. 신인은 성격을 덜 알기에 반영을 줄인다(스카우팅 투자가 큰 팀일수록 더 본다).
    신인의 추정 OVR은 우리 스카우트 값이 아니라 그 팀 자체 관측(aiView)을 쓴다(N11). 반환은 지명 점수에 더할 값(−1.5~+1.3). 난수 미사용. */

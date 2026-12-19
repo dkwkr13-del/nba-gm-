@@ -22,7 +22,7 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('S3', rs.length && ro.length && m(rs) > m(ro), `1년 짧은 제안의 요구 상승: 안정 중시 ×${m(rs).toFixed(3)} · 우승 중시 ×${m(ro).toFixed(3)}`); }
     // S4 선수 옵션을 원한 선수: 옵션 없는 제안엔 더 요구하고, 역제안에 선수 옵션을 붙인다
     { const L = all.filter(p => negAsk(p, 'fa').opt === 'PO').slice(0, 20); let up = 0, po = 0, n = 0;
-      for (const p of L) { const a = negAsk(p, 'fa'), T0 = negTerms(a.sal, a.yrs, 'PO', 0), T1 = negTerms(a.sal, a.yrs, '', 0); { const n1 = negNeed(p, 'fa', T1), n0 = negNeed(p, 'fa', T0); if (n1 > n0 || (n1 === n0 && n0 >= maxFor(p) - 1e-9)) up++; }
+      for (const p of L) { const a = negAsk(p, 'fa'), T0 = negTerms(a.sal, a.yrs, 'PO', 0), T1 = negTerms(a.sal, a.yrs, '', 0); { const n1 = negNeed(p, 'fa', T1), n0 = negNeed(p, 'fa', T0); if (n1 > n0 || (n1 === n0 && (n0 >= maxFor(p) - 1e-9 || n0 <= minHit(p, G.year, a.yrs) + 1e-9))) up++;   /* 맥스·최저 연봉에 걸리면 같다 */ }
         const ev = negEval(p, 'fa', negTerms(negNeed(p, 'fa', T1) * .92, a.yrs, '', 0)); if (ev.res === 'counter') { n++; if (ev.ct.opt === 'PO') po++; } delete p.negC; }
       ok('S4', L.length && up === L.length && (!n || po === n), `대상 ${L.length}명 · 옵션 빠지면 더 요구 ${up} · 역제안 ${n}건 중 선수 옵션 ${po}`); }
     // S5 대리인 말: 성향을 말로만(숫자·숨은 값 없음), 주 난수열 미사용

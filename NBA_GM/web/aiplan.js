@@ -125,7 +125,7 @@ function plTrend(p, base) {
   return p.age >= 28 ? (d < 0 ? pb * d * .3 : 0) : p.age <= 25 && d > 0 ? pb * d * .25 : 0;
 }
 function aiValPl(t, p, est, mo) {
-  const W = plW(t, mo), g = plGrowth(t, p, est), base = tradeValue(Object.assign({}, p, { ovr: est, peak: est, avail: plAvail(p) }), G.year) + g * 1.5 * PL_GW * W.gr, pb = Math.max(0, base); let v = base;
+  const W = plW(t, mo), g = plGrowth(t, p, est), base = tradeValue(Object.assign({}, p, { ovr: est, peak: est, avail: plAvail(p), _vp: typeof valPremTeam === 'function' ? valPremTeam(t, p) : 0 }), G.year) + g * 1.5 * PL_GW * W.gr, pb = Math.max(0, base); let v = base;
   if (p.age <= 24) v += pb * W.yb + W.ya;
   if (p.age >= 30) v -= pb * W.om;
   if (est >= 74 && p.age >= 26) v += pb * W.vb + W.va;

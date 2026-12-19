@@ -427,7 +427,7 @@ function marketEst(p, t) {
    조금 내려와도 맥스를 받는다(2023~25: 빌·조지·하든·카와이 31~33세 맥스). 29~34세이고 커리어 최고가 88 이상이면 최고와의 차이의 절반(최대 +3)을 몸값 추정에 더한다 */
 const repBump = p => p.age >= 29 && p.age <= 34 && (p.maxOvr || 0) >= 88 ? clamp(((p.maxOvr || 0) - p.ovr) * .5, 0, 3) : 0;
 function marketOffer(p, t, bubble = 0) {
-  let est = p.ovr + repBump(p) + gauss(0, 1.4) + bubble + (rnd() < .10 ? uni(2, 5) : 0);
+  let est = p.ovr + repBump(p) + gauss(0, 1.4) + bubble + (rnd() < .10 ? uni(2, 5) : 0) + (typeof valPrem === 'function' ? valPrem(p) : 0);   /* 역할·체격 프리미엄(bio.js) */
   let yrs = p.age <= 27 ? pick([4, 5]) : p.age <= 31 ? pick([3, 4]) : pick([1, 2]); if (est < 73) yrs = Math.min(yrs, 2);
   let o = est, num = 0, den = 0;
   for (let k = 0; k < yrs; k++) { num += FV(o) * Math.pow(P.GROW, k) * Math.pow(.92, k); den += Math.pow(1.05, k) * Math.pow(.92, k); o += driftExp(p.age + k); }
@@ -446,7 +446,7 @@ function r2Contract(p, y0) { p.sched = Array(p.years).fill(p.sal); p.opt = p.yea
 const TVW = [[86, 41], [88, 52], [90, 60], [93, 72], [96, 86], [99, 100]];
 const tvWorth = (p, t, o) => { if (o < 86) return value(p, t, o); const c = Math.min(o, 99); return Math.exp(interp(TVW.map(([a, v]) => [a, Math.log(v)]), c)) * price(t) * Math.pow(p.avail, .9); };
 function tradeValue(p, t = G.year) {
-  let tv = 0, o = p.ovr;
+  let tv = 0, o = p.ovr + (p._vp != null ? p._vp : typeof valPrem === 'function' ? valPrem(p) : 0);   /* 역할·체격 가치 프리미엄(bio.js, OVR 환산 — OVR 자체는 그대로) */
   /* 나이 곡선: 25세 이하 +1.5(성장 몫은 아래 정점 가산과 함께), 26세부터는 계약 산정과 같은 기대 변화(driftExp — 30세 −0.5 · 33세 −1.3 · 35세 −2.3). 예전 30세부터 일률 −2는 30대 초반 스타 장기 계약을 크게 깎았다 */
   for (let k = 0; k < Math.max(1, p.years); k++) { tv += (tvWorth(p, t + k, o) - p.sal * Math.pow(1.05, k)) * Math.pow(.9, k); o += (p.age + k <= 25 ? 1.5 : driftExp(p.age + k)); }
   if (p.age <= 23) tv += Math.max(0, p.peak - p.ovr) * 1.5;
@@ -849,7 +849,7 @@ function boxRec(S, t, act, lines) {   /* 박스 한 줄씩 시즌(p.ss)·플레�
    난수: 경기마다 주 난수 1회로 시드를 받아 엔진 전용 난수(mulberry32)를 쓴다 — 경기 안의 난수 사용량이 바뀌어도 시즌 난수열(부상 등)은 경기 수만큼만 움직인다.
    보정값 출처: 리그 평균(B-Ref 2025-26 정규·2026 플레이오프 팀 경기당, boxaudit 표), 구역별 2점 성공률(설계 추정 — NBA 슛 거리별 리그 평균 근사),
    수비·OVR·숨은 기여·클러치 강도는 여러 시드 장기 시뮬레이션의 팀 승수 분포·실제 선수 기록 비율로 맞춘 설계값(측정은 룰_경기엔진 [ENG-PX]). */
-const PX = { szL: .139, szW: .070, pace: 98.2, poPace: 93.8, poTo: 1.035, poStl: .86, poEff: .915, poAst: .9, poNs: .12, Z: [.655, .44, .425], ns: .087, tmReb: .115, stl: .58, kP: .08, kI: .08, kH: .003, kO: .005, kE: .03, kTo: .5, kC: .3, kOff: -.048, k3: .05, kT: .25, kHv: 1.6, kOr: 1, kB: .9, kL: .06, lgStl: 8, lgAst: 78, ftOr: .5, eR: 1.25, eA: 1.25,
+const PX = { szL: .139, szW: .070, pace: 98.2, poPace: 93.8, poTo: 1.035, poStl: .86, poEff: .915, poAst: .9, poNs: .12, Z: [.655, .44, .425], ns: .087, tmReb: .115, stl: .58, kP: .08, kI: .08, kH: .003, kO: .005, kE: .03, kTo: .5, kC: .3, kOff: -.058, k3: .05, kT: .25, kHv: 1.6, kOr: 1, kB: .9, kL: .06, lgStl: 8, lgAst: 78, ftOr: .5, eR: 1.25, eA: 1.25,
   kq: .65, f3: .2, a1: [.105, .05, .017, .004], trS: .6, trD: .28, trO: .03, trT: 4, trQ: 1.2, tr3: .8, trR: 1.8, trE: .25, trDf: .5, hcL: 1.08, kTv: 1.06, hc3: 1.02, hcR: .63,
   mWp: .45, mWi: .3, hpB: .22, hpK: .05, hpS: .03, koB: .38, koS: .08, koE: .15, hlE: .35, nhE: .07, hlB: 1.5, nhB: .95, ct: .055, ctE: .15, ctO: .03, kSp: .05, rS: .05, sc3: .35, asK: .95, asP: .85, e3: .75,
   xsT: 1, xsK: 2, xsM: .45, xsD: 4, xsL: .35, xsB: .05, xsP: .3, hcM: 1.12,
