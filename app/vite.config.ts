@@ -22,16 +22,24 @@ export default defineConfig({
               test: /src[\\/]data[\\/]leagueData\.json/,
             },
             {
-              name: 'engine-core',
-              test: /src[\\/]engine[\\/](matchEngine|liveMatchEngine|playoffs|playoffTacticsEngine|schedule|nbaCupEngine|allStarEngine|awardsEngine|recordsEngine|progressionEngine|medicalEngine|advancedAnalyticsEngine|leagueBalanceAuditEngine)\.ts/,
+              name: 'core-match',
+              test: /src[\\/]core[\\/]match[\\/]/,
             },
             {
-              name: 'engine-frontoffice',
-              test: /src[\\/]engine[\\/](tradeEngine|aiTradeEngine|deadlineMarketEngine|gmTendencyEngine|freeAgencyEngine|contractEngine|draftTradeEngine|scoutingEngine|offseasonEngine|expansionEngine|businessEngine|frontOfficeEngine|gmCareerEngine|commissionerEngine|settingsEngine|analyticsDevEngine)\.ts/,
+              name: 'core-cba',
+              test: /src[\\/]core[\\/]cba[\\/]/,
             },
             {
-              name: 'engine-media',
-              test: /src[\\/]engine[\\/](newsEngine|narrativeEngine|inboxEngine)\.ts/,
+              name: 'core-ai',
+              test: /src[\\/]core[\\/]ai[\\/]/,
+            },
+            {
+              name: 'core-schedule-draft',
+              test: /src[\\/]core[\\/]schedule-draft[\\/]/,
+            },
+            {
+              name: 'core-analytics',
+              test: /src[\\/]core[\\/]analytics[\\/]/,
             },
           ],
         },

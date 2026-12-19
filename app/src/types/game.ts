@@ -3142,13 +3142,13 @@ export interface PersistedGameSnapshot {
     agentNetwork?: AgentNetworkState | null;
     savedCapPlanScenarios?: SavedCapPlanBookmark[];
     /** Phase 37-C: D-Day 48시간 트레이드 데드라인 워룸 세이브 영속화 */
-    deadlineCountdown?: import('../engine/ai/deadlineCountdownEngine').DeadlineCountdownState | null;
+    deadlineCountdown?: import('./domains').DeadlineCountdownState | null;
     /** Phase 38-A: 리그 루머 보드 · 에이전트 백채널 · 탬퍼링 리스크 세이브 영속화 */
-    rumorBackchannel?: import('../engine/ai/rumorBackchannelEngine').RumorBackchannelState | null;
+    rumorBackchannel?: import('./domains').RumorBackchannelState | null;
     /** Phase 38-B: 트레이닝 캠프 2K 스킬·뱃지 워크아웃 랩 & 멘토링 케미스트리 세이브 영속화 */
-    trainingCampLab?: import('../engine/cba/trainingCampLabEngine').TrainingCampLabState | null;
+    trainingCampLab?: import('./domains').TrainingCampLabState | null;
     /** Phase 39-A: NBA 구단주 이사회(Board of Governors) 규정 개정 투표 & 리그 룰 진화 세이브 영속화 */
-    boardOfGovernors?: import('../engine/ai/boardOfGovernorsEngine').BoardOfGovernorsState | null;
+    boardOfGovernors?: import('./domains').BoardOfGovernorsState | null;
   };
 }
 
