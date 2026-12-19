@@ -68,6 +68,7 @@ const { chromium } = require('playwright'); const path = require('path');
     // K11 휴식: 경질 → 한 시즌 쉬기(사용자 구단 없음) → 세계 진행(드래프트·시즌·우승·AI 정산) → 시즌 종료 직후 다시 시장 → 취임 후 정상 진행
     { fresh(); G.metrics.owner = -100; endSeason(); const ch0 = G.champs.length, y0 = G.year; const r = careerRest(), nul = G.user === null; const ran = careerRestRun();
       const ai = G.fin.ai[u0], rost = [...Array(30).keys()].every(t => (n => n >= 13 && n <= 15)(G.teams[t].filter(p => !p.hship).length))   /* 플레이오프 하드십(시즌 끝까지 임시 계약)은 7월 만료 전까지 15인 밖 */;
+      if (typeof CompressionStream === 'undefined') localStorage.removeItem('nbagm_1');   /* 테스트 브라우저(jsdom)는 압축이 없어 세이브가 원문(~2.5MB)으로 저장된다 — 두 슬롯이면 5M 한도를 넘음(실제 브라우저는 gzip ~0.9MB) */
       const sv = await saveSlot(6), svm = SAVE_RES && SAVE_RES.msg, ld = await loadSlot(6); if (!G.career.offers.some(o => o.st === 'open')) { if (!G.career.vac.length) G.career.vac.push((u0 + 3) % 30); G.career.rep = 95; careerOpenMarket('rest'); }
       const o = G.career.offers.find(x => x.st === 'open'), acc = careerAccept(o.t); const d = G.draft; while (d.i < 60) { if (d.seq[d.i] === me()) draftUserPick(d.cls.find(x => !x.drafted).id); else aiPickAt(d.i); } draftFinish();
       let k = 0; while (!(G.phase === 'reg' && G.S.day >= 10) && k++ < 900) { for (const m of G.inbox) if (m.opts && m.st !== 'done') resolve(m.id, m.def); if (!stepOne()) break; }

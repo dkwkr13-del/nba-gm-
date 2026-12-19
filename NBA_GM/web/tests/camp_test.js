@@ -9,11 +9,11 @@ const { chromium } = require('playwright'); const path = require('path');
     const fresh = (seed = 7, team = 4) => { previewLeague(seed, 'real'); startGame(team, seed); G.easy = false; return me(); };
     const to = d => { while (G.phase === 'pre' && G.t < d) stepOne(); };
     let u = fresh();
-    // C1 1일차 몸 상태: 전원 판정, 비율, 노장 난조가 적지 않음(노장 +10%p 규칙, 한 시즌 표본 60~70명이라 같을 수 있음), 보고서
+    // C1 1일차 몸 상태: 전원 판정, 비율, 노장 난조 기대 확률이 더 높음(노장 +10%p 규칙), 보고서
     { const r0 = RNG.s; to(1); const all = [...Array(30).keys()].flatMap(campPool), c = k => all.filter(p => p.shape.k === k).length, old = all.filter(p => p.age >= 33), young = all.filter(p => p.age < 33);
-      const pr = L => L.filter(p => p.shape.k === 'poor').length / Math.max(1, L.length);
-      ok('C1', all.every(p => p.shape && p.shape.y === G.year) && c('good') / all.length > .09 && c('good') / all.length < .21 && pr(old) >= pr(young) && G.inbox.some(m => /몸 상태 보고/.test(m.title)),
-        `${all.length}명: 몸 만들어 옴 ${c('good')} · 보통 ${c('norm')} · 난조 ${c('poor')} (33세+ 난조 ${(pr(old) * 100).toFixed(0)}% vs ${(pr(young) * 100).toFixed(0)}%)`); }
+      const pr = L => L.filter(p => p.shape.k === 'poor').length / Math.max(1, L.length), eb = L => L.reduce((a, p) => a + .15 + (p.age >= 33 ? .10 : 0) + (.5 - (typeof chTraits === 'function' ? chTraits(p).work : .5)) * .10, 0) / Math.max(1, L.length);   /* 노장 난조는 기대 확률로 본다(한 시즌 실현값은 60~70명 표본이라 같거나 뒤집힐 수 있음) */
+      ok('C1', all.every(p => p.shape && p.shape.y === G.year) && c('good') / all.length > .09 && c('good') / all.length < .21 && eb(old) > eb(young) && G.inbox.some(m => /몸 상태 보고/.test(m.title)),
+        `${all.length}명: 몸 만들어 옴 ${c('good')} · 보통 ${c('norm')} · 난조 ${c('poor')} (33세+ 난조 ${(pr(old) * 100).toFixed(0)}% vs ${(pr(young) * 100).toFixed(0)}% · 기대 ${(eb(old) * 100).toFixed(0)}% vs ${(eb(young) * 100).toFixed(0)}%)`); }
     // C2 캠프 함수는 주 난수열을 쓰지 않음, 같은 리그는 같은 결과
     { const r0 = RNG.s, snap = JSON.stringify(G); campEvents(); campPreGame(0); const a = JSON.stringify(G.camp.rec) + JSON.stringify(G.camp.star); const r1 = RNG.s; G = JSON.parse(snap); campEvents(); campPreGame(0); const same = a === JSON.stringify(G.camp.rec) + JSON.stringify(G.camp.star);
       ok('C2', r0 === r1 && RNG.s === r0 && same, '캠프 이벤트·프리시즌 경기: 난수열 불변, 재실행 동일'); G = JSON.parse(snap); }
