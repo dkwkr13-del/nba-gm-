@@ -107,7 +107,7 @@ const vpCls = a => { for (const k in VP_CLS) if (VP_CLS[k].includes(a)) return k
 function valPremParts(p) {
   const c = vpCls(p.arch), base = c ? VP_ADD[c] : 0; let len = 0;
   if (c === '3D' || c === 'BIGW') { const B = bodyOf(p), n = { PG: 1, SG: 2, SF: 3, PF: 4, C: 5 }[posP(p)] || 3; if (B) len = clamp(((B.ht + B.ws) / 2 - (typeof PX_POS_L !== 'undefined' ? PX_POS_L[n] : 205.9)) * VP_LEN, -2, 2); }
-  const k = p.age >= 24 ? 1 : clamp(.5 + ((p.age || 20) - 20) * .125, .5, 1);   /* 계약 표본이 24~32세라 그보다 어린 선수·유망주는 절반(20세 이하)에서 24세까지 늘린다 */
+  const k = p.draftYear === G.year && !(p.ss && p.ss.g) ? 0 : p.age >= 24 ? 1 : clamp(.5 + ((p.age || 20) - 20) * .125, .5, 1);   /* 올해 막 지명된 신인은 지명 순번 가치 그대로(드래프트 보드에서 이미 체격을 반영) */   /* 계약 표본이 24~32세라 그보다 어린 선수·유망주는 절반(20세 이하)에서 24세까지 늘린다 */
   return { c, base: base * k, len: len * k };
 }
 const valPrem = p => { if (!VP_ON || !p || !p.arch) return 0; const v = valPremParts(p); return v.base + v.len; };
