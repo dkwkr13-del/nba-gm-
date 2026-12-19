@@ -20,7 +20,7 @@ const { chromium } = require('playwright'); const path = require('path');
     const nx = d.seq.findIndex((t, k) => k >= d.i && t === me()), Y = d.cls.filter(p => !p.drafted).sort((a, c) => c.board - a.board)[8];
     const r1 = smkLeak(Y.id), r2 = smkLeak(Y.id), before = [...new Set(d.seq.slice(d.i, nx))].filter(t => t !== me()), bon = before.map(t => smkBonus(t, Y)), after = smkBonus(d.seq[nx + 1] != null ? d.seq[nx + 1] : 0, Y);
     const outd = S2.leak && S2.leak.out;
-    ok('P3', r1.ok && !r2.ok && (outd ? bon.every(v => v === 0) : bon.some(v => v === SMK_BON) && bon.every(v => v === 0 || v === SMK_BON)) && after === 0, `${r1.msg.slice(0, 30)} · 두 번째 ${r2.ok} · 앞 순번 ${before.length}팀 중 반응 ${bon.filter(v => v > 0).length} · 들통 ${!!outd}`);
+    ok('P3', r1.ok && !r2.ok && (outd ? bon.every(v => v === 0) : before.length >= 1 && bon.every((v, k) => v === (hrand('smkb', G.year, before[k], Y.id) < ({ H: .35, M: .5, L: .65 }[typeof teamScoutTier === 'function' ? teamScoutTier(before[k]) : 'M'] || .5) ? SMK_BON : 0)))   /* 구단마다 믿을지는 스카우트 수준별 확률 — 앞 순번이 2팀뿐이면 아무도 안 믿을 수 있어 '하나 이상'이 아니라 팀마다 규칙대로인지 본다(2026-12-19) */ && after === 0, `${r1.msg.slice(0, 30)} · 두 번째 ${r2.ok} · 앞 순번 ${before.length}팀 중 반응 ${bon.filter(v => v > 0).length} · 들통 ${!!outd}`);
     // P4 지명마다 보도 판정, 드래프트 종료 뒤 정리 소식
     while (d.i < 60) { if (d.seq[d.i] === me()) draftUserPick(d.cls.find(x => !x.drafted).id); else aiPickAt(d.i); }
     const judged = S2.R.every(r => r.st === 'hit' || r.st === 'miss'), hits = S2.R.filter(r => r.st === 'hit').length; draftFinish();

@@ -188,7 +188,7 @@ function faUpgrade(why) {
   const ts = Object.keys(G.teams).map(Number).filter(t => t !== G.user).sort((a, b) => (G.wins[a] || 0) - (G.wins[b] || 0));
   /* 내보낼 벤치 끝은 33세 미만만(2026-12-19 전체 테스트: 35세+ 로스터 선수가 실제 15~17명인데 7.8명으로 줄었다 — 실제 구단은 최저 연봉 노장을 리더 몫으로 남긴다) */
   for (let pass = 0; pass < 2; pass++) for (const t of ts) { const R = G.teams[t];   /* 팀마다 두 번까지(2026-12-19: 한 번으로는 개막 때 남은 72+ FA가 55~97명 — 실제 20명 안팎) */
-    const cheap = R.filter(p => !p.tw && !(p.rookie && p.pick && p.pick <= 30) && (p.years || 0) <= 1 && p.sal <= minPay(p, y) * 2 + 1e-9 && !p.ext && p.age < 33).sort((a, b) => a.est - b.est)[0]; if (!cheap) continue;
+    const cheap = R.filter(p => !p.tw && !(p.rookie && p.pick && p.pick <= 30) && ((p.years || 0) <= 1 && p.sal <= minPay(p, y) * 2 + 1e-9 || (p.years || 0) <= 3 && p.sal <= minPay(p, y) * 1.3 + 1e-9) && !p.ext && p.age < 33)   /* 최저 연봉 다년 계약(2라운드 등)도 내보낼 수 있다 — 실제 비보장·최저 계약 웨이브 */.sort((a, b) => a.est - b.est)[0]; if (!cheap) continue;
     const f = G.fa.filter(q => ok(q) && !(typeof rqSignBan === 'function' && rqSignBan(q, t))).sort((a, b) => b.est - a.est)[0]; if (!f || f.est < cheap.est + 2.5) continue; if (typeof hcBlock === 'function' && hcBlock(t, minPay(f, y) + (typeof deadOf === 'function' ? cheap.sal : 0))) continue;   /* 내보낸 선수 연봉은 데드캡으로 남는다 */
     if (typeof cutPlayer === 'function') cutPlayer(t, cheap, { kind: 'cut' }); else continue;
     G.fa.splice(G.fa.indexOf(f), 1); Object.assign(f, { team: t, sal: minPay(f, y), years: 1, sched: null, opt: null, ext: null }); R.push(f); if (typeof markFA === 'function') markFA(f, t, y); n++;

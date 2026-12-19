@@ -93,7 +93,7 @@ function rtShift(p, d, age, flat) {   /* OVR 변화 d를 능력치에 나눠 싣
   }
 }
 function rtSync(p) {   /* OVR이 다른 곳(성장·부상·훈련)에서 바뀌었으면 능력치를 따라가게 한다 — 항상 OVR = 식 + 숨은 기여 */
-  if (!p) return p; if (!p.at) return rtEnsure(p);
+  if (!p) return p; if (!p.at) { rtEnsure(p); if (p.ts && p.age != null && p.tsAge == null) p.tsAge = p.age; return p; }   /* 처음 만들 때 효율 나이 기준도 같이 적는다 — 예전에는 다음 호출(화면 그리기 등)에서야 적혀 같은 호출이 두 번째에 상태를 바꿨다(grade_test G5, 2026-12-19) */
   if (p.ts && p.age != null && p.tsAge !== p.age) { if (p.tsAge != null) p.ts = +clamp(p.ts + rtTsA(p.age) - rtTsA(p.tsAge), .42, .7).toFixed(4); p.tsAge = p.age; }   /* 나이 효율 곡선: 한 해가 지날 때만 그 차이를 더한다 */ if (p.rtv === p.ovr) return p;
   const g = rtGrp(p), d = p.ovr - (rtF(p.at, g) + (p.ir || 0)); if (Math.abs(d) > .01) rtShift(p, d, p.age || 27, false);
   p.ir = +(p.ovr - rtF(p.at, g)).toFixed(3); p.rtv = p.ovr; return p;

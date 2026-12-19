@@ -24,7 +24,8 @@ const { chromium } = require('playwright'); const path = require('path');
       ok('G3', tab.join() === exp.join() && mods.join() === [.2, .15, .2, -.1, 0].join(), `나이별 ${tab.join('/')} · OVR73↓ ${mods[0]} · 끄트머리 ${mods[1]} · 성실 F ${mods[2]} · 성실 S ${mods[3]} · 28세 ${mods[4]}`); }
     // G4 쇠퇴 시작 나이 보정·큰 부상 가속이 성장식에 들어감(같은 난수에서 비교)
     { previewLeague(3, 'real'); const mk = (id, fl) => ({ id, age: 33, ovr: 80, peak: 80, flag: fl || [], hist: [], avail: 1, maxOvr: 80 }); let idS = null, idN = null, idF = null;
-      for (let i = 1; i < 4000 && !(idS && idN && idF); i++) { if (declineShift({ id: i }) === 2 && !idS) idS = i; if (declineShift({ id: i }) === 0 && !idN) idN = i; if (declineShift({ id: i }) === -2 && !idF) idF = i; }
+      const same = i => Math.abs(hrand('dsp', i) - .5) < .03 && hrand('dur', i) >= .07;   /* 2026-12-19: 쇠퇴 속도가 선수마다 다르다(dsp, 장수형 dur) — 같은 조건에서 비교하려고 그 두 값이 같은 선수만 고른다 */
+      for (let i = 1; i < 40000 && !(idS && idN && idF); i++) { if (!same(i)) continue; if (declineShift({ id: i }) === 2 && !idS) idS = i; if (declineShift({ id: i }) === 0 && !idN) idN = i; if (declineShift({ id: i }) === -2 && !idF) idF = i; }
       const run = p => { const s = RNG.s; grow(p); RNG.s = s; return p.ovr - 80; };
       const dS = run(mk(idS)), dN = run(mk(idN)), dF = run(mk(idF)), dI = run(mk(idN, ['major_inj']));
       ok('G4', dS > dN && dN > dF && dI < dN, `33세 같은 난수 변화: 성실 S ${dS.toFixed(2)} · 보통 ${dN.toFixed(2)} · 성실 D/F ${dF.toFixed(2)} · 큰 부상 경험 ${dI.toFixed(2)}`); }
