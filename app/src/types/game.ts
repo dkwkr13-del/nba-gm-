@@ -3009,6 +3009,8 @@ export interface PersistedGameSnapshot {
     rumorBackchannel?: import('../engine/rumorBackchannelEngine').RumorBackchannelState | null;
     /** Phase 38-B: 트레이닝 캠프 2K 스킬·뱃지 워크아웃 랩 & 멘토링 케미스트리 세이브 영속화 */
     trainingCampLab?: import('../engine/trainingCampLabEngine').TrainingCampLabState | null;
+    /** Phase 39-A: NBA 구단주 이사회(Board of Governors) 규정 개정 투표 & 리그 룰 진화 세이브 영속화 */
+    boardOfGovernors?: import('../engine/boardOfGovernorsEngine').BoardOfGovernorsState | null;
   };
 }
 

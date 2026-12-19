@@ -7,6 +7,7 @@ import {
   Flame,
   Handshake,
   HeartPulse,
+  Landmark,
   MessageSquare,
   ScrollText,
   Shield,
@@ -17,6 +18,7 @@ import {
   Users,
 } from 'lucide-react';
 import { AgentNetworkPanel } from './AgentNetworkPanel';
+import { BoardOfGovernorsPanel } from './BoardOfGovernorsPanel';
 import { DialogueTranscriptArchivePanel } from './DialogueTranscriptArchivePanel';
 import { computeFacilityBonuses } from '../engine/businessEngine';
 import {
@@ -32,7 +34,7 @@ import { useGameStore } from '../store/gameStore';
 import type { StaffMember, StaffRole } from '../types/game';
 import { formatMillions } from '../utils/format';
 
-type FrontOfficeSubTab = 'owner' | 'career' | 'market' | 'agents' | 'archive' | 'logs';
+type FrontOfficeSubTab = 'owner' | 'bog' | 'career' | 'market' | 'agents' | 'archive' | 'logs';
 type MarketRoleFilter = 'all' | StaffRole;
 
 function getRatingTierBadge(rating: number): { label: string; cls: string } {
@@ -64,6 +66,7 @@ export function FrontOfficeTab() {
     logs,
     leagueSettings,
     dialogueTranscripts,
+    boardOfGovernors,
     hireHeadCoach,
     hireStaffMember,
     openNegotiationDialogue,
@@ -229,6 +232,19 @@ export function FrontOfficeTab() {
               구단주 목표 & GM 핫시트
             </button>
             <button
+              id="tab-fo-bog"
+              className={`btn btn-sm ${subTab === 'bog' ? 'btn-primary' : ''}`}
+              onClick={() => setSubTab('bog')}
+            >
+              <Landmark size={13} />
+              구단주 이사회 (규정 투표)
+              {((boardOfGovernors?.proposals.filter((p) => p.status === 'open').length ?? 3) > 0) && (
+                <span className="badge badge-amber" style={{ marginLeft: 4 }}>
+                  {boardOfGovernors?.proposals.filter((p) => p.status === 'open').length ?? 3}
+                </span>
+              )}
+            </button>
+            <button
               id="tab-fo-career"
               className={`btn btn-sm ${subTab === 'career' ? 'btn-primary' : ''}`}
               onClick={() => setSubTab('career')}
@@ -286,6 +302,9 @@ export function FrontOfficeTab() {
           </div>
         </div>
       </div>
+
+      {/* ================= SUB-TAB 1A: PHASE 39-A BOARD OF GOVERNORS RULE VOTING ================= */}
+      {subTab === 'bog' && <BoardOfGovernorsPanel />}
 
       {/* ================= SUB-TAB 1B: GM CAREER, OWNER EVALUATION & RIVAL OFFERS ================= */}
       {subTab === 'career' && liveCareerPreview && (

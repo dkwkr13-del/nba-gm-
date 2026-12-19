@@ -332,6 +332,7 @@ export function runDraftLottery(
   options?: {
     playoffs?: PlayoffState | null;
     rng?: () => number;
+    lotteryWeightsMode?: 'standard_2026' | 'anti_tanking_flat' | 'playin_boost';
   }
 ): OffseasonState {
   const rand = options?.rng ?? Math.random;
@@ -344,7 +345,13 @@ export function runDraftLottery(
 
   const byWorst = [...teams].sort(compareWorstFirst);
   const teamCount = byWorst.length;
-  const weights = [140, 140, 140, 125, 105, 90, 75, 60, 45, 30, 20, 15, 10, 5, 5, 5, 5, 5];
+  const lotteryMode = options?.lotteryWeightsMode ?? 'standard_2026';
+  const weights =
+    lotteryMode === 'anti_tanking_flat'
+      ? [100, 100, 100, 95, 90, 85, 80, 75, 70, 65, 50, 40, 30, 20, 10, 10, 5, 5]
+      : lotteryMode === 'playin_boost'
+        ? [125, 125, 125, 110, 95, 80, 70, 55, 45, 35, 45, 35, 30, 25, 10, 10, 5, 5]
+        : [140, 140, 140, 125, 105, 90, 75, 60, 45, 30, 20, 15, 10, 5, 5, 5, 5, 5];
 
   interface LotterySeedMeta {
     team: Team;

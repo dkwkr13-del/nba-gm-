@@ -34,7 +34,8 @@ function round1(n: number): number {
 function buildCandidates(
   teams: Team[],
   playerStats: Record<string, PlayerSeasonStats>,
-  seasonStartYear: number
+  seasonStartYear: number,
+  awardMinGamesFullSeason = 65
 ): { allRows: CandidateRow[]; eligible65: CandidateRow[]; minQualifyingGames: number; maxTeamGp: number } {
   const teamMap = new Map(teams.map((t) => [t.id, t]));
   const playerMap = new Map<string, { player: Player; team: Team }>();
@@ -64,8 +65,8 @@ function buildCandidates(
 
   const maxGp = Math.max(...allStats.map((s) => s.gp));
   const refGames = Math.max(maxGp, maxTeamGp);
-  // Phase 25: 실제 2023~26 NBA CBA 65경기 × 20분 이상 출전 규정 (15~19분 최대 2경기 인정)
-  const minQualifyingGames = getMinQualifyingAwardGames(refGames);
+  // Phase 25 & Phase 39-A: NBA CBA 65경기(또는 이사회 가결 개정치) × 20분 이상 출전 규정
+  const minQualifyingGames = getMinQualifyingAwardGames(refGames, awardMinGamesFullSeason);
 
   const allRows: CandidateRow[] = allStats.map((stat) => {
     const found = playerMap.get(stat.playerId);
@@ -151,12 +152,14 @@ export function computeSeasonAwards(
   teams: Team[],
   playerStats: Record<string, PlayerSeasonStats>,
   season: string,
-  seasonStartYear: number
+  seasonStartYear: number,
+  awardMinGamesFullSeason = 65
 ): SeasonAwards {
   const { allRows, eligible65, minQualifyingGames, maxTeamGp } = buildCandidates(
     teams,
     playerStats,
-    seasonStartYear
+    seasonStartYear,
+    awardMinGamesFullSeason
   );
 
   if (allRows.length === 0) {
@@ -229,9 +232,10 @@ export function computeSeasonAwards(
 export function computeMvpRaceTop5(
   teams: Team[],
   playerStats: Record<string, PlayerSeasonStats>,
-  seasonStartYear: number
+  seasonStartYear: number,
+  awardMinGamesFullSeason = 65
 ): AwardWinner[] {
-  const { eligible65 } = buildCandidates(teams, playerStats, seasonStartYear);
+  const { eligible65 } = buildCandidates(teams, playerStats, seasonStartYear, awardMinGamesFullSeason);
   return [...eligible65]
     .map((c) => ({ c, s: mvpScore(c) }))
     .sort((a, b) => b.s - a.s)

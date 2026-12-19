@@ -123,6 +123,7 @@ export function TradeTab() {
     frontOffice,
     deadlineMarket,
     deadlineCountdown,
+    boardOfGovernors,
     leagueTrades,
     leagueSettings,
     userTradeBlockIds,
@@ -307,6 +308,7 @@ export function TradeTab() {
 
   const cbaCheck = validateMultiTeamTradeCBA(teamsMap, proposal, cba, currentDate, seasonStartYear, {
     enforceSecondApron: leagueSettings.enforceSecondApron,
+    secondApronAllowTwoPlayerAgg: boardOfGovernors?.activeRules.secondApronAllowTwoPlayerAgg ?? false,
   });
   const userPostTradePayroll = cbaCheck.perTeam[userTeam.id]?.postPayroll ?? userTeam.payroll;
   const tradeOwnerGate = evaluateOwnerLuxuryTaxGate({

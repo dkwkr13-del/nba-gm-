@@ -605,10 +605,11 @@ export function getQualifyingAwardGames(stat: PlayerSeasonStats): number {
  *  - 정규시즌 완주(팀 최대 경기수 78+): 정확히 65경기
  *  - 시즌 진행 중: 65 / 82 비율로 비례 환산
  */
-export function getMinQualifyingAwardGames(maxTeamGp: number): number {
-  if (maxTeamGp >= 78) return 65;
-  if (maxTeamGp >= 55) return Math.min(65, Math.floor((maxTeamGp * 65) / 82));
-  return Math.max(1, Math.floor(maxTeamGp * 0.6));
+export function getMinQualifyingAwardGames(maxTeamGp: number, fullSeasonMinGames = 65): number {
+  const target = Math.max(40, Math.min(76, Math.round(fullSeasonMinGames)));
+  if (maxTeamGp >= 78) return target;
+  if (maxTeamGp >= 55) return Math.min(target, Math.floor((maxTeamGp * target) / 82));
+  return Math.max(1, Math.floor(maxTeamGp * (target / 82) * 0.78));
 }
 
 // ============================================================================

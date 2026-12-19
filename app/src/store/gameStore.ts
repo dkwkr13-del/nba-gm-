@@ -116,6 +116,14 @@ import {
   type TrainingCampLabState,
 } from '../engine/trainingCampLabEngine';
 import {
+  castUserBogVote,
+  createInitialBogState,
+  finalizeBogProposalVote,
+  lobbyTeamOwnerOnProposal,
+  type BoardOfGovernorsState,
+  type BogProposalId,
+} from '../engine/boardOfGovernorsEngine';
+import {
   advanceDeadlineMarket,
   buildDeadlineRumors,
   canClaimWaiverPlayer,
@@ -784,6 +792,17 @@ interface GameStore {
     menteeId: string | null
   ) => void;
   runMentorPairingDrill: (slotIndex: 0 | 1 | 2) => void;
+
+  // Phase 39-A: NBA 구단주 이사회(Board of Governors) 규정 개정 투표 & 리그 룰 진화
+  boardOfGovernors: BoardOfGovernorsState | null;
+  voteBogProposal: (proposalId: BogProposalId, vote: 'yes' | 'no') => void;
+  lobbyBogTeamOwner: (
+    proposalId: BogProposalId,
+    targetTeamId: string,
+    desiredVote: 'yes' | 'no'
+  ) => void;
+  finalizeBogProposal: (proposalId: BogProposalId) => void;
+  conveneNewBogSummit: () => void;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -838,6 +857,7 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       deadlineCountdown: state.deadlineCountdown,
       rumorBackchannel: state.rumorBackchannel,
       trainingCampLab: state.trainingCampLab,
+      boardOfGovernors: state.boardOfGovernors,
       leagueSettings: state.leagueSettings,
       expansionDraft: state.expansionDraft,
       business: state.business,
@@ -1481,7 +1501,13 @@ function runSimulationUntil(
 
   let nextAwards = state.currentAwards;
   if (allRegPlayed && !nextAwards) {
-    nextAwards = computeSeasonAwards(finalTeams, nextStats, state.season, state.seasonStartYear);
+    nextAwards = computeSeasonAwards(
+      finalTeams,
+      nextStats,
+      state.season,
+      state.seasonStartYear,
+      state.boardOfGovernors?.activeRules.awardMinGamesFullSeason ?? 65
+    );
     newInbox.unshift(buildAwardsInboxMessage(nextAwards, state.season, targetDate));
     if (nextAwards.mvp) {
       newLogs.unshift({
@@ -2058,6 +2084,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   tradeInitialSubTab: null,
   rumorBackchannel: null,
   trainingCampLab: null,
+  boardOfGovernors: null,
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -2117,6 +2144,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
     const freshTrainingCampLab = createInitialTrainingCampLabState(team, initialData.meta.startDate);
     team.campChemistryNetRtgBonus = computeStartingLineupChemistry(team, freshTrainingCampLab).netRtgBonus;
+    const freshBoardOfGovernors = createInitialBogState({
+      teams: freshTeams,
+      userTeamId: teamId,
+      season: initialData.meta.season,
+      seasonStartYear: 2026,
+      cba: initialData.cba,
+    });
 
     const freshDraftClass = structuredClone(HYDRATED_DRAFT_2027);
     const initInbox = createInitialOnboardingInbox(team, initialData.cba, initialData.meta.startDate, initialData.meta.season);
@@ -2165,6 +2199,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       tradeInitialSubTab: null,
       rumorBackchannel: freshRumorBackchannel,
       trainingCampLab: freshTrainingCampLab,
+      boardOfGovernors: freshBoardOfGovernors,
       business: createInitialBusinessState(team),
       gmCareer: createInitialGmCareerState(),
       careerReviewModalOpen: false,
@@ -3317,7 +3352,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       state.cba,
       state.currentDate,
       state.seasonStartYear,
-      { enforceSecondApron: state.leagueSettings.enforceSecondApron }
+      {
+        enforceSecondApron: state.leagueSettings.enforceSecondApron,
+        secondApronAllowTwoPlayerAgg:
+          state.boardOfGovernors?.activeRules.secondApronAllowTwoPlayerAgg ?? false,
+      }
     );
     if (!check.valid || state.currentDate > offer.expiresDate) {
       const nextInbox = state.inbox.map((m) =>
@@ -3460,7 +3499,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
         state.cba,
         state.currentDate,
         state.seasonStartYear,
-        { enforceSecondApron: state.leagueSettings.enforceSecondApron }
+        {
+        enforceSecondApron: state.leagueSettings.enforceSecondApron,
+        secondApronAllowTwoPlayerAgg:
+          state.boardOfGovernors?.activeRules.secondApronAllowTwoPlayerAgg ?? false,
+      }
       );
       const userPostPayroll = cbaPre.perTeam[userTeam.id]?.postPayroll ?? userTeam.payroll;
       const gate = evaluateOwnerLuxuryTaxGate({
@@ -5137,7 +5180,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     if (nextPo.stage === 'complete' && !state.seasonHistory.some((h) => h.season === state.season)) {
       if (!finalAwards) {
-        finalAwards = computeSeasonAwards(state.teams, state.playerStats, state.season, state.seasonStartYear);
+        finalAwards = computeSeasonAwards(
+          state.teams,
+          state.playerStats,
+          state.season,
+          state.seasonStartYear,
+          state.boardOfGovernors?.activeRules.awardMinGamesFullSeason ?? 65
+        );
       }
       const finalsSeries = nextPo.series.find((s) => s.round === 4);
       const runnerUpId =
@@ -5337,6 +5386,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const draftYear = state.seasonStartYear + 1;
     const off = runDraftLottery(state.teams, draftYear, state.upcomingDraftClass, {
       playoffs: state.playoffs,
+      lotteryWeightsMode: state.boardOfGovernors?.activeRules.lotteryWeightsMode ?? 'standard_2026',
     });
 
     // Phase 25: 해소된 해당 연도 의무 정리 + 보호 발동 이월 의무 팀 데이터에 영구 반영
@@ -6877,6 +6927,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       deadlineMarket: nextDeadlineCamp,
       deadlineCountdown: null,
       tradeInitialSubTab: null,
+      boardOfGovernors: createInitialBogState({
+        teams: campTeams,
+        userTeamId: state.userTeamId,
+        season: nextSeasonLabel,
+        seasonStartYear: nextStartYear,
+        cba: state.cba,
+        prev: state.boardOfGovernors,
+      }),
       inbox: [...newSeasonInbox, ...state.inbox].slice(0, 80),
       selectedMessageId: newSeasonInbox[0]?.id ?? null,
       prepReviewed: false,
@@ -7023,6 +7081,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       deadlineMarket: nextDeadlineNew,
       deadlineCountdown: null,
       tradeInitialSubTab: null,
+      boardOfGovernors: createInitialBogState({
+        teams: rolloverTeams,
+        userTeamId: state.userTeamId,
+        season: nextSeasonLabel,
+        seasonStartYear: nextStartYear,
+        cba: rolled.cba,
+        prev: state.boardOfGovernors,
+      }),
       preseasonReport: nextPreseasonReport,
       preFaDecisions: {},
       inbox: [...newSeasonInbox, ...state.inbox].slice(0, 80),
@@ -7177,6 +7243,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
           (restoredUserTeam
             ? createInitialTrainingCampLabState(restoredUserTeam, snap.state.currentDate)
             : null),
+        boardOfGovernors:
+          snap.state.boardOfGovernors ??
+          createInitialBogState({
+            teams: staffTeams,
+            userTeamId: snap.state.userTeamId,
+            season: snap.state.season,
+            seasonStartYear: yr,
+            cba: get().cba,
+          }),
         leagueSettings: normalizeLeagueSettings(snap.state.leagueSettings),
         business:
           snap.state.business ??
@@ -9555,6 +9630,114 @@ export const useGameStore = create<GameStore>((set, get) => ({
       toast: { message: res.message, tone: res.inherited ? 'success' : 'info' },
     });
     void get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  // ================= PHASE 39-A: NBA 구단주 이사회 (Board of Governors) 규정 개정 투표 =================
+  voteBogProposal: (proposalId, vote) => {
+    const state = get();
+    const base =
+      state.boardOfGovernors ??
+      createInitialBogState({
+        teams: state.teams,
+        userTeamId: state.userTeamId,
+        season: state.season,
+        seasonStartYear: state.seasonStartYear,
+        cba: state.cba,
+      });
+    const next = castUserBogVote(base, proposalId, vote);
+    set({
+      boardOfGovernors: next,
+      toast: {
+        message: `🗳️ 구단주 이사회 안건에 ${vote === 'yes' ? '찬성(YES)' : '반대(NO)'} 표결을 행사했습니다.`,
+        tone: 'info',
+      },
+    });
+  },
+
+  lobbyBogTeamOwner: (proposalId, targetTeamId, desiredVote) => {
+    const state = get();
+    const base =
+      state.boardOfGovernors ??
+      createInitialBogState({
+        teams: state.teams,
+        userTeamId: state.userTeamId,
+        season: state.season,
+        seasonStartYear: state.seasonStartYear,
+        cba: state.cba,
+      });
+    const res = lobbyTeamOwnerOnProposal({
+      state: base,
+      proposalId,
+      targetTeamId,
+      desiredVote,
+      gmTrust: state.frontOffice?.gmTrust ?? 65,
+    });
+    set({
+      boardOfGovernors: res.state,
+      toast: {
+        message: res.message,
+        tone: res.flipped ? 'success' : 'info',
+      },
+    });
+    void get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  finalizeBogProposal: (proposalId) => {
+    const state = get();
+    const base =
+      state.boardOfGovernors ??
+      createInitialBogState({
+        teams: state.teams,
+        userTeamId: state.userTeamId,
+        season: state.season,
+        seasonStartYear: state.seasonStartYear,
+        cba: state.cba,
+      });
+    const res = finalizeBogProposalVote({
+      state: base,
+      proposalId,
+      cba: state.cba,
+      leagueSettings: state.leagueSettings,
+      currentDate: state.currentDate,
+    });
+    const newLog: ActivityLog = {
+      id: `log-bog-${proposalId}-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: res.logMessage,
+    };
+    set({
+      boardOfGovernors: res.state,
+      cba: res.updatedCba,
+      leagueSettings: res.updatedSettings,
+      inbox: [res.inboxMessage, ...state.inbox].slice(0, 80),
+      logs: [newLog, ...state.logs].slice(0, 200),
+      toast: {
+        message: res.logMessage,
+        tone: res.passed ? 'success' : 'info',
+      },
+    });
+    void get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  conveneNewBogSummit: () => {
+    const state = get();
+    const next = createInitialBogState({
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      season: state.season,
+      seasonStartYear: (state.boardOfGovernors?.lastSummitSeasonYear ?? state.seasonStartYear) + 1,
+      cba: state.cba,
+      prev: state.boardOfGovernors,
+      sessionTitle: `${state.season} NBA 차기 규정 특별 이사회`,
+    });
+    set({
+      boardOfGovernors: next,
+      toast: {
+        message: '🏛️ 신규 NBA 구단주 이사회 총회가 소집되어 3건의 개정 안건이 상정되었습니다!',
+        tone: 'info',
+      },
+    });
   },
 }));
 

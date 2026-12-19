@@ -235,13 +235,15 @@ function calculateTeamMaxIncoming(
   outMatchSalaries: number[],
   inMatchSalaries: number[],
   cba: CBAConfig,
-  enforceSecondApron = true
+  enforceSecondApron = true,
+  secondApronAllowTwoPlayerAgg = false
 ): { maxIn: number; err?: string } {
   const outSalary = outMatchSalaries.reduce((a, v) => a + v, 0);
   const inSalary = inMatchSalaries.reduce((a, v) => a + v, 0);
 
   if (enforceSecondApron && team.payroll >= cba.secondApron) {
-    if (outMatchSalaries.length >= 2) {
+    const aggBlockedCount = secondApronAllowTwoPlayerAgg ? 3 : 2;
+    if (outMatchSalaries.length >= aggBlockedCount) {
       const maxSingleOut = Math.max(...outMatchSalaries);
       if (
         inMatchSalaries.some((v) => v > maxSingleOut) ||
@@ -249,7 +251,9 @@ function calculateTeamMaxIncoming(
       ) {
         return {
           maxIn: outSalary,
-          err: `${team.abbr}: 2nd Apron 초과 팀은 2인 이상 연봉 합산(Aggregation)이 불가합니다.`,
+          err: secondApronAllowTwoPlayerAgg
+            ? `${team.abbr}: 개정 CBA(이사회 가결)에 따라 2nd Apron 팀은 최대 2인까지만 연봉 합산이 가능하며 3인 이상 합산은 불가합니다.`
+            : `${team.abbr}: 2nd Apron 초과 팀은 2인 이상 연봉 합산(Aggregation)이 불가합니다.`,
         };
       }
     }
@@ -293,9 +297,14 @@ export function validateMultiTeamTradeCBA(
   cba: CBAConfig,
   currentDate: string,
   seasonStartYear = 2026,
-  options?: { allowOffseasonDraftNight?: boolean; enforceSecondApron?: boolean }
+  options?: {
+    allowOffseasonDraftNight?: boolean;
+    enforceSecondApron?: boolean;
+    secondApronAllowTwoPlayerAgg?: boolean;
+  }
 ): MultiTeamTradeValidationResult {
   const enforceSecondApron = options?.enforceSecondApron ?? true;
+  const secondApronAllowTwoPlayerAgg = options?.secondApronAllowTwoPlayerAgg ?? false;
   const reasons: string[] = [];
   const perTeam: Record<string, TeamTradeCBAStatus> = {};
 
@@ -449,7 +458,14 @@ export function validateMultiTeamTradeCBA(
     const outSalary = outMatchSalaries.reduce((a, v) => a + v, 0);
     const inSalary = inMatchSalaries.reduce((a, v) => a + v, 0);
 
-    const match = calculateTeamMaxIncoming(team, outMatchSalaries, inMatchSalaries, cba, enforceSecondApron);
+    const match = calculateTeamMaxIncoming(
+      team,
+      outMatchSalaries,
+      inMatchSalaries,
+      cba,
+      enforceSecondApron,
+      secondApronAllowTwoPlayerAgg
+    );
     let effectiveMaxIn = match.maxIn;
     let usedTpeId: string | undefined;
     let usedTpeAmount: number | undefined;
