@@ -10,6 +10,8 @@
   --tx:#e2e8ed;--tx2:#9fb0bf;--tx3:#6b7d8c;
   /* 색: 의미 */
   --acc:#d2314b;--acc2:#e9556d;--green:#258953;--green2:#2fae6b;--gold:#efc46d;--blue:#4b8dff;--red:#e5534b;--warn:#f0a640;--hue:350;
+  /* 색: 등급(2026-12-19) — A 초록 · B 파랑 · C 밝은 회색 · D 주황 회색 · F 빨강. 색은 등급 글자에만 */
+  --gA:#4fd893;--gB:#73a9ff;--gC:#c9d3dc;--gD:#c99467;--gF:#e5675f;
   /* 색: 반투명 덧칠 */
   --ov1:#ffffff0a;--ov2:#ffffff14;--sel:#2f6fe033;
   /* 간격(4px 단위) */
@@ -290,13 +292,8 @@ details.rd>summary{cursor:pointer;padding:3px 0}
 td.wr .small{white-space:normal}
 @media (max-width:600px){table.mrows td.full{flex-basis:100%}}
 .lnk-row{cursor:pointer;padding:3px 0}.lnk-row:hover{color:var(--tx)}div.lnk-row:hover{background:var(--ov1)}
-/* 선수 카드 정리(2026-12-19): 머리 요약 칩 · 탭 · 탭 패널 */
-.pcard .pcard-h{margin-bottom:var(--s2)}.pcard .pc-id{min-width:0}.pcard .pc-id h2{overflow-wrap:anywhere}
-.pkey{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 var(--s3)}.pkey .pk{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:4px 9px;font-size:var(--fs-sm);line-height:1.5}.pkey .pk .chip{margin-left:2px}
-.ptabs{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--line);margin:0 -18px var(--s2);padding:0 12px;position:sticky;top:-18px;background:var(--panel);z-index:2;scrollbar-width:none}.ptabs::-webkit-scrollbar{display:none}
-.ptabs button{white-space:nowrap;flex:0 0 auto;background:none;border:0;padding:10px 12px;color:var(--tx2);border-bottom:2px solid transparent;font-size:var(--fs-md);cursor:pointer}.ptabs button.on{color:#fff;border-color:var(--acc2);font-weight:700}
-.ptp[hidden]{display:none}.ptp>.card:first-child,.ptp>details.card:first-child{margin-top:var(--s2)}.ptp .card+.card{margin-top:var(--s3)}
-@media (max-width:640px){.ptabs{padding:0 8px}.ptabs button{padding:10px 9px;min-height:40px}.pkey .pk{flex:1 1 auto}}
+/* 선수 카드 탭 패널(2026-12-19) — 머리·탭 줄은 아래 공통 부품(.shead·.schips·.tbar) */
+.ptp[hidden]{display:none}
 /* 선수 카드 2차 정리(2026-12-19): 세부 능력치 묶음 칸 · 성향 줄 · 플레이 경향 칸 · 시즌별 기록 표 · 수상 */
 .rtgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2) var(--s3)}
 .rtgp{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
@@ -312,6 +309,25 @@ td.wr .small{white-space:normal}
 .sst tr.po td{color:var(--tx2);font-size:var(--fs-sm)}.sst tr.real td{background:rgba(120,140,200,.07)}.sst tr.real td:first-child{background:var(--panel)}.sst tr.tot td{border-top:1px solid var(--line)}
 .awt td{padding:4px 8px 4px 0;font-size:var(--fs-md)}
 @media (max-width:640px){.rtgrid,.rtlist{grid-template-columns:1fr}}
+/* ═══ 공통 부품 2차(2026-12-19, ui.js gradeChip·statRow·panel·tabBar·dataTable·badge·summaryHeader·chipRow·tiles) ═══ */
+.gchip{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}.gchip.g-A{color:var(--gA)}.gchip.g-B{color:var(--gB)}.gchip.g-C{color:var(--gC)}.gchip.g-D{color:var(--gD)}.gchip.g-F{color:var(--gF)}
+.srow{display:flex;justify-content:space-between;align-items:baseline;gap:var(--s2);padding:5px 0;font-size:var(--fs-md);border-bottom:1px solid var(--line2)}.srow:last-child{border-bottom:0}.srow>span:first-child{color:var(--tx2)}.srow>:last-child{text-align:right}
+.pnl{padding:var(--s3) var(--s4)}.pnl>.pnl-h,.pnl>summary.pnl-h{display:flex;align-items:baseline;gap:var(--s2);margin:0 0 var(--s2);font-size:var(--fs-lg);font-weight:400}.pnl-h>b{flex:1;font-weight:700}.pnl-r{font-size:var(--fs-sm);color:var(--tx3);font-weight:400;text-align:right}
+details.pnl>summary.pnl-h{cursor:pointer;list-style:none;margin:0}details.pnl>summary.pnl-h::-webkit-details-marker{display:none}details.pnl>summary.pnl-h::after{content:'▾';color:var(--tx3);font-size:var(--fs-sm)}details.pnl:not([open])>summary.pnl-h::after{content:'▸'}details.pnl[open]>.pnl-b{margin-top:var(--s2)}
+.pnl-b{font-size:var(--fs-md);line-height:1.55}.pnl-b>.small+.small{margin-top:var(--s1)}
+.tbar{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--line);scrollbar-width:none}.tbar::-webkit-scrollbar{display:none}
+.tbar button{white-space:nowrap;flex:0 0 auto;background:none;border:0;padding:10px 12px;color:var(--tx2);border-bottom:2px solid transparent;font-size:var(--fs-md);cursor:pointer}.tbar button.on{color:#fff;border-color:var(--acc2);font-weight:700}.tbar button:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.dtbl{overflow-x:auto;-webkit-overflow-scrolling:touch}.dtbl table{width:100%;font-size:var(--fs-md)}.dtbl th{color:var(--tx3);font-weight:600;font-size:var(--fs-sm)}.dtbl th,.dtbl td{white-space:nowrap;padding:5px 8px}
+.dtbl.sticky1 td:first-child,.dtbl.sticky1 th:first-child{position:sticky;left:0;background:var(--panel);z-index:1}
+.badge{display:inline-block;font-size:var(--fs-xs);padding:1px 7px;border-radius:var(--rpill);border:1px solid var(--line);color:var(--tx2);background:var(--ov1);white-space:nowrap}.badge.b-good{color:var(--gA);border-color:#2d7d52;background:#10301f}.badge.b-warn{color:var(--warn);border-color:#6a4a1c;background:#2e2212}.badge.b-bad{color:var(--red);border-color:#7a2d2a;background:#2e1514}.badge.b-gold{color:var(--gold);border-color:#6a5116;background:#3a2c0c}
+.shead{display:flex;gap:var(--s3);align-items:center;margin-bottom:var(--s2)}.shead-id{min-width:0}.shead-k{font-size:var(--fs-sm);color:var(--tx2)}.shead h2{margin:2px 0 0;overflow-wrap:anywhere;line-height:1.25}.shead-sub{font-size:var(--fs-lg);color:var(--tx2);font-weight:400}.shead-x{margin-top:var(--s1);display:flex;flex-wrap:wrap;gap:4px}
+.schips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 var(--s3)}.schip{background:var(--bg2);border:1px solid var(--line);border-radius:var(--r2);padding:4px 10px;font-size:var(--fs-sm);line-height:1.5}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:6px}.tile{background:var(--bg2);border:1px solid var(--line);border-radius:var(--r2);padding:6px 10px;display:flex;flex-direction:column;gap:2px}.tile span{font-size:var(--fs-sm);color:var(--tx3)}.tile b{font-size:var(--fs-lg);font-variant-numeric:tabular-nums}
+/* 선수 카드(.pcard) 안: 카드형 블록은 모두 같은 패널 모양 */
+.pcard .card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--r3);box-shadow:none;padding:var(--s3) var(--s4)}.pcard .card.flat{margin:0}.pcard .card h3{font-size:var(--fs-lg);margin:0 0 var(--s2)}
+.pcard .tbar{position:sticky;top:-18px;background:var(--panel);z-index:2;margin:0 -18px var(--s2);padding:0 12px}
+.pcard .ptp>*+*{margin-top:var(--s3)}.pcard .ptp>:first-child{margin-top:var(--s2)}
+@media (max-width:640px){.pcard .tbar{padding:0 8px}.pcard .tbar button{padding:10px 9px;min-height:40px}.schip{flex:1 1 auto}.pnl,.pcard .card{padding:var(--s3)}}
 </style></head>
 <body><div id="app"></div><div id="modal"></div><div id="toast" role="status" aria-live="polite"></div>
 <script>'use strict';
@@ -11079,40 +11095,38 @@ function injBodyTxt(p) { const B = p.injB; if (!B) return ''; return Object.keys
 /* ── ratings.js에서 옮김 ── */
 function rtShown(p) { const A = rtObsRaw(p, typeof obsV === 'function' ? obsV(p) : null); return A && A.map((v, i) => rt2k(RT_AT[i], v)); }
 /* 세부 능력치(2026-12-19 다시 정리): 묶음별 칸 — 줄마다 능력치 하나, 등급 범위는 오른쪽 정렬, 색은 등급에만. 묶음 제목에 묶음 평균 등급, 눌러서 접기 */
-function rtCard(p) {
-  const A = rtShown(p); if (!A) return ''; const sd = rtSdShown(p), rg = v => `<b class="${grCls(grL(v))}">${grR(v - sd, v + sd)}</b>`;
+function rtCard(p) {   /* 세부 능력치(2026-12-19 부품화): 묶음별 접기 패널 · 줄마다 하나 · 묶음 평균 등급 */
+  const A = rtShown(p); if (!A) return ''; const sd = rtSdShown(p);
   const grp = RT_GRPS.map(([g, ks]) => { const m = ks.reduce((a, k) => a + A[RT_IX[k]], 0) / ks.length;
-    return `<details class="rtgp" open><summary><b>${g}</b><span class="rtsum">${rg(m)}</span></summary>${ks.map(k => `<div class="rtr"><span>${RT_KO[k]}</span>${rg(A[RT_IX[k]])}</div>`).join('')}</details>`; }).join('');
+    return `<details class="rtgp" open><summary><b>${g}</b><span class="rtsum">${gradeChip(m, sd)}</span></summary>${ks.map(k => statRow(RT_KO[k], gradeChip(A[RT_IX[k]], sd), { cls: 'rtr' })).join('')}</details>`; }).join('');
   const src = p.real && p.real.src === 'stats' ? '실제 기록(Basketball-Reference 최근 3시즌, 출전 가중)을 리그 백분위로 옮긴 값에서 출발해 게임 속 성장·쇠퇴를 반영' : '기록이 없어 같은 유형 실제 선수를 본뜬 추정';
-  return `<div class="card mt-10 rtc"><h3>세부 능력치 30개 <span class="r small dim">${typeof obsWho === 'function' ? obsWho(p) : '공개 추정'} · 범위 = 불확실성</span></h3><div class="rtgrid">${grp}</div>
-  <details class="mt-8"><summary class="small muted">등급 읽는 법</summary><div class="small dim mt-4">${src}. 등급은 리그 안 순위 기준(A 상위권 · C 중간 · D 하위권)이고, 범위가 넓을수록 확신이 적습니다. 우리 선수는 코치진이 매일 봐서 좁고, 다른 팀 선수는 리그에서 뛴 시간이 쌓일수록 좁아집니다. 묶음 옆 등급은 그 묶음의 평균입니다.</div></details></div>`;
+  return panel('세부 능력치 30개', `<div class="rtgrid">${grp}</div><details class="mt-8"><summary class="small muted">등급 읽는 법</summary><div class="small dim mt-4">${src}. 등급은 리그 안 순위 기준(A 상위권 · C 중간 · D 하위권)이고, 범위가 넓을수록 확신이 적습니다. 우리 선수는 코치진이 매일 봐서 좁고, 다른 팀 선수는 리그에서 뛴 시간이 쌓일수록 좁아집니다. 묶음 옆 등급은 그 묶음의 평균입니다. 색: <span class="gchip g-A">A</span> <span class="gchip g-B">B</span> <span class="gchip g-C">C</span> <span class="gchip g-D">D</span> <span class="gchip g-F">F</span></div></details>`, { right: `${typeof obsWho === 'function' ? obsWho(p) : '공개 추정'} · 범위 = 불확실성`, cls: 'rtc' });
 }
 /* 플레이 경향(공개 기록 성향 p.tn) — 작은 칸 묶음 */
-function rtTendCard(p) {
+function rtTendCard(p) {   /* 플레이 경향(공개 기록 성향 p.tn) */
   const t = p.tn; if (!t) return ''; const pc = x => Math.round(x * 100) + '%';
-  const L = [['3점 시도 비중', pc(t[0])], ['림 근처 시도', pc(t[1])], ['중거리 시도', pc(t[3])], ['자유투 얻는 비율', t[7].toFixed(2)], ['사용률', t[4].toFixed(0) + '%'], ['어시스트율', t[5].toFixed(0) + '%'], ['턴오버율', t[6].toFixed(0) + '%'], ['공격 리바운드율', t[9].toFixed(1) + '%'], ['수비 리바운드율', t[10].toFixed(1) + '%'], ['스틸율', t[11].toFixed(1) + '%'], ['블록율', t[12].toFixed(1) + '%']];
-  return `<div class="card mt-10"><h3>플레이 경향 <span class="r small dim">공개 기록 기준</span></h3><div class="tgrid">${L.map(([k, v]) => `<div class="tcell"><span>${k}</span><b>${v}</b></div>`).join('')}</div><div class="small dim mt-6">경기 기록(리바운드·어시스트·스틸·블록·슛 구성)은 이 경향대로 나뉩니다.</div></div>`;
+  return panel('플레이 경향', tiles([['3점 시도 비중', pc(t[0])], ['림 근처 시도', pc(t[1])], ['중거리 시도', pc(t[3])], ['자유투 얻는 비율', t[7].toFixed(2)], ['사용률', t[4].toFixed(0) + '%'], ['어시스트율', t[5].toFixed(0) + '%'], ['턴오버율', t[6].toFixed(0) + '%'], ['공격 리바운드율', t[9].toFixed(1) + '%'], ['수비 리바운드율', t[10].toFixed(1) + '%'], ['스틸율', t[11].toFixed(1) + '%'], ['블록율', t[12].toFixed(1) + '%']]) + '<div class="small dim mt-6">경기 기록(리바운드·어시스트·스틸·블록·슛 구성)은 이 경향대로 나뉩니다.</div>', { right: '공개 기록 기준' });
 }
 /* 성향 탭 한 번에(2026-12-19): 계약 성향(등급 범위) · 성격 관찰(단서만) · 라커룸 성향(우리 선수) · 플레이 경향 */
-function traitsPane(p) {
-  const fa = typeof faPrefCard === 'function' ? faPrefCard(p) : '', ps = typeof psCard === 'function' ? psCard(p) : '';
+function traitsPane(p) {   /* 성향 탭: 계약 성향(등급 범위) · 성향 관찰(단서만) · 라커룸 성향(우리 선수) · 플레이 경향 */
+  const fa = typeof faPrefCard === 'function' ? faPrefCard(p) : '', ps = typeof psCard === 'function' ? psCard(p) : '';   /* 단서가 없는 다른 팀 선수는 빈 카드를 두지 않는다(우리 선수는 psCard가 안내) */
   const soc = p.team === G.user && typeof chemSocial === 'function' ? chemSocial(p) : [];
-  const ps2 = ps;   /* 단서가 없는 다른 팀 선수는 빈 카드를 두지 않는다(우리 선수는 psCard가 안내) */
-  return `${fa}${ps2}${soc.length ? `<div class="card mt-10"><h3>라커룸 성향 <span class="r small muted">코치진 관찰</span></h3><div class="tchips">${soc.map(x => `<span class="pill">${esc(x)}</span>`).join('')}</div></div>` : ''}${rtTendCard(p)}`;
+  return `${fa}${ps}${soc.length ? panel('라커룸 성향', `<div class="tchips">${soc.map(x => badge(esc(x))).join('')}</div>`, { right: '코치진 관찰' }) : ''}${rtTendCard(p)}`;
 }
 /* 수상 내역(2026-12-19): 게임 속 시즌별 수상(p.hon.y)과 우승. 실제 NBA 과거 수상 기록은 데이터가 없어 넣지 않는다 */
 const AW_KO = { mvp: 'MVP', fmvp: '파이널 MVP', dpoy: '올해의 수비수', roy: '신인왕', mip: '기량발전상', scor: '득점왕', a1: '올-NBA 1팀', a2: '올-NBA 2팀', a3: '올-NBA 3팀', as: '올스타', asgmvp: '올스타전 MVP', cupmvp: 'NBA 컵 MVP', ring: '우승' };
 const AW_ORD = ['ring', 'mvp', 'fmvp', 'dpoy', 'roy', 'mip', 'scor', 'a1', 'a2', 'a3', 'as', 'asgmvp', 'cupmvp'];
-function awardsCard(p) {
+function awardsCard(p) {   /* 수상 내역: 게임 속 시즌별 수상(p.hon.y)과 우승. 실제 NBA 과거 수상은 데이터가 없어 넣지 않는다 */
   const by = {}, add = (y, k) => (by[y] = by[y] || []).push(k);
   for (const e of ((p.hon && p.hon.y) || [])) if (AW_KO[e.k]) add(e.y, e.k);
   if (G.champs) for (const h of (p.hist || [])) if (G.champs.some(c => c.y === seasonLabel(h[0]) && c.t === h[3])) add(h[0], 'ring');
   const Y = Object.keys(by).map(Number).sort((a, b) => b - a), cnt = {}; for (const y of Y) for (const k of by[y]) cnt[k] = (cnt[k] || 0) + 1;
-  const tot = AW_ORD.filter(k => cnt[k]).map(k => `<span class="pill${['ring', 'mvp', 'fmvp', 'dpoy'].includes(k) ? ' aw1' : ''}">${AW_KO[k]}${cnt[k] > 1 ? ' ×' + cnt[k] : ''}</span>`).join('');
-  const body = Y.length ? `<div class="tchips">${tot}</div><table class="mt-8 awt">${Y.map(y => `<tr><td class="dim">${seasonLabel(y)}</td><td>${AW_ORD.filter(k => by[y].includes(k)).map(k => AW_KO[k]).join(' · ')}</td></tr>`).join('')}</table>` : '<div class="small muted">게임 속 수상·선정 기록이 아직 없습니다.</div>';
-  return `<div class="card mt-10"><h3>수상 내역 <span class="r small dim">게임 속 기록</span></h3>${body}<div class="small dim mt-6">게임을 시작한 시즌부터 쌓입니다. 실제 NBA의 지난 수상 기록은 아직 게임 데이터에 없습니다.</div></div>`;
+  /* 합계는 수상 횟수(p.hon 카운터, honText) 기준 — 옛 세이브는 시즌별 기록(y)이 일부만 있을 수 있다 */
+  const ht = typeof honText === 'function' && p.hon ? honText(p).split(' · ').filter(Boolean) : [], ext = ['asgmvp', 'cupmvp'].filter(k => cnt[k]).map(k => `${AW_KO[k]}${cnt[k] > 1 ? ' ' + cnt[k] + '회' : ''}`);
+  const TL = (cnt.ring ? [`우승 ${cnt.ring}회`] : []).concat(ht, ext), tot = TL.map(x => badge(x, /^(우승|MVP|파이널 MVP|DPOY)/.test(x) ? 'gold' : '')).join(' ');
+  const body = Y.length || TL.length ? `<div class="tchips">${tot}</div>${Y.length ? dataTable([['시즌'], ['수상·선정']], Y.map(y => `<tr><td class="dim">${seasonLabel(y)}</td><td>${AW_ORD.filter(k => by[y].includes(k)).map(k => AW_KO[k]).join(' · ')}</td></tr>`), { cls: 'awt mt-8' }) : ''}` : '<div class="small muted">게임 속 수상·선정 기록이 아직 없습니다.</div>';
+  return panel('수상 내역', body + '<div class="small dim mt-6">게임을 시작한 시즌부터 쌓입니다. 실제 NBA의 지난 수상 기록은 아직 게임 데이터에 없습니다.</div>', { right: '게임 속 기록' });
 }
-
 /* ── game.js에서 옮김 ── */
 function ovrRng(p) { const v = obsV(p), s = obsSd(p); return grR(o2k(v - s), o2k(v + s)); }   /* 카드용: 범위 */
 
@@ -11144,10 +11158,9 @@ function psSummary(L) {   // 관찰 단서 → 축별 말(숫자 없음)
 function psCard(p) {
   if (G.user == null || !p) return ''; const L = (G.psObs && G.psObs[p.id]) || [], mine = p.team === G.user; if (!L.length && !mine) return '';
   const sum = psSummary(L);
-  return `<div class="card mt-10"><h3>성향 관찰 <span class="r small muted">사건에서 드러난 단서만 · 추정</span></h3>${L.length ? `${sum.map(s => `<div class="small">· ${esc(s)}</div>`).join('')}<table class="mt-6">${L.slice().reverse().map(o => `<tr><td class="dim small">${esc(o.d.slice(2))}</td><td class="small muted">${esc(o.src)}</td><td class="small wr">${esc(o.txt)}</td></tr>`).join('')}</table>` : '<div class="small muted">아직 관찰된 단서가 없습니다. 면담·연장 협상·프리시즌 캠프·라커룸 이야기에서 드러납니다.</div>'}
-    <div class="small dim mt-6">성격 점수나 유형은 공개되지 않습니다. 단서는 우연일 수 있어 같은 방향이 쌓일수록 믿을 만해집니다.</div></div>`;
+  const body = L.length ? `${sum.map(s => `<div class="small">· ${esc(s)}</div>`).join('')}${dataTable([['날짜'], ['출처'], ['단서']], L.slice().reverse().map(o => `<tr><td class="dim small">${esc(o.d.slice(2))}</td><td class="small muted">${esc(o.src)}</td><td class="small wr">${esc(o.txt)}</td></tr>`), { cls: 'mt-6' })}` : '<div class="small muted">아직 관찰된 단서가 없습니다. 면담·연장 협상·프리시즌 캠프·라커룸 이야기에서 드러납니다.</div>';
+  return panel('성향 관찰', body + '<div class="small dim mt-6">성격 점수나 유형은 공개되지 않습니다. 단서는 우연일 수 있어 같은 방향이 쌓일수록 믿을 만해집니다.</div>', { right: '사건에서 드러난 단서만 · 추정' });
 }
-
 /* ── aiplan.js에서 옮김 ── */
 function glFrontHtml() {
   const rows = [...Array(30).keys()].filter(t => t !== G.user).map(t => [t, glStance(t)]).filter(x => x[1]), ord = Object.keys(GL_KO), key = t => ord.indexOf(aiGoalOf(t).dir);
@@ -11177,7 +11190,7 @@ function rumorPage() {
 }
 // 선수 카드용: 이 선수에 대한 소문
 function rumorCard(p) { const L = ensureRumor().filter(r => r.pid === p.id).slice(-4).reverse(); if (!L.length) return '';
-  return `<div class="card mt-10"><h3>보도·소문 <span class="r small muted">확인되지 않은 정보 포함</span></h3>${L.map(r => `<div class="small"><span class="tag ${r.st === 'confirmed' ? 'good' : r.st === 'corrected' ? 'warn' : r.st === 'open' ? '' : 'muted'}">${RM_ST[r.st]}</span> ${r.d.slice(2)} · ${RM_SRC[r.src]} — ${esc(r.hist[r.hist.length - 1].txt)}</div>`).join('')}</div>`; }
+  return panel('보도·소문', L.map(r => `<div class="small rmrow">${badge(RM_ST[r.st], r.st === 'confirmed' ? 'good' : r.st === 'corrected' ? 'warn' : r.st === 'open' ? 'gold' : '')} <span class="dim">${r.d.slice(2)} · ${RM_SRC[r.src]}</span> — ${esc(r.hist[r.hist.length - 1].txt)}</div>`).join(''), { right: '확인되지 않은 정보 포함' }); }
 function pubSayCard() { const L = (G.pubSay || []).slice(-8).reverse(); if (!L.length) return '';
   return `<div class="card"><h3>단장 공개 발언 <span class="r small muted">기자들이 기억합니다</span></h3><table>${L.map(s => `<tr><td class="dim small">${s.d.slice(2)}</td><td class="small" style="white-space:normal">${PS_TXT[s.kind]}${s.txt ? ` — ${esc(s.txt)}` : ''}${s.br ? `<div class="warn">↳ ${s.br.d.slice(2)} ${esc(s.br.name)} ${s.kind === 'rebuild' ? '영입' : '이적'}${s.ans ? ` · 해명: ${esc(s.ans)}` : ''}</div>` : ''}</td><td><span class="tag ${s.st === 'kept' ? 'good' : s.st === 'broken' ? 'warn' : s.st === 'open' ? 'gold' : 'muted'}">${PS_ST[s.st]}</span></td></tr>`).join('')}</table></div>`; }
 /* 화면: 보도 예정 귀띔 카드(보류 요청) · 기자 관계 열 */
@@ -11225,20 +11238,21 @@ function srOutlook(p) {   /* 발전 전망: 나이·관측 추이·스카우트 
 function scoutRepCard(p) {
   if (!p || typeof obsV !== 'function') return ''; const A = typeof rtShown === 'function' ? rtShown(p) : null, v = o2k(obsV(p)), g = A ? rtGrp(p) : null;
   const who = obsWho(p), own = isOwnObs(p), R = p.team == null && p.tc != null && typeof curReports === 'function' && G.scouts ? curReports(p) : [];
-  let str = [], wk = [];
-  if (A) { const ref = srRef()[g], z = RT_AT.map((k, i) => [k, (A[i] - ref.m[i]) / ref.sd[i], A[i]]).filter(([k]) => !(g === 'G' && ['intd', 'blk', 'oreb', 'postc', 'hook'].includes(k)));
+  let str = [], wk = [], z0 = [];
+  if (A) { const ref = srRef()[g], z = z0 = RT_AT.map((k, i) => [k, (A[i] - ref.m[i]) / ref.sd[i], A[i]]).filter(([k]) => !(g === 'G' && ['intd', 'blk', 'oreb', 'postc', 'hook'].includes(k)));
     const nm = ([k, , x]) => `${RT_KO[k]} <b class="${grCls(grL(x))}">${grL(x)}</b>`;
     str = z.filter(x => x[1] >= .6 && x[2] >= 69.5).sort((a, b) => b[1] - a[1]).slice(0, 4).map(nm); wk = z.filter(x => x[1] <= -.6 || x[2] < 49.5).sort((a, b) => a[1] - b[1]).slice(0, 3).map(nm); }   /* 강점 = 포지션 평균보다 뚜렷이 높고 리그 기준 C+ 이상, 약점 = 뚜렷이 낮거나 F */
   const grp = (ks) => { if (!A) return '—'; const x = ks.reduce((a, k) => a + A[RT_IX[k]], 0) / ks.length; return grL(x); };
   const sty = srStyle(p), arch = ARCH_KO[p.arch] ? ARCH_KO[p.arch] + (p.arch2 && ARCH_KO[p.arch2] ? ' / ' + ARCH_KO[p.arch2] : '') : '';
   const src = own ? '코치진 평가 — 훈련·경기를 매일 지켜본 판단이라 범위가 좁습니다' : p.team == null && p.tc != null && !obsMin(p) ? `스카우트 종합 — 현재 보고서 ${R.length}건${R.length ? ` (${[...new Set(R.map(r => r.nm))].join(', ')})` : ', 담당 스카우트 없이 공개 정보뿐'}` : `프로 스카우팅 — 공개 기록·영상 기준(리그 누적 출전 ${Math.round(obsMin(p)).toLocaleString()}분)`;
-  return `<div class="card mt-10"><h3>스카우팅 리포트 <span class="r small dim">${who} · ${srConf(p)}</span></h3>
-  <div class="small"><b>${SR_POS[posKo(p)] || posKo(p)} · ${esc(arch)}</b> — 지금 기량은 <b>${srRole(v)}</b>(OVR ${ovrRng(p)})로 봅니다.</div>
-  <div class="small mt-6"><b>강점</b> ${str.length ? str.join(' · ') : '<span class="dim">리그 수준에서 내세울 무기는 아직 없음</span>'}</div>${wk.length ? `<div class="small mt-4"><b>약점</b> ${wk.join(' · ')}</div>` : ''}
-  <div class="small mt-4"><b>묶음 평가</b> 슈팅 ${grp(['three', 'mid', 'ft'])} · 마무리 ${grp(['close', 'layup', 'dunk'])} · 플레이메이킹 ${grp(['pass', 'handle', 'spdball'])} · 외곽 수비 ${grp(['perim', 'lat', 'stl'])} · 골밑 수비 ${grp(['intd', 'blk', 'diq'])} · 리바운드 ${grp(['oreb', 'dreb'])} · 운동능력 ${grp(['spd', 'acc', 'vert', 'str'])}</div>
-  ${sty.length ? `<div class="small mt-4"><b>플레이 스타일</b> ${sty.join(' · ')}</div>` : ''}
-  <div class="small mt-4"><b>전망</b> ${srOutlook(p)}</div>
-  <div class="small dim mt-6">${src}. 강점·약점은 같은 포지션 리그 선수와 비교한 것입니다. 어디까지 클지는 정해진 숫자가 아니라 관측이 쌓이며 바뀌는 판단입니다.</div></div>`;
+  const nmc = ([k, , x]) => `${RT_KO[k]} ${gradeTxt(grL(x))}`, B = [['슈팅', ['three', 'mid', 'ft']], ['마무리', ['close', 'layup', 'dunk']], ['플레이메이킹', ['pass', 'handle', 'spdball']], ['외곽 수비', ['perim', 'lat', 'stl']], ['골밑 수비', ['intd', 'blk', 'diq']], ['리바운드', ['oreb', 'dreb']], ['운동능력', ['spd', 'acc', 'vert', 'str']]];
+  const strH = A ? z0.filter(x => x[1] >= .6 && x[2] >= 69.5).sort((a, b) => b[1] - a[1]).slice(0, 4).map(nmc) : [], wkH = A ? z0.filter(x => x[1] <= -.6 || x[2] < 49.5).sort((a, b) => a[1] - b[1]).slice(0, 3).map(nmc) : [];
+  const body = `<div class="srep-lead"><b>${SR_POS[posKo(p)] || posKo(p)} · ${esc(arch)}</b> — 지금 기량은 <b>${srRole(v)}</b>(OVR ${gradeTxt(ovrRng(p), grL(v))})로 봅니다.</div>
+  ${statRow('강점', strH.length ? strH.join(' · ') : '<span class="dim">리그 수준에서 내세울 무기는 아직 없음</span>')}${wkH.length ? statRow('약점', wkH.join(' · ')) : ''}
+  <div class="srep-grp">${B.map(([l, ks]) => statRow(l, A ? gradeTxt(grp(ks)) : '—')).join('')}</div>
+  ${sty.length ? statRow('플레이 스타일', sty.join(' · ')) : ''}${statRow('전망', `<span class="wr">${srOutlook(p)}</span>`, { cls: 'srow-long' })}
+  <div class="small dim mt-6">${src}. 강점·약점은 같은 포지션 리그 선수와 비교한 것입니다. 어디까지 클지는 정해진 숫자가 아니라 관측이 쌓이며 바뀌는 판단입니다.</div>`;
+  return panel('스카우팅 리포트', body, { right: `${who} · ${srConf(p)}` });
 }
 
 /* ── college.js 화면 ── */
@@ -11289,9 +11303,9 @@ function olCard(p, OLn) {
 /* 스태시 선수: 이번 시즌 해외 기록 카드(선수 화면) · 한 줄(스태시 목록) */
 function olStashCard(p) {
   if (!p.stash || p.stashOf == null || typeof olLine !== 'function') return ''; const L = olLine(p), pc = olClubOf(p); if (!pc) return '';
-  if (!L || !L.gs.length) return `<div class="card mt-10"><h3>이번 시즌 해외 기록 <span class="r small muted">${esc(pc[1])} · ${OL_L[pc[0]][0]}</span></h3><div class="small dim">시즌 전입니다.</div></div>`;
-  const D = L.dom || L.el; return `<div class="card mt-10"><h3>이번 시즌 해외 기록 <span class="r small muted">${D.g}경기</span></h3><div class="small">${D.min}분 · <b>${D.pts}점</b> · ${D.reb}리바운드 · ${D.ast}어시스트 · ${D.stl}스틸 · ${D.blk}블록</div>${olCard(p, L)}
-  <div class="small muted mt-6">게임 안 해외 리그 경기 기록입니다. 실제 능력은 추정이며 오차가 있습니다.</div></div>`;
+  if (!L || !L.gs.length) return panel('이번 시즌 해외 기록', '<div class="small dim">시즌 전입니다.</div>', { right: `${esc(pc[1])} · ${OL_L[pc[0]][0]}` });
+  const D = L.dom || L.el; return panel('이번 시즌 해외 기록', `${tiles([['출전', D.min + '분'], ['득점', D.pts], ['리바운드', D.reb], ['어시스트', D.ast], ['스틸', D.stl], ['블록', D.blk]])}${olCard(p, L)}
+  <div class="small muted mt-6">게임 안 해외 리그 경기 기록입니다. 실제 능력은 추정이며 오차가 있습니다.</div>`, { right: `${D.g}경기` });
 }
 const olStashTxt = p => { if (typeof olLine !== 'function') return ''; const L = olLine(p), pc = olClubOf(p); if (!pc || !L || !L.gs.length) return ''; const D = L.dom || L.el; return `<div class="small dim">이번 시즌 ${esc(pc[1])} ${D.g}경기 ${D.pts}점</div>`; };
 /* 스카우트 › 해외 리그 탭 */
@@ -11488,9 +11502,8 @@ function trResWords(p) {
 function gevCard(p) {   /* 선수 카드: 성장 이벤트 기록(말로만) + 멘토링 */
   const L = (p.gev || []).filter(e => e.k !== 'mt'), pr = mtPairOf(p), mtees = mtPairs().filter(x => x.m === p.id).map(x => findPlayer(x.p)).filter(Boolean);
   if (!L.length && !pr && !mtees.length) return '';
-  const row = e => `<div class="small">· ${typeof seasonLabel === 'function' ? seasonLabel(e.y) : e.y} 오프시즌 — <b>${GEV_KO[e.k]}</b>${e.m ? ` (${e.m})` : ''}</div>`;
-  return `<div class="card mt-10"><h3>성장 기록 <span class="r small muted">사건만 · 수치 비공개</span></h3>${L.map(row).join('')}
-    ${pr ? `<div class="small mt-6">멘토: <b>${(findPlayer(pr.m) || {}).name || '?'}</b> (${MT_TIER[pr.tier].ko}) · ${pr.n}/${MT_MAX_SEASONS}시즌</div>` : ''}${mtees.length ? `<div class="small mt-6">멘토 역할: ${mtees.map(q => q.name).join(', ')}</div>` : ''}</div>`;
+  const rows = L.map(e => statRow(`${typeof seasonLabel === 'function' ? seasonLabel(e.y) : e.y} 오프시즌`, `<b>${GEV_KO[e.k]}</b>${e.m ? ` <span class="dim">(${e.m})</span>` : ''}`)).join('');
+  return panel('성장 기록', `${rows}${pr ? statRow('멘토', `<b>${(findPlayer(pr.m) || {}).name || '?'}</b> (${MT_TIER[pr.tier].ko}) · ${pr.n}/${MT_MAX_SEASONS}시즌`) : ''}${mtees.length ? statRow('멘토 역할', mtees.map(q => q.name).join(', ')) : ''}`, { right: '사건만 · 수치 비공개' });
 }
 function mentorCard() {   /* 직원·훈련 → 훈련 계획: 멘토 지정(§55 [멘토 지정] 선수명A → 선수명B) */
   const u = me(), R = G.teams[u], mine = mtPairs().filter(x => x.t === u && mtValid(x));
@@ -11598,11 +11611,11 @@ const FA_AVG = { money: .31, win: .2, role: .19, loyal: .1, market: .07, secure:
 function faPrefCard(p) {
   if (G.user == null || !p || typeof faPref !== 'function') return ''; const W = faPref(p), mine = p.team === G.user, inMkt = G.fa.includes(p) || G.pending.includes(p);
   const nObs = ((G.psObs && G.psObs[p.id]) || []).length, sd = Math.max(3, (mine ? 3 : inMkt ? 7 : 11) - nObs);
-  const v = k => clamp(70 + 30 * (W[k] / FA_AVG[k] - 1), 40, 99), cell = k => { const x = v(k), g = grR(x - sd, x + sd); return `<div class="rtr"><span>${FA_PK_KO[k]}</span><b class="${grCls(grL(x))}">${g}</b></div>`; };   /* 2026-12-19 줄마다 하나 */
+  const v = k => clamp(70 + 30 * (W[k] / FA_AVG[k] - 1), 40, 99);
   const top = FA_PK.slice().sort((a, b) => v(b) - v(a)).slice(0, 2).map(k => FA_PK_KO[k]);
-  return `<div class="card mt-10"><h3>계약 성향 <span class="r small muted">${mine ? '구단 면담·대리인 기준' : '대리인·업계 평판 기준'} · 등급(범위 = 불확실성)</span></h3><div class="rtlist">${FA_PK.map(cell).join('')}</div>
+  return panel('계약 성향', `<div class="rtlist">${FA_PK.map(k => statRow(FA_PK_KO[k], gradeChip(v(k), sd), { cls: 'rtr' })).join('')}</div>
     <div class="small mt-8">계약을 정할 때 크게 따지는 것(추정): <b>${top.join(', ')}</b></div>
-    <div class="small dim mt-6">FA·재계약·연장·트레이드 요청 판단에 쓰입니다. 가장 큰 금액이 늘 이기지는 않습니다. 우리 선수일수록, 사건으로 드러난 단서가 쌓일수록 범위가 좁아집니다.</div></div>`;
+    <div class="small dim mt-6">FA·재계약·연장·트레이드 요청 판단에 쓰입니다. 가장 큰 금액이 늘 이기지는 않습니다. 우리 선수일수록, 사건으로 드러난 단서가 쌓일수록 범위가 좁아집니다.</div>`, { right: `${mine ? '구단 면담·대리인 기준' : '대리인·업계 평판 기준'} · 등급(범위 = 불확실성)` });
 }
 /* FA 목록 칸: 다른 구단 제안 현황(보도·업계 소문 수준 — 금액은 비공개) */
 function faMktTag(p) {
@@ -11800,6 +11813,35 @@ function viewSandbox(fn) {
   VIEW_SB = 1; VIEW_REAL = real; G = wrap(real);
   try { return fn(); } finally { st.live = false; G = real; RNG.s = rs; VIEW_SB = 0; [MK_CACHE, ACH, AIV_MEMO, MT_MEMO_CUR] = keep; VIEW_REAL = null; }
 }
+
+/* ── 공통 부품 2차(2026-12-19 디자인 시스템 리팩토링) ──
+   선수 카드부터 쓰는 부품. 모두 문자열을 돌려주는 순수 함수이고 게임 상태를 읽기만 한다.
+   gradeChip · gradeTxt · statRow · panel · tabBar · dataTable · badge · summaryHeader · chipRow · tiles */
+/* 등급 칩: 화면 값 v(25~99) ± sd → 범위(예 B~B+), 색은 가운데 값의 등급 글자(A~F) */
+const grKey = l => { const c = String(l || 'F')[0]; return 'ABCD'.includes(c) ? c : 'F'; };
+const gradeChip = (v, sd = 0, o = {}) => `<b class="gchip g-${grKey(grL(v))}${o.cls ? ' ' + o.cls : ''}">${grR(v - sd, v + sd)}</b>`;
+/* 이미 만든 등급 글(범위)에 색만: gradeTxt('B~B+', 중심 등급 글자) */
+const gradeTxt = (txt, center, o = {}) => `<b class="gchip g-${grKey(center || txt)}${o.cls ? ' ' + o.cls : ''}">${txt}</b>`;
+/* 능력치 줄: 이름은 왼쪽, 값은 오른쪽 정렬 */
+const statRow = (label, val, o = {}) => `<div class="srow${o.cls ? ' ' + o.cls : ''}"><span>${label}</span>${val}</div>`;
+/* 구역 패널: panel('제목', 본문, { right: '보조 글', fold: 1, open: 1, cls, mt }) — 접기(fold)는 <details> */
+function panel(title, body, o = {}) {
+  const cls = ['card', 'pnl', o.mt !== 0 && 'mt-' + (o.mt || 10), o.cls].filter(Boolean).join(' '), right = o.right != null ? `<span class="pnl-r">${o.right}</span>` : '';
+  if (o.fold) return `<details class="${cls}"${o.open === false ? '' : ' open'}><summary class="pnl-h"><b>${title}</b>${right}</summary><div class="pnl-b">${body}</div></details>`;
+  return `<section class="${cls}">${title != null ? `<h3 class="pnl-h"><b>${title}</b>${right}</h3>` : ''}<div class="pnl-b">${body}</div></section>`;
+}
+/* 탭 줄: tabBar([[키, 이름]], 현재 키, 'data-a 이름', { cls }) — 폰에서는 옆으로 밀린다 */
+const tabBar = (items, cur, act, o = {}) => `<div class="tbar${o.cls ? ' ' + o.cls : ''}" role="tablist">${items.map(([k, l]) => `<button role="tab" class="${k === cur ? 'on' : ''}" aria-selected="${k === cur}" data-a="${act}" data-v="${k}">${l}</button>`).join('')}</div>`;
+/* 데이터 표: dataTable([[머리글, 'r']], 줄 HTML 배열, { minW: 720, sticky: 1, cls }) — 첫 칸 고정, 좁으면 가로 스크롤 */
+const dataTable = (head, rows, o = {}) => `<div class="dtbl${o.sticky ? ' sticky1' : ''}${o.cls ? ' ' + o.cls : ''}"><table${o.minW ? ` style="min-width:${o.minW}px"` : ''}><tr>${head.map(([l, c]) => `<th${c ? ` class="${c}"` : ''}>${l}</th>`).join('')}</tr>${rows.join('')}</table></div>`;
+/* 배지: badge('확인', 'good'|'warn'|'bad'|'gold'|'') */
+const badge = (t, tone = '') => `<span class="badge${tone ? ' b-' + tone : ''}">${t}</span>`;
+/* 요약 머리: summaryHeader({ logo, kicker, title, sub, extra, chips: [] }) */
+const summaryHeader = o => `<div class="shead">${o.logo || ''}<div class="shead-id">${o.kicker ? `<div class="shead-k">${o.kicker}</div>` : ''}<h2>${o.title}${o.sub ? ` <span class="shead-sub">${o.sub}</span>` : ''}</h2>${o.extra ? `<div class="shead-x">${o.extra}</div>` : ''}</div></div>${o.chips && o.chips.length ? chipRow(o.chips) : ''}`;
+/* 요약 칩 줄: chipRow(['OVR …', '…']) */
+const chipRow = L => `<div class="schips">${L.filter(Boolean).map(x => `<span class="schip">${x}</span>`).join('')}</div>`;
+/* 숫자 칸: tiles([['사용률', '25%']]) */
+const tiles = L => `<div class="tiles">${L.map(([k, v]) => `<div class="tile"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
 
 'use strict';
 /* 소식함 · 진행 흐름 UX (통합개발프롬프트 F.1 "소식에서 즉시 관련 선수카드·팀카드·협상·운영 화면으로 이동하며 답변·위임·보류·처리 완료")
@@ -12296,7 +12338,7 @@ function twFaCard() {
 }
 function twInfo(p) {
   if (!p.tw && !p.glLast) return ''; const g = p.gl, ss = p.ss;
-  return `<div class="card mt-10"><h3>${p.tw ? '투웨이 계약' : '투웨이 이력'}</h3><div class="kv">${p.tw ? `<span>계약</span><b>투웨이 ${mon(twSal())} (캡 미산입) · 잔여 ${Math.max(0, p.twYears || 0)}년</b><span>NBA 출전</span><b>${p.twG || 0}/${twLimOf(p)}경기${ss && ss.g ? ` · 평균 ${(ss.pts / ss.g).toFixed(1)}점 ${(ss.min / ss.g).toFixed(1)}분` : ''}</b><span>이번 시즌 G리그</span><b>${glLine(g)}</b>` : ''}${p.glLast ? `<span>${seasonLabel(p.glLast.y)} G리그</span><b>${glLine(p.glLast)}</b>` : ''}</div><div class="small dim mt-6">G리그 기록은 게임 내 시뮬 결과입니다.</div></div>`;
+  return panel(p.tw ? '투웨이 계약' : '투웨이 이력', `<div class="kv">${p.tw ? `<span>계약</span><b>투웨이 ${mon(twSal())} (캡 미산입) · 잔여 ${Math.max(0, p.twYears || 0)}년</b><span>NBA 출전</span><b>${p.twG || 0}/${twLimOf(p)}경기${ss && ss.g ? ` · 평균 ${(ss.pts / ss.g).toFixed(1)}점 ${(ss.min / ss.g).toFixed(1)}분` : ''}</b><span>이번 시즌 G리그</span><b>${glLine(g)}</b>` : ''}${p.glLast ? `<span>${seasonLabel(p.glLast.y)} G리그</span><b>${glLine(p.glLast)}</b>` : ''}</div><div class="small dim mt-6">G리그 기록은 게임 내 시뮬 결과입니다.</div>`);
 }
 /* 해외 스태시 권리 카드: 보유 권리(공개 정보: 지명 순번·연도·만료)와 관측 기록(득점·역할 라벨), 합류 계약 */
 /* 제한 FA(RFA, rookie.js): AI 구단이 붙잡은 루키 출신 선수에게 오퍼시트 */
@@ -12542,8 +12584,8 @@ function prospectModal(id) {
   const pend = G.sreq.filter(q => q.pid === p.id).map(q => { const nm = (G.scouts.find(c => c.id === q.sid) || {}).name; return nm ? nm + (q.gm ? ` (${q.gm.txt} 직관)` : '') : ''; }).filter(Boolean);
   const pend2 = G.sreq.filter(q => q.pid !== p.id && q.gm && q.gm.ids.includes(p.id)).map(q => { const nm = (G.scouts.find(c => c.id === q.sid) || {}).name; return nm ? `${nm} (${q.gm.txt})` : ''; }).filter(Boolean);
   const gm = can && typeof scoutGame === 'function' ? scoutGame(p) : null, gmO = gm ? gm.ids.filter(i => i !== p.id).length : 0;   /* 시즌 중이면 파견 = 그 후보의 다음 경기 직관 */
-  return `<div class="modal wide"><div class="k">${seasonLabel()} 드래프트 후보 · ${posKo(p)} · ${p.age}세 · ${regOf(p)}${p.cty && !p.pros ? ' · ' + esc(p.cty) : ''} · 공개 빅보드 ${cls.indexOf(p) + 1}위</div><h2>${esc(p.name)} <span class="muted fs-16">${ARCH_KO[p.arch] || p.arch}</span></h2>
-  <div class="kv"><span>우리 평가 (종합)</span><b>현재 ${ovrRng(p)} · 상한 ${ceilShow(p)}</b><span>근거</span><b>현재 보고서 ${cur.length}건 + 공개 정보${cur.length ? '' : ' (담당 스카우트 없음 — 추가 관찰 필요)'}</b></div>
+  return `<div class="modal wide pcard">${summaryHeader({ kicker: `${seasonLabel()} 드래프트 후보 · ${posKo(p)} · ${p.age}세 · ${regOf(p)}${p.cty && !p.pros ? ' · ' + esc(p.cty) : ''} · 공개 빅보드 ${cls.indexOf(p) + 1}위`, title: esc(p.name), sub: ARCH_KO[p.arch] || p.arch,
+    chips: [`우리 평가 (종합) 현재 ${gradeTxt(ovrRng(p), grL(o2k(obsV(p))))} · 상한 <b>${ceilShow(p)}</b>`, `근거: 현재 보고서 ${cur.length}건 + 공개 정보${cur.length ? '' : ' (담당 스카우트 없음 — 추가 관찰 필요)'}`] })}
   ${p.pros ? `<div class="small muted mt-6">실존 유망주 · ${esc(p.pros.col)}(${esc(p.pros.lg)})${p.pros.ht ? ' · ' + p.pros.ht + 'cm' : ''}${p.pros.cty ? ' · ' + esc(p.pros.cty) : ''}${p.pros.mk ? ` · 모의 드래프트 합의 ${p.pros.mk}위 (${esc(D27_SRC)})` : ''} — 능력치는 스카우팅 추정</div>` : ''}
   ${sp ? `<div class="small bad mt-8">${esc(sp.txt)}</div>` : ''}${typeof pstText === 'function' ? pstText(p) : ''}
   <div class="mt-6">${cur.map(r => card(r, false)).join('')}${L.filter(r => !cur.includes(r)).map(r => card(r, true)).join('')}${!L.length ? '<div class="scrow empty">아직 우리 스카우트 보고서가 없습니다.</div>' : ''}</div>
@@ -12819,13 +12861,12 @@ async function fillSlots() { const el = $('#slots'); if (!el) return; let h = ''
 const SRC_KO = { stats: '기록 기반 추정', draft: '기록 부족 — 지명 순위 기반 추정', salary: '기록 부족 — 연봉 기반 추정', twoway: '기록 부족 — 투웨이 기본값' };
 function realInfo(p) {
   const r = p.real;   /* 연봉표는 선수 카드 '계약·부상' 탭(pfMiscCard)으로 옮김 */
-  if (!r && p.pros) { const q = p.pros; return `<div class="mt-12"><b class="small">실존 유망주 정보</b><div class="kv small"><span>포지션</span><b>${esc(posP(p))}</b><span>키</span><b>${q.ht ? q.ht + 'cm' : '-'}</b><span>소속</span><b>${esc(q.col)} · ${esc(q.lg)}</b>${q.cty ? `<span>국적</span><b>${esc(q.cty)}</b>` : ''}${q.mk ? `<span>모의 드래프트</span><b>합의 ${q.mk}위</b>` : ''}</div><div class="small dim mt-8">${esc(D27_SRC)}. 이름·나이·포지션·소속은 실제, 능력치는 스카우팅 추정이라 실제와 다를 수 있습니다.</div></div>`; }
+  if (!r && p.pros) { const q = p.pros; return panel('실존 유망주 정보', `<div class="kv small"><span>포지션</span><b>${esc(posP(p))}</b><span>키</span><b>${q.ht ? q.ht + 'cm' : '-'}</b><span>소속</span><b>${esc(q.col)} · ${esc(q.lg)}</b>${q.cty ? `<span>국적</span><b>${esc(q.cty)}</b>` : ''}${q.mk ? `<span>모의 드래프트</span><b>합의 ${q.mk}위</b>` : ''}</div><div class="small dim mt-8">${esc(D27_SRC)}. 이름·나이·포지션·소속은 실제, 능력치는 스카우팅 추정이라 실제와 다를 수 있습니다.</div>`, { mt: 0 }); }
   if (!r) return `<div class="small muted mt-12">${p.flag.includes('gen') || G.mode === 'real' ? '엔진이 생성한 가상 선수입니다.' : ''}</div>`;
   const b = r.b || {}; const dr = r.dr && r.dr[0] ? `${r.dr[0]} ${r.dr[1]}라운드 ${r.dr[2] || '-'}순위` : '미지명';
-  return `<div class="grid g2 mt-12"><div><b class="small">실측 정보</b><div class="kv small"><span>포지션</span><b>${esc(r.pos2 || r.pos)}</b><span>신체</span><b>${r.ht ? r.ht + 'cm' : '-'} / ${r.wt ? r.wt + 'kg' : '-'}</b><span>국적</span><b>${esc(r.cty || '-')}</b><span>출신</span><b>${esc(r.col || '-')}</b><span>드래프트</span><b>${dr}</b><span>경력</span><b>${r.yos != null ? r.yos + '년' : '-'}${r.num ? ' · #' + esc(r.num) : ''}</b>${r.inj ? `<span>부상 메모</span><b class="bad">${typeof r.inj === 'string' ? esc(r.inj) : `${esc(r.inj.label || r.inj.part || '부상')}${r.inj.basis ? ' · ' + esc(r.inj.basis) : ''}${r.inj.updated ? ` <span class="dim small">(보고 ${esc(r.inj.updated)})</span>` : ''}${r.inj.note ? `<div class="small muted fw-n">${esc(r.inj.note)}</div>` : ''}`}</b>` : ''}</div>
-  </div>
-  <div><b class="small">최근 기록 (B-Ref 2025~27 가중)</b><div class="kv small"><span>경기·출전</span><b>${r.g || '-'}경기 · ${r.mp || 0}분</b><span>득점/리바/어시</span><b>${b.pts ?? '-'} / ${b.trb ?? '-'} / ${b.ast ?? '-'}</b><span>TS% · 3P%</span><b>${b.ts ? (b.ts * 100).toFixed(1) : '-'} · ${b.fg3 ? (b.fg3 * 100).toFixed(1) : '-'}</b><span>USG · PER · BPM</span><b>${b.usg ?? '-'} · ${b.per ?? '-'} · ${b.bpm ?? '-'}</b></div>
-  <div class="small muted mt-8">OVR 출처: <b>${SRC_KO[r.src] || r.src}</b>${r.src === 'stats' ? ` (표본 ${r.mp}분${r.ss ? ', ' + r.ss.join('·') + ' 시즌' : ''})` : ''}. 실제 능력과는 차이가 있을 수 있습니다.</div></div></div>`;
+  return `<div class="grid g2 gtop">${panel('실측 정보', `<div class="kv small"><span>포지션</span><b>${esc(r.pos2 || r.pos)}</b><span>신체</span><b>${r.ht ? r.ht + 'cm' : '-'} / ${r.wt ? r.wt + 'kg' : '-'}</b><span>국적</span><b>${esc(r.cty || '-')}</b><span>출신</span><b>${esc(r.col || '-')}</b><span>드래프트</span><b>${dr}</b><span>경력</span><b>${r.yos != null ? r.yos + '년' : '-'}${r.num ? ' · #' + esc(r.num) : ''}</b>${r.inj ? `<span>부상 메모</span><b class="bad">${typeof r.inj === 'string' ? esc(r.inj) : `${esc(r.inj.label || r.inj.part || '부상')}${r.inj.basis ? ' · ' + esc(r.inj.basis) : ''}${r.inj.updated ? ` <span class="dim small">(보고 ${esc(r.inj.updated)})</span>` : ''}${r.inj.note ? `<div class="small muted fw-n">${esc(r.inj.note)}</div>` : ''}`}</b>` : ''}</div>
+`, { mt: 0 })}${panel('최근 기록', `<div class="kv small"><span>경기·출전</span><b>${r.g || '-'}경기 · ${r.mp || 0}분</b><span>득점/리바/어시</span><b>${b.pts ?? '-'} / ${b.trb ?? '-'} / ${b.ast ?? '-'}</b><span>TS% · 3P%</span><b>${b.ts ? (b.ts * 100).toFixed(1) : '-'} · ${b.fg3 ? (b.fg3 * 100).toFixed(1) : '-'}</b><span>USG · PER · BPM</span><b>${b.usg ?? '-'} · ${b.per ?? '-'} · ${b.bpm ?? '-'}</b></div>
+  <div class="small muted mt-8">OVR 출처: <b>${SRC_KO[r.src] || r.src}</b>${r.src === 'stats' ? ` (표본 ${r.mp}분${r.ss ? ', ' + r.ss.join('·') + ' 시즌' : ''})` : ''}. 실제 능력과는 차이가 있을 수 있습니다.</div>`, { mt: 0, right: 'B-Ref 2025~27 가중' })}</div>`;
 }
 function trqCard() {   /* 트레이드 요청 선수(리그 공개 정보): 시장에 나온 선수와 요청 뒤 경과 */
   const L = (G.treqs || []).filter(q => q.st === 'open'), D = (G.treqs || []).filter(q => q.st !== 'open' && q.ey >= G.year - 1).slice(-4).reverse(); if (!L.length && !D.length) return '';
@@ -12834,18 +12875,19 @@ function trqCard() {   /* 트레이드 요청 선수(리그 공개 정보): 시�
 }
 function talkCard(p) { if (!G.promises || p.team !== me()) return ''; const L = G.promises.filter(q => q.pid === p.id).slice(-3).reverse(), tr = p.flag.includes('trade_req') || (typeof trqOpen === 'function' && trqOpen(p)), soc = typeof chemSocial === 'function' ? chemSocial(p) : [];
   if (!L.length && !tr) return ''; const ST = { open: '진행 중', kept: '지킴', broken: '어김', void: '판정 보류' };
-  return `<div class="card mt-10"><b class="small">GM과의 약속·관계</b>${tr ? `<div class="small bad">${typeof trqOpen === 'function' && trqOpen(p) ? `공개적으로 트레이드를 요청했습니다(${trqOf(p).d}). 요청이 풀릴 때까지 연장 협상에 응하지 않습니다.` : '트레이드를 원한다는 뜻을 밝혔습니다.'}</div>` : ''}${L.map(q => `<div class="small">${q.d} · ${q.games}경기 평균 ${q.mpg}분 — <b class="${q.st === 'kept' ? 'good' : q.st === 'broken' ? 'bad' : ''}">${ST[q.st]}</b>${q.avg != null ? ` (실제 ${q.played}경기 ${q.avg}분)` : q.st === 'open' ? (q.from == null ? ' (개막 후 시작 — 해외 합류 때 약속)' : ` (${Math.max(0, q.until - G.S.day)}경기 남음)`) : ''}</div>`).join('')}</div>`; }
+  return panel('GM과의 약속·관계', `${tr ? `<div class="small bad">${typeof trqOpen === 'function' && trqOpen(p) ? `공개적으로 트레이드를 요청했습니다(${trqOf(p).d}). 요청이 풀릴 때까지 연장 협상에 응하지 않습니다.` : '트레이드를 원한다는 뜻을 밝혔습니다.'}</div>` : ''}${L.map(q => `<div class="small">${q.d} · ${q.games}경기 평균 ${q.mpg}분 — <b class="${q.st === 'kept' ? 'good' : q.st === 'broken' ? 'bad' : ''}">${ST[q.st]}</b>${q.avg != null ? ` (실제 ${q.played}경기 ${q.avg}분)` : q.st === 'open' ? (q.from == null ? ' (개막 후 시작 — 해외 합류 때 약속)' : ` (${Math.max(0, q.until - G.S.day)}경기 남음)`) : ''}</div>`).join('')}`); }
 /* 선수 카드 시즌별 기록·평가 추이(2026-12-14): p.hist [5~8](game.js histX). 숨은 OVR(h[1])은 보여 주지 않는다 — 평가는 그 시즌 우리 관측의 등급 범위 */
 /* 선수 카드: 계약·부상·수상 한곳에(2026-12-14) — 모두 공개 정보(연봉표·옵션·버드 권리·트레이드 거부권, 부상 이력, 게임 내 수상) */
-function pfMiscCard(p) {
+function pfMiscCard(p) {   /* 계약·부상(2026-12-19 부품화): 줄마다 하나 */
   const L = [], OPT = { PO: '선수 옵션', TO: '구단 옵션', ETO: '조기 해지 옵션' };
   if (p.team != null && p.sal > 0 && !p.tw) { const n = Math.max(1, Math.round(p.years || 1)), sc = p.sched && p.sched.length ? p.sched.slice(0, n) : [...Array(n).keys()].map(i => p.sal * Math.pow(raiseOf(p), i));
-    L.push(`<div class="small"><b>연봉표</b> ${sc.map((v, i) => { const o = (p.opt || []).find(x => x[0] === G.year + i); return `<span class="pill">${seasonLabel(G.year + i)} ${mon(v)}${o ? ' ' + (OPT[o[1]] || o[1]) : ''}</span>`; }).join('')}${!p.sched ? ' <span class="dim">(해마다 5% 인상 기준)</span>' : p.real && p.real.salEst ? ` <span class="dim">(추정 · ${esc(p.real.salEst)})</span>` : p.real && p.real.salSrc ? ` <span class="dim">${esc(p.real.salSrc)}</span>` : ''}</div>`); }
-  if (p.team != null && p.sal > 0 && !p.tw) { const bn = typeof birdN === 'function' ? birdN(p) : null, end = G.year + Math.max(1, Math.round(p.years || 1)) - 1;
-    L.push(`<div class="small mt-4"><b>계약 끝</b> ${seasonLabel(end)} 시즌 뒤 ${p.rookie ? '제한 FA(우선 협상권)' : 'FA'}${bn ? ` · 버드 권리 ${bn.n >= 3 ? '완전' : bn.n === 2 ? '조기' : '없음(논버드)'}${bn.est ? '(추정)' : ''}` : ''}${p.ntc ? ' · <span class="warn">트레이드 거부권</span>' : ''}</div>`); }
+    L.push(statRow('연봉표', `<span>${sc.map((v, i) => { const o = (p.opt || []).find(x => x[0] === G.year + i); return `<span class="pill">${seasonLabel(G.year + i)} ${mon(v)}${o ? ' ' + (OPT[o[1]] || o[1]) : ''}</span>`; }).join('')}${!p.sched ? ' <span class="dim small">(해마다 5% 인상 기준)</span>' : p.real && p.real.salEst ? ` <span class="dim small">(추정 · ${esc(p.real.salEst)})</span>` : p.real && p.real.salSrc ? ` <span class="dim small">${esc(p.real.salSrc)}</span>` : ''}</span>`, { cls: 'srow-long' }));
+    const bn = typeof birdN === 'function' ? birdN(p) : null, end = G.year + n - 1;
+    L.push(statRow('계약 끝', `<span>${seasonLabel(end)} 시즌 뒤 ${p.rookie ? '제한 FA(우선 협상권)' : 'FA'}${bn ? ` · 버드 권리 ${bn.n >= 3 ? '완전' : bn.n === 2 ? '조기' : '없음(논버드)'}${bn.est ? '(추정)' : ''}` : ''}${p.ntc ? ' · ' + badge('트레이드 거부권', 'warn') : ''}</span>`)); }
   const IH = (p.injH || []).slice(-5).reverse();
-  L.push(`<div class="small mt-6"><b>부상 이력</b> ${IH.length ? IH.map(h => `${seasonLabel(h.y)} ${esc(h.k)}${h.re ? ' <span class="bad">재발</span>' : ''} (${h.g >= 900 ? '시즌 아웃' : h.g + '경기'})`).join(' · ') : '<span class="dim">게임 속 기록된 부상 없음</span>'}</div>${p.injB && typeof injBodyTxt === 'function' ? `<div class="small mt-4"><b>부위별 통산 부상</b> ${injBodyTxt(p)}</div>` : ''}`);
-  return card('계약·부상', L.join(''), { cls: 'flat', mt: 10 });   /* 수상은 기록·수상 탭 awardsCard */
+  L.push(statRow('부상 이력', `<span>${IH.length ? IH.map(h => `${seasonLabel(h.y)} ${esc(h.k)}${h.re ? ' <span class="bad">재발</span>' : ''} (${h.g >= 900 ? '시즌 아웃' : h.g + '경기'})`).join('<br>') : '<span class="dim">게임 속 기록된 부상 없음</span>'}</span>`, { cls: 'srow-long' }));
+  if (p.injB && typeof injBodyTxt === 'function') L.push(statRow('부위별 통산 부상', `<span>${injBodyTxt(p)}</span>`, { cls: 'srow-long' }));
+  return panel('계약·부상', L.join(''));   /* 수상은 기록·수상 탭 awardsCard */
 }
 /* 선수 카드 최근 경기 로그(2026-12-14): 우리 팀 경기 박스(G.userLog — 우리 선수, 또는 우리와 맞붙은 상대 선수)에서 이번 시즌 최근 10경기.
    우리와 경기가 없던 다른 팀 선수는 공개 박스 요약(p.ss.f10 — 득점·리바·어시)만. 표시 전용 */
@@ -12853,10 +12895,10 @@ function gameLogP(p) {
   const out = []; if (G.phase === 'reg' && G.userLog) for (let i = G.userLog.length - 1; i >= 0 && out.length < 10; i--) { const g = G.userLog[i], zh = (g.bh || []).find(z => z.id === p.id), za = zh ? null : (g.ba || []).find(z => z.id === p.id); if (zh || za) out.push([g, zh || za, !!zh]); }
   const f10 = p.ss && p.ss.f10 && G.phase === 'reg' ? p.ss.f10 : null; if (!out.length && !(f10 && f10.length)) return '';
   const pc = (m, a) => a ? `${m}/${a}` : '-';
-  const body = out.length ? `<div class="ovf"><table><tr><th>경기</th><th>상대</th><th>결과</th><th class="r">분</th><th class="r">득점</th><th class="r">리바</th><th class="r">어시</th><th class="r hm">야투</th><th class="r hm">3점</th></tr>${out.map(([g, z, hm]) => { const mf = hm ? g.ph : g.pa, of = hm ? g.pa : g.ph, opp = hm ? g.a : g.h;
+  const body = out.length ? `<div class="dtbl"><table><tr><th>경기</th><th>상대</th><th>결과</th><th class="r">분</th><th class="r">득점</th><th class="r">리바</th><th class="r">어시</th><th class="r hm">야투</th><th class="r hm">3점</th></tr>${out.map(([g, z, hm]) => { const mf = hm ? g.ph : g.pa, of = hm ? g.pa : g.ph, opp = hm ? g.a : g.h;
       return `<tr class="clk" data-a="box" data-v="${g.day}"><td class="dim">${g.day + 1}</td><td>${hm ? 'vs' : '@'} ${ABBR[opp]}</td><td class="${mf > of ? 'good' : 'bad'}">${mf > of ? '승' : '패'} ${mf}:${of}</td><td class="r">${Math.round(z.min || 0)}</td><td class="r"><b>${z.pts}</b></td><td class="r">${z.reb}</td><td class="r">${z.ast}</td><td class="r hm">${pc(z.fgm, z.fga)}</td><td class="r hm">${pc(z.tpm, z.tpa)}</td></tr>`; }).join('')}</table></div><div class="small dim mt-6">${p.team === me() ? '우리 경기 박스' : '우리와 맞붙은 경기만'}입니다. 줄을 누르면 경기센터가 열립니다.</div>`
     : `<div class="small">최근 ${f10.length}경기 (득점-리바-어시): ${f10.slice().reverse().map(x => x.join('-')).join(' · ')}</div><div class="small dim mt-6">다른 팀 경기는 공개 박스 요약만 있습니다.</div>`;
-  return `<details class="card mt-10"><summary><b>최근 경기 로그</b> <span class="small dim">${out.length ? out.length + '경기' : '요약'} · 눌러서 펼치기</span></summary>${body}</details>`;
+  return panel('최근 경기 로그', body, { fold: 1, right: out.length ? out.length + '경기' : '요약' });
 }
 /* 시즌별 기록(2026-12-19 다시 정리): 시즌마다 한 줄(팀·경기·분·득점·리바·어시·스틸·블록·야투·3점·자유투·TS%·평가), 플레이오프는 바로 아래 줄.
    게임 속 기록(p.hist [0]=연도 [3]=팀 [5][6]=그 시즌 관측 등급 [7]=정규 HX_F [8]=플레이오프) + 실제 기록(B-Ref 최근 시즌 가중 평균, 시즌별 분리 자료 없음) */
@@ -12869,15 +12911,15 @@ function careerCardP(p) {
     const st = z ? cells(z) : `${dash(2)}<td class="r"><b>${h[2] != null ? h[2] : '-'}</b></td>${dash(8)}`;
     const po = h[8] ? `<tr class="po"><td class="small">↳ 플레이오프</td><td></td>${cells(h[8])}<td></td></tr>` : '';
     return `<tr><td>${seasonLabel(h[0])}</td><td>${tm}</td>${st}<td class="r">${ev}</td></tr>${po}`; };
-  const r = p.real, b = r && r.b, rs = r && (r.ss || []).map(Number).filter(Boolean).sort((x, y) => x - y);
-  const real = b && r.g && r.src === 'stats' ? `<tr class="real"><td>${rs && rs.length ? (rs.length > 1 ? `${seasonLabel(rs[0])}~${seasonLabel(rs[rs.length - 1]).slice(-5)}` : seasonLabel(rs[0])) : '이전'}<div class="small dim">실제 · 가중 평균</div></td><td class="dim">NBA</td><td class="r">${Math.round(r.g)}</td><td class="r">${(r.mp / r.g).toFixed(1)}</td><td class="r"><b>${b.pts ?? '-'}</b></td><td class="r">${b.trb ?? '-'}</td><td class="r">${b.ast ?? '-'}</td>${dash(3)}<td class="r">${b.fg3 ? (b.fg3 * 100).toFixed(1) : '-'}</td><td class="r dim">-</td><td class="r">${b.ts ? (b.ts * 100).toFixed(1) : '-'}</td><td></td></tr>` : '';
-  if (!R.length && !real) return card('시즌별 기록', '<div class="small muted">기록이 아직 없습니다.</div>', { cls: 'flat' });
+  const r = p.real, b = r && r.b, rs = r && (r.ss || []).map(Number).filter(Boolean).sort((x, y) => x - y), rsLab = y => `${y - 1}-${String(y).slice(2)}`;   /* B-Ref 시즌 표기(끝 연도 2026 → 2025-26) */
+  const real = b && r.g && r.src === 'stats' ? `<tr class="real"><td>${rs && rs.length ? (rs.length > 1 ? `${rsLab(rs[0])}~${rsLab(rs[rs.length - 1]).slice(-5)}` : rsLab(rs[0])) : '이전'}<div class="small dim">실제 · 가중 평균</div></td><td class="dim">NBA</td><td class="r">${Math.round(r.g)}</td><td class="r">${(r.mp / r.g).toFixed(1)}</td><td class="r"><b>${b.pts ?? '-'}</b></td><td class="r">${b.trb ?? '-'}</td><td class="r">${b.ast ?? '-'}</td>${dash(3)}<td class="r">${b.fg3 ? (b.fg3 * 100).toFixed(1) : '-'}</td><td class="r dim">-</td><td class="r">${b.ts ? (b.ts * 100).toFixed(1) : '-'}</td><td></td></tr>` : '';
+  if (!R.length && !real) return panel('시즌별 기록', '<div class="small muted">기록이 아직 없습니다.</div>', { mt: 0 });
   const T = R.filter(h => h[7]).map(h => h[7]), sum = i => T.reduce((a, z) => a + z[i], 0), tz = T.length ? HX_F.map((f, i) => sum(i)) : null;
   const tot = T.length >= 2 ? `<tr class="tot"><td><b>게임 통산</b></td><td></td>${cells(tz)}<td></td></tr>` : '';
   const ev = H.filter(h => h[5] != null).slice(-6), trend = ev.length >= 2 ? `<div class="small mt-6"><b>평가 추이</b> ${ev.map(h => grL(o2k(h[5]))).join(' → ')} → 지금 ${ovrRng(p)}</div>` : '';
   const shown = R.slice(-6).reverse(), more = R.length > 6 ? R.slice(0, -6).reverse() : [];
-  const head = '<tr><th>시즌</th><th>팀</th><th class="r">경기</th><th class="r">분</th><th class="r">득점</th><th class="r">리바</th><th class="r">어시</th><th class="r">스틸</th><th class="r">블록</th><th class="r">야투%</th><th class="r">3점%</th><th class="r">자유투%</th><th class="r">TS%</th><th class="r">평가</th></tr>';
-  return card('시즌별 기록', `<div class="sst"><table>${head}${shown.map(row).join('')}${more.length ? '' : real}${tot}</table></div>${more.length ? `<details class="mt-6"><summary class="small">이전 ${more.length}시즌 펼치기</summary><div class="sst"><table>${head}${more.map(row).join('')}${real}</table></div></details>` : ''}${trend}<div class="small dim mt-6">경기당 평균. 평가는 그 시즌 끝에 우리가 본 등급 범위입니다(숨은 실제 능력치가 아님).${real ? ' "실제" 줄은 Basketball-Reference 최근 시즌을 출전 시간으로 가중한 평균이라 시즌별로 나뉘어 있지 않고, 스틸·블록·야투·자유투는 자료에 없습니다.' : ''}</div>`, { cls: 'flat' });
+  const head = [['시즌'], ['팀'], ['경기', 'r'], ['분', 'r'], ['득점', 'r'], ['리바', 'r'], ['어시', 'r'], ['스틸', 'r'], ['블록', 'r'], ['야투%', 'r'], ['3점%', 'r'], ['자유투%', 'r'], ['TS%', 'r'], ['평가', 'r']], tb = rows => dataTable(head, rows, { sticky: 1, cls: 'sst', minW: 720 });
+  return panel('시즌별 기록', `${tb([shown.map(row).join(''), more.length ? '' : real, tot])}${more.length ? `<details class="mt-6"><summary class="small">이전 ${more.length}시즌 펼치기</summary>${tb([more.map(row).join(''), real])}</details>` : ''}${trend}<div class="small dim mt-6">평가는 그 시즌 끝에 우리가 본 등급 범위입니다(숨은 실제 능력치가 아님).${real ? ' "실제" 줄은 Basketball-Reference 최근 시즌을 출전 시간으로 가중한 평균이라 시즌별로 나뉘어 있지 않고, 스틸·블록·야투·자유투는 자료에 없습니다.' : ''}</div>`, { mt: 0, right: '경기당 평균' });
 }
 /* 선수 카드(2026-12-19 정리): 머리(이름·팀·포지션·나이·OVR 등급·계약 한 줄·기분·이번 시즌) + 탭 6개.
    탭은 보기 상태(UI.modal.tab)만 바꾸고, 모든 탭 내용은 그려 두되 고른 탭만 보인다(hidden). 게임 상태는 읽기만 한다. */
@@ -12892,35 +12934,37 @@ function pcConShort(p) {   /* 머리용 계약 한 줄(자세한 건 계약·부
 function playerModal(id) {
   const p = findPlayer(+id); if (!p) return ''; if (p.team == null && !(p.sal > 0) && G.fa.includes(p)) { const o = marketEst(p, G.year); p.sal = o.sal; p.years = o.yrs; p.salEst = true; }   /* 요구액 전 FA: 시장 예상(그리기 격리 안에서만) */
   const tv = tvEst(p), l = estLabel(p);
-  const flags = p.flag.filter(f => ['폭발', '거품', '정체', 'major_inj'].includes(f)).map(f => `<span class="pill">${f === 'major_inj' ? '큰 부상 이력' : f === '폭발' ? '🔥 역할 폭발' : f === '거품' ? '거품 의심' : '정체'}</span>`).join('') + (typeof trqOpen === 'function' && trqOpen(p) ? '<span class="pill bad">트레이드 요청 중</span>' : '');
+  const flags = p.flag.filter(f => ['폭발', '거품', '정체', 'major_inj'].includes(f)).map(f => badge(f === 'major_inj' ? '큰 부상 이력' : f === '폭발' ? '🔥 역할 폭발' : f === '거품' ? '거품 의심' : '정체', f === '폭발' ? 'good' : f === 'major_inj' ? 'bad' : 'warn')).join('') + (typeof trqOpen === 'function' && trqOpen(p) ? badge('트레이드 요청 중', 'bad') : '');
   const mood = p.mood >= 70 ? '😊 좋음' : p.mood >= 45 ? '😐 보통' : '😠 불만';
   const ij = G.S && ['reg', 'po'].includes(G.phase) && G.S.inj[p.id];
   const z0 = p.ss && p.ss.g && G.phase === 'reg' ? p.ss : null, f0 = v => (v / z0.g).toFixed(1);
-  const key = [`<span class="pk">OVR <b class="${grCls(grL(o2k(obsV(p))))}">${ovrRng(p)}</b> <span class="dim">${obsWho(p)}</span></span>`, `<span class="pk">${pcConShort(p)} ${p.team != null && !p.tw && p.stashOf == null ? chip(l) : ''}</span>`, `<span class="pk">기분 ${mood}</span>`,
-    ij ? `<span class="pk bad">🩹 ${esc(ij.txt)}</span>` : '', z0 ? `<span class="pk">이번 시즌 ${z0.g}경기 · <b>${f0(z0.pts)}</b>점 ${f0(z0.reb)}리바 ${f0(z0.ast)}어시</span>` : ''].filter(Boolean).join('');
-  const head = `<div class="pcard-h">${p.team != null ? logo(p.team, 'sm') : ''}<div class="pc-id"><div class="k">${p.team != null ? teamName(p.team) : p.stashOf != null ? teamName(p.stashOf) + ' 드래프트 권리 (해외 스태시)' : 'FA'} · ${posKo(p)} · ${p.age}세</div><h2>${p.name} <span class="muted fs-16">${ARCH_KO[p.arch]}${p.arch2 ? ' / ' + ARCH_KO[p.arch2] : ''}${typeof isClo === 'function' && isClo(p) ? ' · 클로저' : ''}</span></h2>${flags ? `<div class="mt-6">${flags}</div>` : ''}</div></div><div class="pkey">${key}</div>`;
-  const cont = card('계약·가치', kv([[p.salEst ? '연봉(시장 예상)' : '연봉', p.td && p.team != null ? `${mon(p.sal)} <span class="small warn">${p.td.hs ? '하드십 ' : ''}10일 계약 ${p.td.n}/2 · 트레이드 불가</span>` : p.slotK && p.team != null && p.rookie ? `${mon(p.sal)} × ${p.years}년 <span class="small ${p.slotK === 'chip' ? 'good' : 'warn'}">${{ chip: '하위 지명 자극 — 증명 의지', cap: '루키 스케일 120% (상한)', base: '루키 스케일 100%', agree: '합류 거부 뒤 설득', forced: '캠프 불참 뒤 합류', trq: '합류 거부 — 트레이드 요청', camp: '캠프 불참 중', low: '슬롯 80% 하한 수용' }[p.slotK] || ''}</span>` : p.holdout ? `미계약 <span class="small bad">캠프 불참 중 (슬롯 ${mon(p.slot || p.sal)})</span>` : p.ng2 && p.team != null ? `${mon(p.sal)} × ${p.years}년 <span class="small warn">비보장 (개막 전 방출 시 데드캡 없음)</span>` : p.stashOf != null ? `해외 스태시 (드래프트 권리만 보유${p.stash && (p.stash.tr || []).length ? ' · 권리 이동: ' + p.stash.tr.map(x => `${x.d} ${ABBR[x.from]}→${ABBR[x.to]}`).join(', ') : ''})` : p.tw ? '투웨이 계약 (캡 미산입)' : `${mon(p.sal)} × ${p.years}년 ${chip(l)}${typeof kickTag === 'function' ? kickTag(p) : ''}${typeof wvTag === 'function' ? wvTag(p) : ''}${p.ext && p.ext.rs != null && typeof extDesc === 'function' ? ` <span class="small dim">연장 합의: ${extDesc(p.ext)} (현 계약 뒤)</span>` : ''}`],
-    ['시장 추정 가치', mon(value(p, G.year, p.est))], ['트레이드 가치', `<span class="${tv < 0 ? 'bad' : 'good'}">${tv >= 0 ? '+' : ''}${tv.toFixed(0)} ${tv < -3 ? '→ ' + dumpCost(tv) : ''}</span>`]]), { cls: 'flat' });
+  const vC = grL(o2k(obsV(p)));
+  const key = [`OVR ${gradeTxt(ovrRng(p), vC)} <span class="dim">${obsWho(p)}</span>`, `${pcConShort(p)} ${p.team != null && !p.tw && p.stashOf == null ? chip(l) : ''}`, `기분 ${mood}`,
+    ij ? `<span class="bad">🩹 ${esc(ij.txt)}</span>` : '', z0 ? `이번 시즌 ${z0.g}경기 · <b>${f0(z0.pts)}</b>점 ${f0(z0.reb)}리바 ${f0(z0.ast)}어시` : ''];
+  const head = summaryHeader({ logo: p.team != null ? logo(p.team, 'sm') : '', kicker: `${p.team != null ? teamName(p.team) : p.stashOf != null ? teamName(p.stashOf) + ' 드래프트 권리 (해외 스태시)' : 'FA'} · ${posKo(p)} · ${p.age}세`,
+    title: p.name, sub: `${ARCH_KO[p.arch]}${p.arch2 ? ' / ' + ARCH_KO[p.arch2] : ''}${typeof isClo === 'function' && isClo(p) ? ' · 클로저' : ''}`, extra: flags, chips: key });
+  const cont = panel('계약·가치', [[p.salEst ? '연봉(시장 예상)' : '연봉', p.td && p.team != null ? `${mon(p.sal)} <span class="small warn">${p.td.hs ? '하드십 ' : ''}10일 계약 ${p.td.n}/2 · 트레이드 불가</span>` : p.slotK && p.team != null && p.rookie ? `${mon(p.sal)} × ${p.years}년 <span class="small ${p.slotK === 'chip' ? 'good' : 'warn'}">${{ chip: '하위 지명 자극 — 증명 의지', cap: '루키 스케일 120% (상한)', base: '루키 스케일 100%', agree: '합류 거부 뒤 설득', forced: '캠프 불참 뒤 합류', trq: '합류 거부 — 트레이드 요청', camp: '캠프 불참 중', low: '슬롯 80% 하한 수용' }[p.slotK] || ''}</span>` : p.holdout ? `미계약 <span class="small bad">캠프 불참 중 (슬롯 ${mon(p.slot || p.sal)})</span>` : p.ng2 && p.team != null ? `${mon(p.sal)} × ${p.years}년 <span class="small warn">비보장 (개막 전 방출 시 데드캡 없음)</span>` : p.stashOf != null ? `해외 스태시 (드래프트 권리만 보유${p.stash && (p.stash.tr || []).length ? ' · 권리 이동: ' + p.stash.tr.map(x => `${x.d} ${ABBR[x.from]}→${ABBR[x.to]}`).join(', ') : ''})` : p.tw ? '투웨이 계약 (캡 미산입)' : `${mon(p.sal)} × ${p.years}년 ${chip(l)}${typeof kickTag === 'function' ? kickTag(p) : ''}${typeof wvTag === 'function' ? wvTag(p) : ''}${p.ext && p.ext.rs != null && typeof extDesc === 'function' ? ` <span class="small dim">연장 합의: ${extDesc(p.ext)} (현 계약 뒤)</span>` : ''}`],
+    ['시장 추정 가치', mon(value(p, G.year, p.est))], ['트레이드 가치', `<span class="${tv < 0 ? 'bad' : 'good'}">${tv >= 0 ? '+' : ''}${tv.toFixed(0)} ${tv < -3 ? '→ ' + dumpCost(tv) : ''}</span>`]].map(([k, v]) => statRow(k, `<span>${v}</span>`)).join(''), { mt: 0 });
   const ssn = z0 ? `<div class="small"><b>이번 시즌 (게임 내 기록)</b> ${z0.g}경기 · ${f0(z0.min)}분 · ${f0(z0.pts)}점 ${f0(z0.reb)}리바 ${f0(z0.ast)}어시${z0.fga != null ? ` · 야투 ${gcPct(z0.fgm, z0.fga)} · 3점 ${gcPct(z0.tpm, z0.tpa)} · 자유투 ${gcPct(z0.ftm, z0.fta)} · 스틸 ${(z0.stl / (z0.gx || z0.g)).toFixed(1)} 블록 ${(z0.blk / (z0.gx || z0.g)).toFixed(1)} 턴오버 ${(z0.tov / (z0.gx || z0.g)).toFixed(1)}` : ''}</div>` : '';
   const psn = p.ps && G.po && typeof poShownOK === 'function' ? (() => { const z = { g: 0, min: 0, pts: 0, reb: 0, ast: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 }; p.ps.forEach((r, k) => { if (r && poShownOK(k)) for (const f in z) z[f] += r[f] || 0; }); if (!z.g) return ''; const f = v => (v / z.g).toFixed(1);
     return `<div class="small mt-6"><b>${G.phase === 'po' ? '이번' : '최근'} 플레이오프 (게임 내 기록)</b> ${z.g}경기 · ${f(z.min)}분 · ${f(z.pts)}점 ${f(z.reb)}리바 ${f(z.ast)}어시 · 야투 ${gcPct(z.fgm, z.fga)} · 3점 ${gcPct(z.tpm, z.tpa)} · 자유투 ${gcPct(z.ftm, z.fta)}</div>`; })() : '';
-  const form = typeof formOf === 'function' && G.phase === 'reg' && formOf(p) ? (f => `<div class="card mt-10"><h3>폼 (최근 10경기)</h3><div class="small">${f.k === 'hot' ? '<span class="good">▲ 상승세</span>' : f.k === 'cold' ? '<span class="bad">▼ 하락세</span>' : '→ 평소 수준'} — 최근 10경기 평균 ${f.p10.toFixed(1)}점, 시즌 평균 ${f.ps.toFixed(1)}점. 흐름 표시일 뿐 능력치(OVR)는 바뀌지 않습니다.</div></div>`)(formOf(p)) : '';
-  const opn = h => h.replace('<details class="card mt-10">', '<details class="card mt-10" open>');   /* 전용 탭 안에서는 펼친 채로 */
-  const pub = `<div class="small muted mb-8">공개 지표: 사용률 상한 ${(p.usgVis * 100).toFixed(0)}% · TS% ${(p.ts * 100).toFixed(1)}%</div>`;
+  const form = typeof formOf === 'function' && G.phase === 'reg' && formOf(p) ? (f => panel('폼 (최근 10경기)', `<div class="small">${f.k === 'hot' ? '<span class="good">▲ 상승세</span>' : f.k === 'cold' ? '<span class="bad">▼ 하락세</span>' : '→ 평소 수준'} — 최근 10경기 평균 ${f.p10.toFixed(1)}점, 시즌 평균 ${f.ps.toFixed(1)}점. 흐름 표시일 뿐 능력치(OVR)는 바뀌지 않습니다.</div>`))(formOf(p)) : '';
+  const opn = h => h;   /* 패널은 기본으로 펼쳐 둔다 */   /* 전용 탭 안에서는 펼친 채로 */
+  const pub = panel('공개 지표', tiles([['사용률 상한', `${(p.usgVis * 100).toFixed(0)}%`], ['TS%', `${(p.ts * 100).toFixed(1)}%`]]), { mt: 0 });
   const rt = typeof rtCard === 'function' ? rtCard(p) : '';
-  const draftRep = p.draftRep ? `<div class="card mt-10"><h3>지명 당시 우리 평가 <span class="r">${p.draftRep.d} 기준</span></h3><div class="small">현재 기량 ${rng1(p.draftRep.est, p.draftRep.sdN)} · 상한 ${rng1(p.draftRep.ceil, p.draftRep.sdC)} · 보고서 ${p.draftRep.n}건 (${esc(p.draftRep.who.join(', ') || '공개 정보')})</div><div class="small dim">과거 관측입니다. 이후 성장·부상으로 지금과 다를 수 있습니다.</div></div>` : '';
-  const press = p.draftPress ? `<div class="small dim mt-10">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : '';
+  const draftRep = p.draftRep ? panel('지명 당시 우리 평가', `<div class="small">현재 기량 ${rng1(p.draftRep.est, p.draftRep.sdN)} · 상한 ${rng1(p.draftRep.ceil, p.draftRep.sdC)} · 보고서 ${p.draftRep.n}건 (${esc(p.draftRep.who.join(', ') || '공개 정보')})</div><div class="small dim">과거 관측입니다. 이후 성장·부상으로 지금과 다를 수 있습니다.</div>`, { right: `${p.draftRep.d} 기준` }) : '';
+  const press = p.draftPress ? `<div class="small dim">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : '';
   const P = {
     ov: `${typeof scoutRepCard === 'function' ? scoutRepCard(p) : ''}${form}${typeof gevCard === 'function' ? gevCard(p) : ''}${talkCard(p)}${typeof rumorCard === 'function' ? rumorCard(p) : ''}`,
     rt: pub + rt,
-    rec: `${ssn || psn ? `<div class="card mt-10">${ssn}${psn}</div>` : ''}${typeof olStashCard === 'function' ? olStashCard(p) : ''}<div class="mt-10">${careerCardP(p)}</div>${typeof awardsCard === 'function' ? awardsCard(p) : ''}${opn(gameLogP(p))}`,
+    rec: `${ssn || psn ? panel(G.phase === 'po' ? '이번 시즌·플레이오프' : '이번 시즌', `${ssn}${psn}`, { right: '게임 내 기록' }) : ''}${typeof olStashCard === 'function' ? olStashCard(p) : ''}${careerCardP(p)}${typeof awardsCard === 'function' ? awardsCard(p) : ''}${opn(gameLogP(p))}`,
     con: `${cont}${pfMiscCard(p)}${typeof twInfo === 'function' ? twInfo(p) : ''}`,
     per: typeof traitsPane === 'function' ? traitsPane(p) : '',
-    bio: `${realInfo(p)}${typeof cmbPlayerCard === 'function' ? cmbPlayerCard(p) : ''}${draftRep}${press}`
+    bio: `${realInfo(p)}${(c => c ? panel('드래프트 컴바인', c.replace('small muted mt-6', 'small'), { mt: 0 }) : '')(typeof cmbPlayerCard === 'function' ? cmbPlayerCard(p) : '')}${draftRep}${press}`
   };
-  if (!P.ov) P.ov = '<div class="small muted mt-10">스카우팅 리포트가 아직 없습니다. 능력치·기록 탭을 보세요.</div>';
+  if (!P.ov) P.ov = '<div class="small muted">스카우팅 리포트가 아직 없습니다. 능력치·기록 탭을 보세요.</div>';
   const T = PT_TABS.filter(([k]) => k === 'ov' || /\S/.test(P[k].replace(/<[^>]*>/g, ''))), want = UI.modal && UI.modal.t === 'player' && String(UI.modal.v) === String(p.id) && UI.modal.tab, cur = T.some(([k]) => k === want) ? want : 'ov';
-  const bar = `<div class="ptabs" role="tablist">${T.map(([k, lb]) => `<button role="tab" class="${k === cur ? 'on' : ''}" aria-selected="${k === cur}" data-a="ptab" data-v="${k}">${lb}</button>`).join('')}</div>`;
+  const bar = tabBar(T, cur, 'ptab', { cls: 'ptabs' });
   const panes = T.map(([k]) => `<div class="ptp" role="tabpanel" data-p="${k}"${k === cur ? '' : ' hidden'}>${P[k]}</div>`).join('');
   return `<div class="modal wide pcard">${head}${bar}${panes}
   <div class="row">${typeof tbHas === 'function' && p.team === me() && !p.tw ? `<button class="btn" data-a="tblk" data-v="${p.id}" aria-pressed="${tbHas(p.id)}">${tbHas(p.id) ? '트레이드 블록에서 내리기' : '트레이드 블록에 올리기'}</button>` : ''}${typeof wtHas === 'function' ? `<button class="btn" data-a="watch" data-v="${p.id}" aria-pressed="${wtHas(p.id)}">${wtHas(p.id) ? '★ 관심 선수 해제' : '☆ 관심 선수 등록'}</button>` : ''}<button class="btn" data-a="close">닫기</button></div></div>`;
@@ -12933,7 +12977,7 @@ function teamModal(t) {
   const roster = `<table>${L.map(p => `<tr class="clk" data-a="player" data-v="${p.id}"><td>${p.name}</td><td class="muted">${posKo(p)}</td><td class="r">${p.age}</td><td class="r"><b>${ovrShow(p)}</b></td><td class="r muted">${p.tw ? '투웨이' : mon(p.sal)}</td></tr>`).join('')}</table>`;
   const rv = typeof rivLv === 'function' ? Object.entries(G.riv || {}).map(([k, r]) => { const [x, y] = k.split('_').map(Number); return (x === t || y === t) && rivLv(r) ? [x === t ? y : x, r] : null; }).filter(Boolean).sort((p_, q_) => q_[1].h - p_[1].h) : [];
   const rvH = rv.length ? `<div class="small mt-8"><b>라이벌</b> ${rv.map(([o, r]) => `${ABBR[o]} <span class="muted">${rivLv(r)}${r.po.length ? ` · PO ${r.po.length}번(${r.po.filter(z => z[2] === t).length}승)` : ''}</span>`).join(' · ')}</div>` : '';
-  return `<div class="modal wide"><div class="pcard-h">${logo(t, 'sm')}<div><div class="k">구단</div><h2>${TEAMS[t][1]}</h2></div></div><div class="grid g2 gtop">${card('개요', info + rvH, { cls: 'flat' })}${card('로스터 (추정 OVR)', `<div class="ovf">${roster}</div>`, { cls: 'flat' })}</div>
+  return `<div class="modal wide pcard">${summaryHeader({ logo: logo(t, 'sm'), kicker: `구단 · ${conf(t) === 'E' ? '동부' : '서부'}`, title: TEAMS[t][1], chips: [rec ? `성적 <b>${rec[0]}-${rec[1]}</b>` : '시즌 전', `페이롤 ${mon(pay)} ${tax}`, `로스터 ${L.length}명`] })}<div class="grid g2 gtop">${panel('개요', info + rvH, { mt: 0 })}${panel('로스터 (추정 OVR)', `<div class="ovf">${roster}</div>`, { mt: 0 })}</div>
   <div class="row">${t !== me() ? btn('이 구단과 트레이드', 'mlink', { k: 'tteam', v: t, p: 1 }) : ''}<button class="btn" data-a="close">닫기</button></div></div>`;
 }
 function boxModal(day) {   /* 경기센터 (gamecenter.js): 스코어보드·쿼터·전술·박스·하이라이트·감독/팬·다음 경기 */

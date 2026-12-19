@@ -16,7 +16,7 @@ const { chromium } = require('playwright'); const path = require('path');
     document.querySelector('.sub button[data-s=list]').click(); await wait(); ok('T1b', !!document.querySelector('table[data-table=roster]') && UI.tab.roster === 'list', '명단으로 돌아옴');
     // T2 선수 카드 머리: 이름·포지션·나이·OVR 등급·계약 한 줄·기분
     const p = G.teams[u].slice().sort((a, c) => c.est - a.est)[0]; UI.modal = { t: 'player', v: p.id }; render();
-    const m = document.querySelector('#modal .modal.pcard'), key = m && m.querySelector('.pkey').textContent;
+    const m = document.querySelector('#modal .modal.pcard'), key = m && m.querySelector('.schips').textContent;
     ok('T2', m && m.querySelector('h2').textContent.includes(p.name) && /OVR/.test(key) && key.includes(mon(p.sal)) && /기분/.test(key), key);
     // T3 탭: 개요 기본, 누르면 그 탭만 보임, 모든 탭에 내용
     const vis = () => [...document.querySelectorAll('.ptp')].filter(x => !x.hidden).map(x => x.dataset.p), tabs = [...document.querySelectorAll('.ptabs button')].map(x => x.dataset.v);

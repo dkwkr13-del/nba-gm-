@@ -10,6 +10,8 @@
   --tx:#e2e8ed;--tx2:#9fb0bf;--tx3:#6b7d8c;
   /* 색: 의미 */
   --acc:#d2314b;--acc2:#e9556d;--green:#258953;--green2:#2fae6b;--gold:#efc46d;--blue:#4b8dff;--red:#e5534b;--warn:#f0a640;--hue:350;
+  /* 색: 등급(2026-12-19) — A 초록 · B 파랑 · C 밝은 회색 · D 주황 회색 · F 빨강. 색은 등급 글자에만 */
+  --gA:#4fd893;--gB:#73a9ff;--gC:#c9d3dc;--gD:#c99467;--gF:#e5675f;
   /* 색: 반투명 덧칠 */
   --ov1:#ffffff0a;--ov2:#ffffff14;--sel:#2f6fe033;
   /* 간격(4px 단위) */
@@ -290,13 +292,8 @@ details.rd>summary{cursor:pointer;padding:3px 0}
 td.wr .small{white-space:normal}
 @media (max-width:600px){table.mrows td.full{flex-basis:100%}}
 .lnk-row{cursor:pointer;padding:3px 0}.lnk-row:hover{color:var(--tx)}div.lnk-row:hover{background:var(--ov1)}
-/* 선수 카드 정리(2026-12-19): 머리 요약 칩 · 탭 · 탭 패널 */
-.pcard .pcard-h{margin-bottom:var(--s2)}.pcard .pc-id{min-width:0}.pcard .pc-id h2{overflow-wrap:anywhere}
-.pkey{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 var(--s3)}.pkey .pk{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:4px 9px;font-size:var(--fs-sm);line-height:1.5}.pkey .pk .chip{margin-left:2px}
-.ptabs{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--line);margin:0 -18px var(--s2);padding:0 12px;position:sticky;top:-18px;background:var(--panel);z-index:2;scrollbar-width:none}.ptabs::-webkit-scrollbar{display:none}
-.ptabs button{white-space:nowrap;flex:0 0 auto;background:none;border:0;padding:10px 12px;color:var(--tx2);border-bottom:2px solid transparent;font-size:var(--fs-md);cursor:pointer}.ptabs button.on{color:#fff;border-color:var(--acc2);font-weight:700}
-.ptp[hidden]{display:none}.ptp>.card:first-child,.ptp>details.card:first-child{margin-top:var(--s2)}.ptp .card+.card{margin-top:var(--s3)}
-@media (max-width:640px){.ptabs{padding:0 8px}.ptabs button{padding:10px 9px;min-height:40px}.pkey .pk{flex:1 1 auto}}
+/* 선수 카드 탭 패널(2026-12-19) — 머리·탭 줄은 아래 공통 부품(.shead·.schips·.tbar) */
+.ptp[hidden]{display:none}
 /* 선수 카드 2차 정리(2026-12-19): 세부 능력치 묶음 칸 · 성향 줄 · 플레이 경향 칸 · 시즌별 기록 표 · 수상 */
 .rtgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2) var(--s3)}
 .rtgp{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
@@ -312,3 +309,22 @@ td.wr .small{white-space:normal}
 .sst tr.po td{color:var(--tx2);font-size:var(--fs-sm)}.sst tr.real td{background:rgba(120,140,200,.07)}.sst tr.real td:first-child{background:var(--panel)}.sst tr.tot td{border-top:1px solid var(--line)}
 .awt td{padding:4px 8px 4px 0;font-size:var(--fs-md)}
 @media (max-width:640px){.rtgrid,.rtlist{grid-template-columns:1fr}}
+/* ═══ 공통 부품 2차(2026-12-19, ui.js gradeChip·statRow·panel·tabBar·dataTable·badge·summaryHeader·chipRow·tiles) ═══ */
+.gchip{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}.gchip.g-A{color:var(--gA)}.gchip.g-B{color:var(--gB)}.gchip.g-C{color:var(--gC)}.gchip.g-D{color:var(--gD)}.gchip.g-F{color:var(--gF)}
+.srow{display:flex;justify-content:space-between;align-items:baseline;gap:var(--s2);padding:5px 0;font-size:var(--fs-md);border-bottom:1px solid var(--line2)}.srow:last-child{border-bottom:0}.srow>span:first-child{color:var(--tx2)}.srow>:last-child{text-align:right}
+.pnl{padding:var(--s3) var(--s4)}.pnl>.pnl-h,.pnl>summary.pnl-h{display:flex;align-items:baseline;gap:var(--s2);margin:0 0 var(--s2);font-size:var(--fs-lg);font-weight:400}.pnl-h>b{flex:1;font-weight:700}.pnl-r{font-size:var(--fs-sm);color:var(--tx3);font-weight:400;text-align:right}
+details.pnl>summary.pnl-h{cursor:pointer;list-style:none;margin:0}details.pnl>summary.pnl-h::-webkit-details-marker{display:none}details.pnl>summary.pnl-h::after{content:'▾';color:var(--tx3);font-size:var(--fs-sm)}details.pnl:not([open])>summary.pnl-h::after{content:'▸'}details.pnl[open]>.pnl-b{margin-top:var(--s2)}
+.pnl-b{font-size:var(--fs-md);line-height:1.55}.pnl-b>.small+.small{margin-top:var(--s1)}
+.tbar{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--line);scrollbar-width:none}.tbar::-webkit-scrollbar{display:none}
+.tbar button{white-space:nowrap;flex:0 0 auto;background:none;border:0;padding:10px 12px;color:var(--tx2);border-bottom:2px solid transparent;font-size:var(--fs-md);cursor:pointer}.tbar button.on{color:#fff;border-color:var(--acc2);font-weight:700}.tbar button:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.dtbl{overflow-x:auto;-webkit-overflow-scrolling:touch}.dtbl table{width:100%;font-size:var(--fs-md)}.dtbl th{color:var(--tx3);font-weight:600;font-size:var(--fs-sm)}.dtbl th,.dtbl td{white-space:nowrap;padding:5px 8px}
+.dtbl.sticky1 td:first-child,.dtbl.sticky1 th:first-child{position:sticky;left:0;background:var(--panel);z-index:1}
+.badge{display:inline-block;font-size:var(--fs-xs);padding:1px 7px;border-radius:var(--rpill);border:1px solid var(--line);color:var(--tx2);background:var(--ov1);white-space:nowrap}.badge.b-good{color:var(--gA);border-color:#2d7d52;background:#10301f}.badge.b-warn{color:var(--warn);border-color:#6a4a1c;background:#2e2212}.badge.b-bad{color:var(--red);border-color:#7a2d2a;background:#2e1514}.badge.b-gold{color:var(--gold);border-color:#6a5116;background:#3a2c0c}
+.shead{display:flex;gap:var(--s3);align-items:center;margin-bottom:var(--s2)}.shead-id{min-width:0}.shead-k{font-size:var(--fs-sm);color:var(--tx2)}.shead h2{margin:2px 0 0;overflow-wrap:anywhere;line-height:1.25}.shead-sub{font-size:var(--fs-lg);color:var(--tx2);font-weight:400}.shead-x{margin-top:var(--s1);display:flex;flex-wrap:wrap;gap:4px}
+.schips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 var(--s3)}.schip{background:var(--bg2);border:1px solid var(--line);border-radius:var(--r2);padding:4px 10px;font-size:var(--fs-sm);line-height:1.5}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:6px}.tile{background:var(--bg2);border:1px solid var(--line);border-radius:var(--r2);padding:6px 10px;display:flex;flex-direction:column;gap:2px}.tile span{font-size:var(--fs-sm);color:var(--tx3)}.tile b{font-size:var(--fs-lg);font-variant-numeric:tabular-nums}
+/* 선수 카드(.pcard) 안: 카드형 블록은 모두 같은 패널 모양 */
+.pcard .card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--r3);box-shadow:none;padding:var(--s3) var(--s4)}.pcard .card.flat{margin:0}.pcard .card h3{font-size:var(--fs-lg);margin:0 0 var(--s2)}
+.pcard .tbar{position:sticky;top:-18px;background:var(--panel);z-index:2;margin:0 -18px var(--s2);padding:0 12px}
+.pcard .ptp>*+*{margin-top:var(--s3)}.pcard .ptp>:first-child{margin-top:var(--s2)}
+@media (max-width:640px){.pcard .tbar{padding:0 8px}.pcard .tbar button{padding:10px 9px;min-height:40px}.schip{flex:1 1 auto}.pnl,.pcard .card{padding:var(--s3)}}

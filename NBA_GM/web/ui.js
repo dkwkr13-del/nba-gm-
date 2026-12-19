@@ -179,3 +179,32 @@ function viewSandbox(fn) {
   VIEW_SB = 1; VIEW_REAL = real; G = wrap(real);
   try { return fn(); } finally { st.live = false; G = real; RNG.s = rs; VIEW_SB = 0; [MK_CACHE, ACH, AIV_MEMO, MT_MEMO_CUR] = keep; VIEW_REAL = null; }
 }
+
+/* ── 공통 부품 2차(2026-12-19 디자인 시스템 리팩토링) ──
+   선수 카드부터 쓰는 부품. 모두 문자열을 돌려주는 순수 함수이고 게임 상태를 읽기만 한다.
+   gradeChip · gradeTxt · statRow · panel · tabBar · dataTable · badge · summaryHeader · chipRow · tiles */
+/* 등급 칩: 화면 값 v(25~99) ± sd → 범위(예 B~B+), 색은 가운데 값의 등급 글자(A~F) */
+const grKey = l => { const c = String(l || 'F')[0]; return 'ABCD'.includes(c) ? c : 'F'; };
+const gradeChip = (v, sd = 0, o = {}) => `<b class="gchip g-${grKey(grL(v))}${o.cls ? ' ' + o.cls : ''}">${grR(v - sd, v + sd)}</b>`;
+/* 이미 만든 등급 글(범위)에 색만: gradeTxt('B~B+', 중심 등급 글자) */
+const gradeTxt = (txt, center, o = {}) => `<b class="gchip g-${grKey(center || txt)}${o.cls ? ' ' + o.cls : ''}">${txt}</b>`;
+/* 능력치 줄: 이름은 왼쪽, 값은 오른쪽 정렬 */
+const statRow = (label, val, o = {}) => `<div class="srow${o.cls ? ' ' + o.cls : ''}"><span>${label}</span>${val}</div>`;
+/* 구역 패널: panel('제목', 본문, { right: '보조 글', fold: 1, open: 1, cls, mt }) — 접기(fold)는 <details> */
+function panel(title, body, o = {}) {
+  const cls = ['card', 'pnl', o.mt !== 0 && 'mt-' + (o.mt || 10), o.cls].filter(Boolean).join(' '), right = o.right != null ? `<span class="pnl-r">${o.right}</span>` : '';
+  if (o.fold) return `<details class="${cls}"${o.open === false ? '' : ' open'}><summary class="pnl-h"><b>${title}</b>${right}</summary><div class="pnl-b">${body}</div></details>`;
+  return `<section class="${cls}">${title != null ? `<h3 class="pnl-h"><b>${title}</b>${right}</h3>` : ''}<div class="pnl-b">${body}</div></section>`;
+}
+/* 탭 줄: tabBar([[키, 이름]], 현재 키, 'data-a 이름', { cls }) — 폰에서는 옆으로 밀린다 */
+const tabBar = (items, cur, act, o = {}) => `<div class="tbar${o.cls ? ' ' + o.cls : ''}" role="tablist">${items.map(([k, l]) => `<button role="tab" class="${k === cur ? 'on' : ''}" aria-selected="${k === cur}" data-a="${act}" data-v="${k}">${l}</button>`).join('')}</div>`;
+/* 데이터 표: dataTable([[머리글, 'r']], 줄 HTML 배열, { minW: 720, sticky: 1, cls }) — 첫 칸 고정, 좁으면 가로 스크롤 */
+const dataTable = (head, rows, o = {}) => `<div class="dtbl${o.sticky ? ' sticky1' : ''}${o.cls ? ' ' + o.cls : ''}"><table${o.minW ? ` style="min-width:${o.minW}px"` : ''}><tr>${head.map(([l, c]) => `<th${c ? ` class="${c}"` : ''}>${l}</th>`).join('')}</tr>${rows.join('')}</table></div>`;
+/* 배지: badge('확인', 'good'|'warn'|'bad'|'gold'|'') */
+const badge = (t, tone = '') => `<span class="badge${tone ? ' b-' + tone : ''}">${t}</span>`;
+/* 요약 머리: summaryHeader({ logo, kicker, title, sub, extra, chips: [] }) */
+const summaryHeader = o => `<div class="shead">${o.logo || ''}<div class="shead-id">${o.kicker ? `<div class="shead-k">${o.kicker}</div>` : ''}<h2>${o.title}${o.sub ? ` <span class="shead-sub">${o.sub}</span>` : ''}</h2>${o.extra ? `<div class="shead-x">${o.extra}</div>` : ''}</div></div>${o.chips && o.chips.length ? chipRow(o.chips) : ''}`;
+/* 요약 칩 줄: chipRow(['OVR …', '…']) */
+const chipRow = L => `<div class="schips">${L.filter(Boolean).map(x => `<span class="schip">${x}</span>`).join('')}</div>`;
+/* 숫자 칸: tiles([['사용률', '25%']]) */
+const tiles = L => `<div class="tiles">${L.map(([k, v]) => `<div class="tile"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
