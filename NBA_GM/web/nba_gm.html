@@ -2573,8 +2573,8 @@ function swApply(uT, aT, d) { for (const it of swList(d)) { const [h, g] = swPar
 function swCard(aT, L = []) {   /* L: 화면에서 고른 스왑 [{y, dir}] (app.js가 넘김) */
   if (typeof draftYearNow !== 'function') return ''; const u = me(), on = (y, dir) => L.some(x => x.y === y && x.dir === dir);
   const rows = swYears().map(y => { const ok = swOwn1(u, y) && swOwn1(aT, y) && !swExists(y, u, aT);
-    return `<div class="small row g6 fx-c">${y} 1R ${ok ? `<button class="btn s ${on(y, 'get') ? 'p' : ''}" data-a="tsw" data-v="${y}" data-k="get">우리가 받기</button><button class="btn s ${on(y, 'give') ? 'p' : ''}" data-a="tsw" data-v="${y}" data-k="give">우리가 주기</button>` : '<span class="dim">불가(어느 쪽이 그해 자기 1R이 없거나 이미 스왑 있음)</span>'}</div>`; }).join('');
-  return `<div class="card mt-12"><h3>1라운드 스왑 권리 <span class="r small muted">받은 팀이 두 1R 중 높은 순번을 갖는다</span></h3>${rows}<div class="small dim mt-4">스왑만으로는 한쪽 대가가 될 수 없습니다(선수·지명권·현금과 함께).</div></div>`;
+    return `<div class="small row g6 fx-c">${y} 1R ${ok ? `<button class="btn s ${on(y, 'get') ? 'p' : ''}" data-a="tsw" data-v="${y}" data-k="get">우리가 받기</button><button class="btn s ${on(y, 'give') ? 'p' : ''}" data-a="tsw" data-v="${y}" data-k="give">우리가 주기</button>` : '<span class="dim">불가 — 한쪽에 그해 자기 1라운드 지명권이 없거나 이미 스왑이 있음</span>'}</div>`; }).join('');
+  return `<div class="card mt-12"><h3>1라운드 스왑 권리 <span class="r small muted">받은 팀이 두 1R 중 높은 순번을 갖는다</span></h3>${rows}${L.length ? `<div class="small gold mt-6">고른 스왑: ${L.map(x => `${x.y} 1R ${x.dir === 'get' ? '우리가 받음' : '우리가 줌'}`).join(' · ')}</div>` : ''}<div class="small dim mt-4">스왑만으로는 한쪽 대가가 될 수 없습니다(선수·지명권·현금과 함께).</div></div>`;
 }
 
 'use strict';
@@ -12351,7 +12351,9 @@ function protRow(k, map, a) {   /* 보낼 자체 1라운드 픽: 보호 조건 �
 function rtTable(t, side) { if (typeof stashOfTeam !== 'function') return ''; const L = stashOfTeam(t), arr = side === 'g' ? UI.give : UI.get; if (!L.length) return ''; const n = L.filter(p => arr.includes(p.id)).length;
   return `<details ${n ? 'open' : ''} class="mt-10"><summary class="small"><b>해외 스태시 권리 ${L.length}명</b> ${n ? `· 선택 ${n}` : ''} <span class="dim">급여 0 · 로스터 미포함</span></summary><table class="mrows">${L.map(p => { const on = arr.includes(p.id), s = p.stash, r = s && s.rec[s.rec.length - 1];
     return `<tr class="clk ${on ? 'sel' : ''}" data-a="tsel" data-v="${p.id}" data-k="${side}"><td>${on ? '☑' : '☐'}</td><td class="nm">${p.name} <span class="small dim">${posKo(p)} · ${p.age}세</span>${s && s.ready ? ' <span class="small hot">데뷔 선언</span>' : ''}</td><td class="small muted" data-l="지명">${p.draftYear} ${p.pick}순위 · 권리 ${s ? s.exp : '-'}년까지</td><td class="small" data-l="해외">${r ? (r.inj ? '<span class="bad">부상 결장</span>' : `${r.ppg}점 · ${r.role}`) : '<span class="dim">기록 전</span>'}</td></tr>`; }).join('')}</table></details>`; }
-function pageTrade() { const h = pageTrade0(); return h + (typeof swCard === 'function' && G.picks ? swCard(UI.tradeTeam, UI.sw || []) : ''); }
+function pageTrade() {   /* 스왑 권리 카드는 지명권 표 바로 아래, 규정 확인·협상 버튼 위에(고른 뒤 바로 버튼을 누르도록) */
+  const h = pageTrade0(), sw = typeof swCard === 'function' && G.picks ? swCard(UI.tradeTeam, UI.sw || []) : '', mk = '<div class="card mt-12 fx fx-c g14 fx-wrap">', i = h.indexOf(mk);
+  return i >= 0 ? h.slice(0, i) + sw + h.slice(i) : h + sw; }
 function pageTrade0() {
   G.flags.tradeLook = true; if (UI.tradeTeam == null || UI.tradeTeam === me()) UI.tradeTeam = (me() + 1) % 30; const aT = UI.tradeTeam; if (UI.swT !== aT) { UI.sw = []; UI.swT = aT; }
   const mine = G.teams[me()].slice().sort((a, b) => b.est - a.est), their = G.teams[aT].slice().sort((a, b) => b.est - a.est);

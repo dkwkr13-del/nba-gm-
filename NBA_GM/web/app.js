@@ -237,7 +237,9 @@ function protRow(k, map, a) {   /* 보낼 자체 1라운드 픽: 보호 조건 �
 function rtTable(t, side) { if (typeof stashOfTeam !== 'function') return ''; const L = stashOfTeam(t), arr = side === 'g' ? UI.give : UI.get; if (!L.length) return ''; const n = L.filter(p => arr.includes(p.id)).length;
   return `<details ${n ? 'open' : ''} class="mt-10"><summary class="small"><b>해외 스태시 권리 ${L.length}명</b> ${n ? `· 선택 ${n}` : ''} <span class="dim">급여 0 · 로스터 미포함</span></summary><table class="mrows">${L.map(p => { const on = arr.includes(p.id), s = p.stash, r = s && s.rec[s.rec.length - 1];
     return `<tr class="clk ${on ? 'sel' : ''}" data-a="tsel" data-v="${p.id}" data-k="${side}"><td>${on ? '☑' : '☐'}</td><td class="nm">${p.name} <span class="small dim">${posKo(p)} · ${p.age}세</span>${s && s.ready ? ' <span class="small hot">데뷔 선언</span>' : ''}</td><td class="small muted" data-l="지명">${p.draftYear} ${p.pick}순위 · 권리 ${s ? s.exp : '-'}년까지</td><td class="small" data-l="해외">${r ? (r.inj ? '<span class="bad">부상 결장</span>' : `${r.ppg}점 · ${r.role}`) : '<span class="dim">기록 전</span>'}</td></tr>`; }).join('')}</table></details>`; }
-function pageTrade() { const h = pageTrade0(); return h + (typeof swCard === 'function' && G.picks ? swCard(UI.tradeTeam, UI.sw || []) : ''); }
+function pageTrade() {   /* 스왑 권리 카드는 지명권 표 바로 아래, 규정 확인·협상 버튼 위에(고른 뒤 바로 버튼을 누르도록) */
+  const h = pageTrade0(), sw = typeof swCard === 'function' && G.picks ? swCard(UI.tradeTeam, UI.sw || []) : '', mk = '<div class="card mt-12 fx fx-c g14 fx-wrap">', i = h.indexOf(mk);
+  return i >= 0 ? h.slice(0, i) + sw + h.slice(i) : h + sw; }
 function pageTrade0() {
   G.flags.tradeLook = true; if (UI.tradeTeam == null || UI.tradeTeam === me()) UI.tradeTeam = (me() + 1) % 30; const aT = UI.tradeTeam; if (UI.swT !== aT) { UI.sw = []; UI.swT = aT; }
   const mine = G.teams[me()].slice().sort((a, b) => b.est - a.est), their = G.teams[aT].slice().sort((a, b) => b.est - a.est);
