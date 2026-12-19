@@ -96,8 +96,8 @@ function tbTick() { if (!G || G.phase === 'po' || G.phase === 'draft') return; c
 function tbCard() {
   tbClean(); const u = me(), mine = tbOf(u), known = tbList().filter(x => x.src === 'ai' && x.news);
   const R = typeof ensureRumor === 'function' ? ensureRumor() : [], srcOf = x => { const r = R.filter(z => z.kind === 'block' && z.pid === x.pid).pop(); return r ? (r.src === 'press' ? '기자 보도' : '업계 소문') : '소문'; };
-  const row = x => { const p = findPlayer(x.pid); return p ? `<div class="small clk" data-a="player" data-v="${p.id}">${p.name} · ${ABBR[x.t]} · ${posKo(p)} ${p.age}세 · 추정 OVR ${ovrShow(p)} · ${fmt(p.sal)}×${p.years}년 <span class="dim">(${srcOf(x)})</span></div>` : ''; };
-  return `<div class="card mb-12"><b class="small">트레이드 블록</b>
-    <div class="small mt-4"><b>우리 팀</b> ${mine.length ? mine.map(x => { const p = findPlayer(x.pid); return p ? `<span class="pill clk" data-a="player" data-v="${p.id}">${p.name} · ${x.news ? `문의 ${x.nq}건` : '보도 전'}</span>` : ''; }).join(' ') : '<span class="dim">올린 선수 없음 — 선수 카드에서 올릴 수 있습니다.</span>'}</div>
-    <div class="mt-6">${known.length ? known.slice(-12).reverse().map(row).join('') : '<div class="small muted">알려진 다른 구단 블록 선수가 없습니다.</div>'}</div></div>`;
+  const row = x => { const p = findPlayer(x.pid); return p ? `<div class="small clk lnk-row" data-a="player" data-v="${p.id}"><b>${esc(p.name)}</b> · ${ABBR[x.t]} · ${posKo(p)} ${p.age}세 · 추정 OVR ${ovrShow(p)} · ${fmt(p.sal)}×${p.years}년 <span class="dim">(${srcOf(x)})</span></div>` : ''; };
+  return `<div class="card mb-12"><h3>트레이드 블록 <span class="r small muted">우리 ${mine.length}명 · 알려진 다른 구단 ${known.length}명</span></h3>
+    <div class="small"><b>우리 팀</b> ${mine.length ? mine.map(x => { const p = findPlayer(x.pid); return p ? `<span class="pill clk lnk-row" data-a="player" data-v="${p.id}">${esc(p.name)} · ${x.news ? `문의 ${x.nq}건` : '보도 전'}</span>` : ''; }).join(' ') : '<span class="dim">올린 선수 없음 — 선수 카드에서 올릴 수 있습니다.</span>'}</div>
+    <div class="mt-6">${known.length ? known.slice(-12).reverse().map(row).join('') : '<div class="small muted">알려진 다른 구단 블록 선수가 없습니다.</div>'}</div>${tbOpen() ? '' : '<div class="small dim mt-6">지금은 트레이드할 수 없는 기간이라 블록 문의가 멈춰 있습니다.</div>'}</div>`;
 }

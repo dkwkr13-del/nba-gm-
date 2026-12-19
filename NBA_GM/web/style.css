@@ -281,3 +281,12 @@ select,input[type=text],input[type=number]{max-width:100%}select[data-a=tteam]{w
 .modal.coach .btn.sm{padding:4px 10px;font-size:var(--fs-sm)}
 /* 중계·다시 보기(live.js): 장면 문장은 줄바꿈(휴대폰에서 옆으로 밀리지 않게), 시각·점수 칸은 한 줄, 마지막 장면 강조 */
 .lvpbp td{white-space:normal;vertical-align:top}.lvpbp td:first-child,.lvpbp td.r{white-space:nowrap}.lvpbp tr.hl td{background:rgba(255,255,255,.07);color:var(--tx)}.lvwrap{white-space:normal}
+/* 새 화면 점검(2026-12-19): 좁은 화면에서 긴 이름 칸은 줄바꿈, 눌러서 여는 이름, 접힌 라운드 */
+td.wr,th.wr{white-space:normal;min-width:96px;line-height:1.35}
+.lnk{cursor:pointer;text-decoration:underline dotted;text-decoration-color:var(--tx3);text-underline-offset:2px}.lnk:hover{color:var(--tx)}
+details.rd>summary{cursor:pointer;padding:3px 0}
+.rmbt{display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+@media (max-width:600px){.rmbt{flex-direction:row;flex-wrap:wrap;justify-content:flex-end}}
+td.wr .small{white-space:normal}
+@media (max-width:600px){table.mrows td.full{flex-basis:100%}}
+.lnk-row{cursor:pointer;padding:3px 0}.lnk-row:hover{color:var(--tx)}div.lnk-row:hover{background:var(--ov1)}

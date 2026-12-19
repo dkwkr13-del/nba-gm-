@@ -34,6 +34,10 @@ function msgLinks(m, names) {
   if (d.pid && findPlayer(d.pid)) add({ a: 'player', v: d.pid, t: '👤 ' + findPlayer(d.pid).name });
   if (m.type === 'trade_prop' && d.t != null) add({ a: 'mlink', k: 'trade', v: m.id, t: `🔁 제안 내용을 트레이드 화면에서 보기 (${ABBR[d.t]})` });
   if (m.type === 'scout_ren') add({ a: 'go', v: 'scout', t: '🔍 스카우트 화면' });
+  /* 스카우트 직관·추가 관찰 보고 → 그 후보의 보고서, 같은 경기에서 본 후보(최대 3명) */
+  if (m.from === '스카우트팀' && /^(직관 보고|추가 관찰 보고): /.test(m.title || '')) { const C = (G.phase === 'draft' && G.draft ? G.draft.cls : G.scout) || [], nm = (m.title || '').replace(/^[^:]+: /, '').replace(/ \([^)]*\)$/, '').replace(/ 결장$/, '');
+    const p0 = C.find(x => x.name === nm); if (p0) add({ a: 'prospect', v: p0.id, t: `🔍 ${nm} 스카우트 보고서` });
+    const i = (m.body || '').indexOf('같은 경기에서 본 후보'); if (i >= 0) { const tail = m.body.slice(i).split('\n')[0]; let n = 0; for (const x of C) { if (n >= 3) break; if (x !== p0 && x.name.length >= 4 && tail.includes(x.name)) { add({ a: 'prospect', v: x.id, t: `🔍 ${x.name}` }); n++; } } } }
   if (m.type === 'deal_reply' && d.cid && (G.convs || []).some(c => c.id === d.cid)) add({ a: 'tview', v: d.cid, t: '💬 협상 대화 열기' });
   if (/드래프트 종료|드래프트 결과 분석|드래프트 언론 총평|드래프트 \d+년 뒤 재평가/.test(m.title || '')) add({ a: 'mlink', k: 'page', v: 'league:draft', t: '📋 리그 → 드래프트 결과' });
   if (m.type === 'rest') add({ a: 'mlink', k: 'page', v: 'roster', t: '🔋 선수단 → 체력·휴식 관리' });
