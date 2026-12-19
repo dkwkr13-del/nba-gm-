@@ -684,6 +684,8 @@ export interface Team {
   tradeCashReceived?: number;
   /** Phase 32 P1-2: 해외 드래프트-앤-스태시(Draft-and-Stash) 보유 권리 목록 */
   stashedRights?: StashedProspectRight[];
+  /** Phase 38-B: 트레이닝 캠프·멘토링 5인 주전 라인업 케미스트리 NetRtg 보너스 (-1.5..+4.8) */
+  campChemistryNetRtgBonus?: number;
 }
 
 export interface StashedProspectRight {
@@ -3003,6 +3005,10 @@ export interface PersistedGameSnapshot {
     savedCapPlanScenarios?: SavedCapPlanBookmark[];
     /** Phase 37-C: D-Day 48시간 트레이드 데드라인 워룸 세이브 영속화 */
     deadlineCountdown?: import('../engine/deadlineCountdownEngine').DeadlineCountdownState | null;
+    /** Phase 38-A: 리그 루머 보드 · 에이전트 백채널 · 탬퍼링 리스크 세이브 영속화 */
+    rumorBackchannel?: import('../engine/rumorBackchannelEngine').RumorBackchannelState | null;
+    /** Phase 38-B: 트레이닝 캠프 2K 스킬·뱃지 워크아웃 랩 & 멘토링 케미스트리 세이브 영속화 */
+    trainingCampLab?: import('../engine/trainingCampLabEngine').TrainingCampLabState | null;
   };
 }
 

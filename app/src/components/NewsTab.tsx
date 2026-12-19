@@ -9,6 +9,7 @@ import {
   Heart,
   MessageCircle,
   Newspaper,
+  Radio,
   Repeat2,
   Search,
   Tv,
@@ -16,8 +17,10 @@ import {
 } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import type { NewsArticle, NewsCategory } from '../types/game';
+import { RumorBackchannelPanel } from './RumorBackchannelPanel';
 
 type CategoryFilter = 'all' | NewsCategory | 'bookmarked';
+type NewsSubTab = 'newsroom' | 'rumor_backchannel';
 
 function categoryMeta(cat: NewsCategory): { label: string; cls: string } {
   switch (cat) {
@@ -72,6 +75,7 @@ export function NewsTab() {
     teams,
     userTeamId,
     newsFeed,
+    rumorBackchannel,
     markNewsArticleRead,
     toggleBookmarkNewsArticle,
     markAllNewsRead,
@@ -79,6 +83,7 @@ export function NewsTab() {
     openTradeWithTeam,
   } = useGameStore();
 
+  const [newsSubTab, setNewsSubTab] = useState<NewsSubTab>('newsroom');
   const [catFilter, setCatFilter] = useState<CategoryFilter>('all');
   const [teamFilter, setTeamFilter] = useState<string>('ALL');
   const [query, setQuery] = useState('');
@@ -144,8 +149,40 @@ export function NewsTab() {
     }
   };
 
+  const tamperingRisk = rumorBackchannel?.tamperingRiskScore ?? 12;
+
   return (
     <div id="nba-newsroom-tab" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Phase 38-A Top Sub-Tab Bar */}
+      <div className="trade-subtabs">
+        <div className="trade-subtab-group">
+          <button
+            id="subtab-news-main"
+            className={`trade-subtab-btn ${newsSubTab === 'newsroom' ? 'active' : ''}`}
+            onClick={() => setNewsSubTab('newsroom')}
+          >
+            <Newspaper size={14} />
+            NBA 뉴스룸 & SNS 피드
+            {unreadCount > 0 && <span className="badge badge-sky">{unreadCount}</span>}
+          </button>
+          <button
+            id="subtab-news-rumor-backchannel"
+            className={`trade-subtab-btn ${newsSubTab === 'rumor_backchannel' ? 'active' : ''}`}
+            onClick={() => setNewsSubTab('rumor_backchannel')}
+          >
+            <Radio size={14} />
+            루머 보드 & 에이전트 백채널
+            <span className={`badge ${tamperingRisk >= 50 ? 'badge-red' : 'badge-amber'}`}>
+              위험 {tamperingRisk}%
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {newsSubTab === 'rumor_backchannel' ? (
+        <RumorBackchannelPanel />
+      ) : (
+      <>
       {/* Top Filter & Newsroom Header */}
       <div className="panel" style={{ borderColor: 'rgba(56, 189, 248, 0.35)' }}>
         <div
@@ -765,6 +802,8 @@ export function NewsTab() {
           </div>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

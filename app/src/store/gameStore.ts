@@ -99,6 +99,23 @@ import {
   type DeadlineCountdownState,
 } from '../engine/deadlineCountdownEngine';
 import {
+  createInitialRumorBackchannelState,
+  executeBackchannelContact,
+  refreshRumorBackchannelOnSim,
+  type BackchannelContactMode,
+  type RumorBackchannelState,
+} from '../engine/rumorBackchannelEngine';
+import {
+  advanceTrainingCampLabOnSim,
+  computeStartingLineupChemistry,
+  createInitialTrainingCampLabState,
+  pickBestInheritedBadge,
+  runMentoringSession,
+  runSkillWorkoutSession,
+  type SkillWorkoutTrackId,
+  type TrainingCampLabState,
+} from '../engine/trainingCampLabEngine';
+import {
   advanceDeadlineMarket,
   buildDeadlineRumors,
   canClaimWaiverPlayer,
@@ -743,6 +760,30 @@ interface GameStore {
   stepDeadlineCountdown: (hoursStep: number) => void;
   openTradeDeadlineWarRoom: () => void;
   clearTradeInitialSubTab: () => void;
+
+  // Phase 38-A: 리그 루머 보드 · 에이전트 백채널 사전 접촉 & NBA 사무국 탬퍼링 리스크
+  rumorBackchannel: RumorBackchannelState | null;
+  refreshRumorBackchannelBoard: () => void;
+  executeBackchannelContactAction: (params: {
+    agencyId: import('../types/game').AgencyId;
+    targetPlayerId: string;
+    mode: BackchannelContactMode;
+  }) => void;
+
+  // Phase 38-B: 트레이닝 캠프 2K 스킬·뱃지 집중 워크아웃 랩 & 베테랑-루키 멘토링 케미스트리
+  trainingCampLab: TrainingCampLabState | null;
+  setSkillWorkoutSlotConfig: (
+    slotIndex: 0 | 1 | 2,
+    playerId: string | null,
+    trackId: SkillWorkoutTrackId
+  ) => void;
+  runSkillWorkoutDrill: (slotIndex: 0 | 1 | 2) => void;
+  setMentorPairingConfig: (
+    slotIndex: 0 | 1 | 2,
+    mentorId: string | null,
+    menteeId: string | null
+  ) => void;
+  runMentorPairingDrill: (slotIndex: 0 | 1 | 2) => void;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -795,6 +836,8 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       development: state.development,
       deadlineMarket: state.deadlineMarket,
       deadlineCountdown: state.deadlineCountdown,
+      rumorBackchannel: state.rumorBackchannel,
+      trainingCampLab: state.trainingCampLab,
       leagueSettings: state.leagueSettings,
       expansionDraft: state.expansionDraft,
       business: state.business,
@@ -1733,8 +1776,30 @@ function runSimulationUntil(
     });
   }
 
-  return {
+  // Phase 38-A: 리그 루머 보드 주기적 갱신 & 탬퍼링 위험도 자연 냉각
+  const nextRumorBackchannel = refreshRumorBackchannelOnSim({
+    existing: state.rumorBackchannel,
     teams: teamsWithAwards,
+    userTeamId: state.userTeamId,
+    currentDate: targetDate,
+    agentNetwork: state.agentNetwork,
+  });
+
+  // Phase 38-B: 트레이닝 캠프 워크아웃 크레딧 주간 충전 & 주전 5인 케미스트리 NetRtg 실전 동기화
+  let nextTrainingCampLab = state.trainingCampLab;
+  const finalTeamsWithCamp = teamsWithAwards.map((t) => {
+    if (t.id !== state.userTeamId) return t;
+    const campRes = advanceTrainingCampLabOnSim({
+      state: state.trainingCampLab,
+      team: t,
+      currentDate: targetDate,
+    });
+    nextTrainingCampLab = campRes.state;
+    return campRes.team;
+  });
+
+  return {
+    teams: finalTeamsWithCamp,
     freeAgents: aiEmergFAs,
     schedule: nextSchedule,
     nbaCup: nextCup,
@@ -1753,6 +1818,8 @@ function runSimulationUntil(
     deadlineMarket: nextDeadlineMarket,
     deadlineCountdown: d2Res.state,
     deadlineD2JustTriggered: d2Res.justTriggered,
+    rumorBackchannel: nextRumorBackchannel,
+    trainingCampLab: nextTrainingCampLab,
     business: nextBusiness,
     leagueRecords: nextRecords,
     newsFeed: nextNews,
@@ -1989,6 +2056,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   savedCapPlanScenarios: [],
   deadlineCountdown: null,
   tradeInitialSubTab: null,
+  rumorBackchannel: null,
+  trainingCampLab: null,
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -2039,6 +2108,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       initialData.meta.startDate,
       2026
     );
+    const freshAgentNetwork = createInitialAgentNetworkState(teamId, initialData.meta.startDate);
+    const freshRumorBackchannel = createInitialRumorBackchannelState({
+      teams: freshTeams,
+      userTeamId: teamId,
+      currentDate: initialData.meta.startDate,
+      agentNetwork: freshAgentNetwork,
+    });
+    const freshTrainingCampLab = createInitialTrainingCampLabState(team, initialData.meta.startDate);
+    team.campChemistryNetRtgBonus = computeStartingLineupChemistry(team, freshTrainingCampLab).netRtgBonus;
+
     const freshDraftClass = structuredClone(HYDRATED_DRAFT_2027);
     const initInbox = createInitialOnboardingInbox(team, initialData.cba, initialData.meta.startDate, initialData.meta.season);
     const initLog: ActivityLog = {
@@ -2084,6 +2163,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       deadlineMarket: freshDeadlineMarket,
       deadlineCountdown: null,
       tradeInitialSubTab: null,
+      rumorBackchannel: freshRumorBackchannel,
+      trainingCampLab: freshTrainingCampLab,
       business: createInitialBusinessState(team),
       gmCareer: createInitialGmCareerState(),
       careerReviewModalOpen: false,
@@ -2095,7 +2176,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       dialogueBusy: false,
       dialogueCooldowns: {},
       dialogueTranscripts: [],
-      agentNetwork: createInitialAgentNetworkState(teamId, initialData.meta.startDate),
+      agentNetwork: freshAgentNetwork,
       pendingPlannerTrade: null,
       financeInitialSubTab: null,
       savedCapPlanScenarios: [],
@@ -4253,6 +4334,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       newsFeed: sim.newsFeed,
       deadlineMarket: sim.deadlineMarket,
       deadlineCountdown: sim.deadlineCountdown,
+      rumorBackchannel: sim.rumorBackchannel,
+      trainingCampLab: sim.trainingCampLab,
       tradeInitialSubTab: target === 'warroom' && sim.deadlineCountdown?.autoTriggeredAtD2 ? 'deadline_live' : null,
       logs: sim.logs,
       activeTab: 'trade',
@@ -4308,6 +4391,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       newsFeed: sim.newsFeed,
       deadlineMarket: sim.deadlineMarket,
       deadlineCountdown: sim.deadlineCountdown,
+      rumorBackchannel: sim.rumorBackchannel,
+      trainingCampLab: sim.trainingCampLab,
       logs: sim.logs,
       activeTab: 'allstar',
       toast: {
@@ -4452,6 +4537,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       newsFeed: sim.newsFeed,
       deadlineMarket: sim.deadlineMarket,
       deadlineCountdown: sim.deadlineCountdown,
+      rumorBackchannel: sim.rumorBackchannel,
+      trainingCampLab: sim.trainingCampLab,
       logs: sim.logs,
       toast: {
         message: sim.deadlineD2JustTriggered
@@ -4513,6 +4600,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       newsFeed: sim.newsFeed,
       deadlineMarket: sim.deadlineMarket,
       deadlineCountdown: sim.deadlineCountdown,
+      rumorBackchannel: sim.rumorBackchannel,
+      trainingCampLab: sim.trainingCampLab,
       logs: sim.logs,
       activeBoxScore: sim.latestUserGame,
       toast: {
@@ -4563,6 +4652,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         development: preSim.development,
         deadlineMarket: preSim.deadlineMarket,
         deadlineCountdown: preSim.deadlineCountdown,
+        rumorBackchannel: preSim.rumorBackchannel,
+        trainingCampLab: preSim.trainingCampLab,
         logs: preSim.logs,
       });
       workingState = get();
@@ -4810,6 +4901,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         newsFeed: sim.newsFeed,
         deadlineMarket: sim.deadlineMarket,
         deadlineCountdown: sim.deadlineCountdown,
+      rumorBackchannel: sim.rumorBackchannel,
+      trainingCampLab: sim.trainingCampLab,
         logs: sim.logs,
         liveMatch: null,
         activeBoxScore: result,
@@ -4993,6 +5086,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       newsFeed: sim.newsFeed,
       deadlineMarket: sim.deadlineMarket,
       deadlineCountdown: sim.deadlineCountdown,
+      rumorBackchannel: sim.rumorBackchannel,
+      trainingCampLab: sim.trainingCampLab,
       logs: sim.logs,
       activeTab: 'standings',
       toast: {
@@ -7069,6 +7164,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
         deadlineMarket: restoredDeadlineMarket,
         deadlineCountdown: snap.state.deadlineCountdown ?? null,
         tradeInitialSubTab: null,
+        rumorBackchannel:
+          snap.state.rumorBackchannel ??
+          createInitialRumorBackchannelState({
+            teams: staffTeams,
+            userTeamId: snap.state.userTeamId,
+            currentDate: snap.state.currentDate,
+            agentNetwork: snap.state.agentNetwork,
+          }),
+        trainingCampLab:
+          snap.state.trainingCampLab ??
+          (restoredUserTeam
+            ? createInitialTrainingCampLabState(restoredUserTeam, snap.state.currentDate)
+            : null),
         leagueSettings: normalizeLeagueSettings(snap.state.leagueSettings),
         business:
           snap.state.business ??
@@ -9260,6 +9368,193 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   clearTradeInitialSubTab: () => {
     set({ tradeInitialSubTab: null });
+  },
+
+  // ================= PHASE 38-A: 리그 루머 보드 · 에이전트 백채널 · 탬퍼링 리스크 =================
+  refreshRumorBackchannelBoard: () => {
+    const state = get();
+    const fresh = createInitialRumorBackchannelState({
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      currentDate: state.currentDate,
+      agentNetwork: state.agentNetwork,
+    });
+    const prev = state.rumorBackchannel;
+    set({
+      rumorBackchannel: prev
+        ? {
+            ...prev,
+            rumors: fresh.rumors.map((r) => {
+              const boost = prev.activeBackchannelTargets[r.targetPlayerId];
+              return boost
+                ? { ...r, verifiedByBackchannel: true, intelBonusPct: boost.bonusPct }
+                : r;
+            }),
+            lastRefreshDate: state.currentDate,
+          }
+        : fresh,
+      toast: {
+        message: '📡 최신 리그 인사이더 루머 피드를 갱신했습니다.',
+        tone: 'info',
+      },
+    });
+  },
+
+  executeBackchannelContactAction: ({ agencyId, targetPlayerId, mode }) => {
+    const state = get();
+    if (!state.userTeamId) return;
+    const res = executeBackchannelContact({
+      state: state.rumorBackchannel,
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      agencyId,
+      targetPlayerId,
+      mode,
+      currentDate: state.currentDate,
+      agentNetwork: state.agentNetwork,
+      business: state.business,
+    });
+
+    const newLog: ActivityLog = {
+      id: `log-bc-${Date.now()}`,
+      date: state.currentDate,
+      type: 'trade',
+      message: res.logMessage,
+    };
+
+    set({
+      rumorBackchannel: res.state,
+      teams: res.updatedTeams,
+      business: res.updatedBusiness,
+      inbox: res.inboxMessage ? [res.inboxMessage, ...state.inbox].slice(0, 80) : state.inbox,
+      logs: [newLog, ...state.logs].slice(0, 200),
+      toast: { message: res.toastMessage, tone: res.toastTone },
+    });
+    void get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  // ================= PHASE 38-B: 트레이닝 캠프 2K 스킬·뱃지 워크아웃 랩 & 멘토링 케미스트리 =================
+  setSkillWorkoutSlotConfig: (slotIndex, playerId, trackId) => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return;
+    const base =
+      state.trainingCampLab ?? createInitialTrainingCampLabState(userTeam, state.currentDate);
+    const nextLab: TrainingCampLabState = {
+      ...base,
+      workoutSlots: base.workoutSlots.map((s) =>
+        s.slotIndex === slotIndex
+          ? {
+              ...s,
+              playerId,
+              trackId,
+              progressPct: s.playerId === playerId && s.trackId === trackId ? s.progressPct : 18,
+              lastWorkoutDate: playerId ? state.currentDate : null,
+            }
+          : s
+      ),
+    };
+    set({
+      trainingCampLab: nextLab,
+      toast: { message: `🏋️ 2K 집중 워크아웃 슬롯 #${slotIndex + 1} 설정을 저장했습니다.`, tone: 'info' },
+    });
+  },
+
+  runSkillWorkoutDrill: (slotIndex) => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return;
+    const base =
+      state.trainingCampLab ?? createInitialTrainingCampLabState(userTeam, state.currentDate);
+    const res = runSkillWorkoutSession({
+      state: base,
+      team: userTeam,
+      slotIndex,
+      currentDate: state.currentDate,
+      trainingFacilityLevel: state.business?.trainingFacilityLevel ?? 2,
+    });
+    const nextTeams = state.teams.map((t) => (t.id === userTeam.id ? res.team : t));
+    const logEntry: ActivityLog = {
+      id: `log-camp-skill-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: res.message,
+    };
+    set({
+      teams: nextTeams,
+      trainingCampLab: res.state,
+      logs: [logEntry, ...state.logs].slice(0, 200),
+      toast: { message: res.message, tone: res.breakthrough ? 'success' : 'info' },
+    });
+    void get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  setMentorPairingConfig: (slotIndex, mentorId, menteeId) => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return;
+    const base =
+      state.trainingCampLab ?? createInitialTrainingCampLabState(userTeam, state.currentDate);
+    const mentor = mentorId ? userTeam.players.find((p) => p.id === mentorId) ?? null : null;
+    const mentee = menteeId ? userTeam.players.find((p) => p.id === menteeId) ?? null : null;
+    const nextBadge = mentor && mentee ? pickBestInheritedBadge(mentor, mentee) : null;
+    const synergy =
+      mentor && mentee ? Math.min(20, 11 + Math.max(0, Math.round((mentor.ovr - 78) * 0.5))) : 12;
+
+    const nextLab: TrainingCampLabState = {
+      ...base,
+      mentorPairings: base.mentorPairings.map((p) =>
+        p.slotIndex === slotIndex
+          ? {
+              ...p,
+              mentorId,
+              menteeId: menteeId === mentorId ? null : menteeId,
+              inheritedBadgeId: nextBadge,
+              synergyBonusPct: synergy,
+              inheritanceProgressPct:
+                p.mentorId === mentorId && p.menteeId === menteeId ? p.inheritanceProgressPct : 20,
+            }
+          : p
+      ),
+    };
+    const nextTeams = state.teams.map((t) =>
+      t.id === userTeam.id
+        ? { ...t, campChemistryNetRtgBonus: computeStartingLineupChemistry(t, nextLab).netRtgBonus }
+        : t
+    );
+    set({
+      teams: nextTeams,
+      trainingCampLab: nextLab,
+      toast: { message: `🤝 베테랑-루키 1:1 멘토링 슬롯 #${slotIndex + 1}을 업데이트했습니다.`, tone: 'info' },
+    });
+  },
+
+  runMentorPairingDrill: (slotIndex) => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return;
+    const base =
+      state.trainingCampLab ?? createInitialTrainingCampLabState(userTeam, state.currentDate);
+    const res = runMentoringSession({
+      state: base,
+      team: userTeam,
+      slotIndex,
+      currentDate: state.currentDate,
+    });
+    const nextTeams = state.teams.map((t) => (t.id === userTeam.id ? res.team : t));
+    const logEntry: ActivityLog = {
+      id: `log-camp-mentor-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: res.message,
+    };
+    set({
+      teams: nextTeams,
+      trainingCampLab: res.state,
+      logs: [logEntry, ...state.logs].slice(0, 200),
+      toast: { message: res.message, tone: res.inherited ? 'success' : 'info' },
+    });
+    void get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 }));
 

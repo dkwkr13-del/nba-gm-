@@ -171,6 +171,13 @@ export function computeTeamStrength(
   off += coachSyn.offBonus;
   def += coachSyn.defBonus;
 
+  // Phase 38-B: 트레이닝 캠프 · 5인 주전 라인업 케미스트리 & 멘토링 시너지 반영
+  if (typeof team.campChemistryNetRtgBonus === 'number' && team.campChemistryNetRtgBonus !== 0) {
+    const clampedBonus = Math.max(-1.5, Math.min(4.8, team.campChemistryNetRtgBonus));
+    off += clampedBonus * 0.24;
+    def += clampedBonus * 0.20;
+  }
+
   if (isHome) {
     off += 1.4;
     def += 1.0;

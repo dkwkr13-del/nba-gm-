@@ -24,7 +24,10 @@ import { useGameStore } from '../store/gameStore';
 import type { TrainingFocus } from '../types/game';
 import { PreseasonProgressionCard } from './PreseasonProgressionCard';
 import { DraftRetroReportCard } from './DraftRetroReportCard';
+import { TrainingCampSkillLabPanel } from './TrainingCampSkillLabPanel';
 import { getOvrTier } from '../utils/format';
+
+type DevSubTab = 'skill_lab' | 'gleague_dev';
 
 export function DevelopmentTab() {
   const {
@@ -33,6 +36,7 @@ export function DevelopmentTab() {
     userTeamId,
     schedule,
     development,
+    trainingCampLab,
     sendPlayerToGLeague,
     recallFromGLeague,
     setTrainingSlot,
@@ -40,6 +44,7 @@ export function DevelopmentTab() {
     openPlayerProfile,
   } = useGameStore();
 
+  const [devSubTab, setDevSubTab] = useState<DevSubTab>('skill_lab');
   const rawTeam = teams.find((t) => t.id === userTeamId) ?? null;
   const team = useMemo(() => (rawTeam ? ensureTeamStaff(rawTeam) : null), [rawTeam]);
 
@@ -72,9 +77,38 @@ export function DevelopmentTab() {
   const assignedPlayerIds = new Set(
     activeDev.trainingSlots.map((s) => s.playerId).filter((id): id is string => Boolean(id))
   );
+  const campCredits = trainingCampLab?.drillCredits ?? 6;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {/* Phase 38-B Top Sub-Tab Bar */}
+      <div className="trade-subtabs">
+        <div className="trade-subtab-group">
+          <button
+            id="subtab-dev-skill-lab"
+            className={`trade-subtab-btn ${devSubTab === 'skill_lab' ? 'active' : ''}`}
+            onClick={() => setDevSubTab('skill_lab')}
+          >
+            <Dumbbell size={14} />
+            2K 스킬 워크아웃 랩 & 멘토링 케미스트리
+            <span className="badge badge-sky">크레딧 {campCredits}</span>
+          </button>
+          <button
+            id="subtab-dev-gleague"
+            className={`trade-subtab-btn ${devSubTab === 'gleague_dev' ? 'active' : ''}`}
+            onClick={() => setDevSubTab('gleague_dev')}
+          >
+            <Users size={14} />
+            G-리그 파견 & 기본 육성 센터
+            <span className="badge badge-muted">{gLeaguePlayers.length}명 파견</span>
+          </button>
+        </div>
+      </div>
+
+      {devSubTab === 'skill_lab' ? (
+        <TrainingCampSkillLabPanel />
+      ) : (
+      <>
       {/* Phase 12C: Facility Synergies & Preseason Growth/Decline Change Report */}
       <PreseasonProgressionCard />
 
@@ -508,6 +542,8 @@ export function DevelopmentTab() {
 
       {/* Phase 23: 드래프트 붐/버스트 회고 리포트 */}
       <DraftRetroReportCard />
+      </>
+      )}
     </div>
   );
 }
