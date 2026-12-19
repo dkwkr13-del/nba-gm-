@@ -11,10 +11,12 @@ import type { AwardWinner, PlayerCareerStats } from '../types/game';
 import { getOvrTier } from '../utils/format';
 import { DynastyBannerHall } from './DynastyBannerHall';
 import { FranchiseHistoryPanel } from './FranchiseHistoryPanel';
+import { GoatAndAllTimePanel } from './GoatAndAllTimePanel';
 import { RetiredJerseysPanel } from './RetiredJerseysPanel';
 
 type ArchiveSubTab =
   | 'awards'
+  | 'goat_alltime'
   | 'franchise_history'
   | 'retired_jerseys'
   | 'dynasty'
@@ -227,6 +229,19 @@ export function ArchiveTab() {
             시즌 어워드 &amp; MVP
           </button>
           <button
+            id="subtab-archive-goat-alltime"
+            className={`trade-subtab-btn ${subTab === 'goat_alltime' ? 'active' : ''}`}
+            onClick={() => setSubTab('goat_alltime')}
+          >
+            <Crown size={14} />
+            GOAT &amp; 역대 통산기록
+            <span className={`badge ${(leagueRecords.milestoneOvertakes?.length ?? 0) > 0 ? 'badge-red' : 'badge-amber'}`}>
+              {(leagueRecords.milestoneOvertakes?.length ?? 0) > 0
+                ? `역전 ${leagueRecords.milestoneOvertakes!.length}`
+                : 'TOP 30'}
+            </span>
+          </button>
+          <button
             id="subtab-archive-franchise-history"
             className={`trade-subtab-btn ${subTab === 'franchise_history' ? 'active' : ''}`}
             onClick={() => setSubTab('franchise_history')}
@@ -304,6 +319,9 @@ export function ArchiveTab() {
           {season} · {isFinalized ? '어워드 공식 확정' : hasStats ? '실시간 어워드 레이스 집계 중' : '정규시즌 개막 대기'}
         </span>
       </div>
+
+      {/* ======================== SUB-TAB: GOAT & ALL-TIME CAREER RECORDS (PHASE 43) ======================== */}
+      {subTab === 'goat_alltime' && <GoatAndAllTimePanel />}
 
       {/* ======================== SUB-TAB: FRANCHISE HISTORY (PHASE 41) ======================== */}
       {subTab === 'franchise_history' && (

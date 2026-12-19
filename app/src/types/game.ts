@@ -2661,11 +2661,48 @@ export interface CeremonyHistoryRecord {
   rewardSummary: string;
 }
 
+export type CareerRecordCategory =
+  | 'pts'
+  | 'reb'
+  | 'ast'
+  | 'stl'
+  | 'blk'
+  | 'tpm'
+  | 'rings'
+  | 'mvps'
+  | 'fmvps';
+
+export type MilestoneOvertakeCategory = 'goat' | CareerRecordCategory;
+
+export interface MilestoneOvertakeEvent {
+  id: string;
+  key: string;
+  date: string;
+  season: string;
+  category: MilestoneOvertakeCategory;
+  categoryLabel: string;
+  overtakerId: string;
+  overtakerName: string;
+  overtakerTeamAbbr: string;
+  overtakenName: string;
+  newRank: number;
+  previousRank: number | null;
+  newValue: number;
+  overtakenValue: number;
+  unitLabel: string;
+  articleId?: string;
+  headline: string;
+}
+
 export interface LeagueRecordsState {
   records: LeagueRecordEntry[];
   retiredJerseys: RetiredJerseyEntry[];
   championshipRings?: ChampionshipRingArtifact[];
   ceremonyLog?: CeremonyHistoryRecord[];
+  /** Phase 43: 가상시즌 누적 중 발생한 GOAT 순위 및 역대 통산기록 역전 마일스톤 연대기 */
+  milestoneOvertakes?: MilestoneOvertakeEvent[];
+  /** Phase 43: 중복 기사 방지용 역전 마일스톤 키 목록 */
+  recordedOvertakeKeys?: string[];
 }
 
 // ---------------- PHASE 14: NBA NEWSROOM & MEDIA ECOSYSTEM ----------------

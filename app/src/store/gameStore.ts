@@ -361,6 +361,7 @@ import {
   ensureLeagueJerseyNumbers,
   resolveJerseyCollisionsAfterRetirement,
 } from '../engine/jerseyNumberEngine';
+import { detectMilestoneOvertakesAndNews } from '../engine/goatAndAllTimeEngine';
 import {
   applyExtensionSigning,
   parsePlayerContractSchedule,
@@ -1901,6 +1902,30 @@ function runSimulationUntil(
         message: msg,
       });
     });
+  }
+
+  // Phase 43: 가상시즌 누적 스탯·어워드 기준 GOAT 순위 및 역대 통산기록 역전 감지 → 자동 속보 기사 발행
+  if (newResults.length > 0 || (nextAwards && !state.currentAwards)) {
+    const milestoneRes = detectMilestoneOvertakesAndNews({
+      teams: officeSim.teams,
+      userTeamId: state.userTeamId,
+      careerStats: state.careerStats,
+      playerStats: nextStats,
+      currentAwards: nextAwards ?? state.currentAwards,
+      leagueRecords: nextRecords,
+      season: state.season,
+      date: targetDate,
+    });
+    if (milestoneRes.newOvertakes.length > 0) {
+      nextRecords = milestoneRes.leagueRecords;
+      nextNews = mergeNewsUpdates(nextNews, milestoneRes.newsBundle);
+      if (milestoneRes.newsBundle.inboxMessages.length > 0) {
+        newInbox.unshift(...milestoneRes.newsBundle.inboxMessages);
+      }
+      if (milestoneRes.logs.length > 0) {
+        newLogs.unshift(...milestoneRes.logs);
+      }
+    }
   }
 
   return {
@@ -5490,6 +5515,28 @@ export const useGameStore = create<GameStore>((set, get) => ({
           team: champTeam,
           currentDate: nextDate,
         });
+      }
+
+      // Phase 43: 파이널 우승·FMVP·커리어 아카이빙 직후 GOAT 순위 및 역대 통산기록 역전 속보 기사 발행
+      const poMilestoneRes = detectMilestoneOvertakesAndNews({
+        teams: roundMed.teams,
+        userTeamId: state.userTeamId,
+        careerStats: nextCareer,
+        playerStats: {}, // 시즌 기록이 이미 nextCareer에 합산 완료됨
+        currentAwards: null,
+        leagueRecords: nextRecordsPo,
+        season: state.season,
+        date: nextDate,
+      });
+      if (poMilestoneRes.newOvertakes.length > 0) {
+        nextRecordsPo = poMilestoneRes.leagueRecords;
+        nextNewsPo = mergeNewsUpdates(nextNewsPo, poMilestoneRes.newsBundle);
+        if (poMilestoneRes.newsBundle.inboxMessages.length > 0) {
+          roundMed.inbox.unshift(...poMilestoneRes.newsBundle.inboxMessages);
+        }
+        if (poMilestoneRes.logs.length > 0) {
+          roundMed.logs.unshift(...poMilestoneRes.logs);
+        }
       }
     }
 
