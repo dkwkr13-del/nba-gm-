@@ -540,7 +540,8 @@ interface GameStore {
   requestOwnerBudgetException: (
     projectedPayroll: number,
     context: 'fa' | 'trade' | 'snt',
-    dealLabel?: string
+    dealLabel?: string,
+    options?: { agreedFromDialogue?: boolean }
   ) => Promise<boolean>;
   negotiateFaRound: (faId: string, offer: FaNegotiationOfferDraft) => Promise<FaNegotiationSession | null>;
   resetFaNegotiation: (faId: string) => void;
@@ -6123,7 +6124,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     return true;
   },
 
-  requestOwnerBudgetException: async (projectedPayroll, context, dealLabel) => {
+  requestOwnerBudgetException: async (projectedPayroll, context, dealLabel, options) => {
     const state = get();
     if (!state.userTeamId) return false;
     const userTeam = state.teams.find((t) => t.id === state.userTeamId);
@@ -6141,6 +6142,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       seasonStartYear: state.seasonStartYear,
       currentDate: state.freeAgency?.currentDate ?? state.currentDate,
       dealLabel,
+      roll: options?.agreedFromDialogue ? 0 : undefined,
     });
 
     set({
@@ -8704,6 +8706,38 @@ export const useGameStore = create<GameStore>((set, get) => ({
       ok = get().toast?.tone !== 'error';
     } else if (dlg.domain === 'draft_trade' && lt.draftTradeProposal) {
       ok = await get().executeDraftNightTrade(lt.draftTradeProposal, { agreedFromDialogue: true });
+    } else if (dlg.domain === 'player_meeting' && lt.meetingTopic && lt.selectedChoice) {
+      await get().holdPlayerMeeting(lt.meetingTopic, lt.selectedChoice);
+      ok = true;
+    } else if (dlg.domain === 'role_promise_meeting') {
+      ok = await get().resolvePlayerRolePromise(
+        dlg.targetId,
+        lt.rolePromiseResolution ?? 'renegotiate_role'
+      );
+    } else if (dlg.domain === 'press_conference' && lt.selectedChoice) {
+      await get().answerPressConference(lt.selectedChoice);
+      ok = true;
+    } else if (dlg.domain === 'owner_budget' && lt.ownerBudgetContext) {
+      ok = await get().requestOwnerBudgetException(
+        lt.ownerBudgetContext.projectedPayroll,
+        lt.ownerBudgetContext.context,
+        lt.ownerBudgetContext.dealLabel,
+        { agreedFromDialogue: true }
+      );
+    } else if (dlg.domain === 'staff_interview' && lt.staffCandidate) {
+      if (lt.staffCandidate.role === 'head_coach') {
+        await get().hireHeadCoach(lt.staffCandidate.id);
+      } else {
+        await get().hireStaffMember(lt.staffCandidate.id);
+      }
+      ok = get().toast?.tone !== 'error';
+    } else if (dlg.domain === 'inbox_event' && lt.inboxEventRef && lt.selectedChoice) {
+      if (lt.inboxEventRef.source === 'inbox' && lt.inboxEventRef.messageId) {
+        await get().resolveInboxAction(lt.inboxEventRef.messageId, lt.selectedChoice);
+      } else {
+        await get().resolveNarrativeChoice(lt.selectedChoice);
+      }
+      ok = true;
     }
 
     if (ok) {

@@ -1343,15 +1343,23 @@ export function TradeTab() {
                         color: '#fde68a',
                         fontWeight: 700,
                       }}
-                      onClick={() =>
-                        requestOwnerBudgetException(
-                          userPostTradePayroll,
-                          'trade',
-                          `${activeTeams.map((t) => t.abbr).join('↔')} 트레이드`
-                        )
-                      }
+                      onClick={() => {
+                        const dealLabel = `${activeTeams.map((t) => t.abbr).join('↔')} 트레이드`;
+                        if (leagueSettings.quickAutoNegotiation) {
+                          void requestOwnerBudgetException(userPostTradePayroll, 'trade', dealLabel);
+                        } else {
+                          openNegotiationDialogue({
+                            domain: 'owner_budget',
+                            projectedPayroll: userPostTradePayroll,
+                            context: 'trade',
+                            dealLabel,
+                          });
+                        }
+                      }}
                     >
-                      💼 구단주 사치세 예산 승인 요청 (승인율 {tradeOwnerGate.approvalChancePct}%)
+                      {leagueSettings.quickAutoNegotiation
+                        ? `💼 구단주 사치세 예산 승인 요청 (승인율 ${tradeOwnerGate.approvalChancePct}%)`
+                        : `💬 구단주 사치세 예산 면담 입장 (기본 승인율 ${tradeOwnerGate.approvalChancePct}%)`}
                     </button>
                   </div>
                 </div>

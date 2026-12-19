@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Flame,
   HeartPulse,
+  MessageSquare,
   ScrollText,
   Shield,
   Sparkles,
@@ -14,6 +15,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
+import { DialogueTranscriptArchivePanel } from './DialogueTranscriptArchivePanel';
 import { computeFacilityBonuses } from '../engine/businessEngine';
 import {
   computeTeamStaffSynergy,
@@ -28,7 +30,7 @@ import { useGameStore } from '../store/gameStore';
 import type { StaffMember, StaffRole } from '../types/game';
 import { formatMillions } from '../utils/format';
 
-type FrontOfficeSubTab = 'owner' | 'career' | 'market' | 'logs';
+type FrontOfficeSubTab = 'owner' | 'career' | 'market' | 'archive' | 'logs';
 type MarketRoleFilter = 'all' | StaffRole;
 
 function getRatingTierBadge(rating: number): { label: string; cls: string } {
@@ -58,8 +60,11 @@ export function FrontOfficeTab() {
     playoffs,
     gmCareer,
     logs,
+    leagueSettings,
+    dialogueTranscripts,
     hireHeadCoach,
     hireStaffMember,
+    openNegotiationDialogue,
     openPlayerProfile,
     openCareerReviewModal,
   } = useGameStore();
@@ -236,6 +241,14 @@ export function FrontOfficeTab() {
             >
               <Users size={13} />
               감독 · 코칭스태프 고용 시장 ({activeFo.coachMarket.length + activeFo.staffMarket.length})
+            </button>
+            <button
+              id="tab-fo-archive"
+              className={`btn btn-sm ${subTab === 'archive' ? 'btn-primary' : ''}`}
+              onClick={() => setSubTab('archive')}
+            >
+              <MessageSquare size={13} />
+              대화록 아카이브 ({dialogueTranscripts.length})
             </button>
             <button
               id="tab-fo-logs"
@@ -529,6 +542,37 @@ export function FrontOfficeTab() {
 
                     <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.45 }}>
                       {policy.ownerTitle} — 연봉이 증가하는 FA 계약·S&amp;T·트레이드가 승인 상한선 또는 2nd Apron·리피터 사치세 구간에 진입하면 구단주 예산 승인이 필요합니다.
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                      <span style={{ fontSize: 11, color: '#94a3b8' }}>
+                        구단주와 직접 면담해 시즌 사치세 · 2nd Apron 특별 예산 증액을 사전 설득할 수 있습니다.
+                      </span>
+                      <button
+                        id="btn-fo-owner-budget-meeting"
+                        type="button"
+                        className="btn btn-sm"
+                        style={{
+                          borderColor: 'rgba(253, 185, 39, 0.7)',
+                          background: 'rgba(253, 185, 39, 0.16)',
+                          color: '#fde68a',
+                          fontWeight: 700,
+                        }}
+                        onClick={() =>
+                          openNegotiationDialogue({
+                            domain: 'owner_budget',
+                            projectedPayroll: Math.max(
+                              team.payroll + 12_000_000,
+                              policy.effectiveApprovedCeiling + 6_000_000,
+                              cba.secondApron + 3_000_000
+                            ),
+                            context: 'trade',
+                            dealLabel: '시즌 중 전력 보강 · 사치세 예산 증액',
+                          })
+                        }
+                      >
+                        💬 구단주 사치세 예산 면담 요청
+                      </button>
                     </div>
 
                     {activeSeasonApproval && (
@@ -848,9 +892,27 @@ export function FrontOfficeTab() {
                           id={`btn-hire-${cand.id}`}
                           className={`btn btn-sm ${affordable ? (isHc ? 'btn-primary' : 'btn-sky') : ''}`}
                           disabled={!affordable}
-                          onClick={() => (isHc ? hireHeadCoach(cand.id) : hireStaffMember(cand.id))}
+                          onClick={() => {
+                            if (leagueSettings.quickAutoNegotiation) {
+                              if (isHc) void hireHeadCoach(cand.id);
+                              else void hireStaffMember(cand.id);
+                            } else {
+                              openNegotiationDialogue({
+                                domain: 'staff_interview',
+                                candidate: cand,
+                              });
+                            }
+                          }}
                         >
-                          {!affordable ? '예산 초과' : isHc ? '감독 선임' : '스태프 고용'}
+                          {!affordable
+                            ? '예산 초과'
+                            : leagueSettings.quickAutoNegotiation
+                              ? isHc
+                                ? '감독 선임'
+                                : '스태프 고용'
+                              : isHc
+                                ? '💬 감독 면접실'
+                                : '💬 스태프 면접실'}
                         </button>
                       </div>
                     </div>
@@ -862,7 +924,10 @@ export function FrontOfficeTab() {
         </div>
       )}
 
-      {/* ================= SUB-TAB 3: LOGS & LEAGUE INJURY REPORT ================= */}
+      {/* ================= SUB-TAB 3.5: DIALOGUE TRANSCRIPT ARCHIVE ================= */}
+      {subTab === 'archive' && <DialogueTranscriptArchivePanel />}
+
+      {/* ================= SUB-TAB 4: LOGS & LEAGUE INJURY REPORT ================= */}
       {subTab === 'logs' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           {activeFo.firedCoaches.length > 0 && (

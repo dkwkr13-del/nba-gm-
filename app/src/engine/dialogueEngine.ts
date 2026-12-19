@@ -21,14 +21,23 @@ import type {
   FrontOfficeState,
   LeagueSettings,
   MultiTeamTradeProposal,
+  NarrativeChoice,
+  NarrativeEvent,
   OffseasonState,
+  ParsedDialogueIntent,
   PickProtectionType,
+  Player,
+  PlayerMeetingTopic,
+  PressConferenceTopic,
+  RolePromiseResolutionAction,
   SignAndTradeProposal,
+  StaffMember,
   Team,
   TeamBusinessState,
 } from '../types/game';
 import { addDaysIso, formatMillions } from '../utils/format';
 import { generateAiCounterOfferForProposal } from './aiTradeEngine';
+import { resolvePlayerArchetypes } from './archetypeEngine';
 import { computeFacilityBonuses } from './businessEngine';
 import { evaluateExtensionEligibility, evaluateExtensionOffer } from './contractEngine';
 import { canSignBuyoutPlayer, computeProratedVetMin } from './deadlineMarketEngine';
@@ -47,7 +56,7 @@ import {
 import { evaluateDraftNightTradeAI, getFutureTradablePicksForDraftNight, validateDraftNightTrade } from './draftTradeEngine';
 import { buildTeamGmProfile } from './gmTendencyEngine';
 import { parseKoreanDialogueIntent } from './koreanIntentParser';
-import { evaluateOwnerLuxuryTaxGate } from './frontOfficeEngine';
+import { computeTeamStaffSynergy, ensureTeamStaff, evaluateOwnerLuxuryTaxGate } from './frontOfficeEngine';
 import { formatPickTransferLabel } from './pickProtectionEngine';
 import { computeRookieScaleTerms } from './summerLeagueAndStashEngine';
 import {
@@ -63,9 +72,11 @@ import {
   buildNaturalOpeningSpeech,
   buildNaturalQuickPrompts,
   buildNaturalWalkAwaySpeech,
+  formatRoleResolutionLabel,
   getKoreanTeamFull,
   inferVoiceStyle,
   type DialogueVoiceStyle,
+  type SpeechPersonalityContext,
 } from './dialogueSpeechEngine';
 
 export interface DialogueWorldContext {
@@ -122,6 +133,36 @@ export type OpenDialogueRequest =
   | {
       domain: 'draft_trade';
       proposal: DraftNightTradeProposal;
+    }
+  // Phase 34: 6개 면담·이벤트·프론트오피스 도메인
+  | {
+      domain: 'player_meeting';
+      topic: PlayerMeetingTopic;
+    }
+  | {
+      domain: 'role_promise_meeting';
+      playerId: string;
+      initialResolution?: RolePromiseResolutionAction;
+    }
+  | {
+      domain: 'press_conference';
+      question: PressConferenceTopic;
+    }
+  | {
+      domain: 'owner_budget';
+      projectedPayroll: number;
+      context: 'fa' | 'trade' | 'snt';
+      dealLabel?: string;
+    }
+  | {
+      domain: 'staff_interview';
+      candidate: StaffMember;
+    }
+  | {
+      domain: 'inbox_event';
+      source: 'inbox' | 'modal';
+      messageId?: string;
+      event: NarrativeEvent;
     };
 
 const AGENT_SURNAMES = [
@@ -162,6 +203,75 @@ function clamp(v: number, min: number, max: number): number {
 
 function pickAgentName(seedId: string): string {
   return AGENT_SURNAMES[hashStr(seedId) % AGENT_SURNAMES.length];
+}
+
+function getTeamWinPct(team: Team): number {
+  const gp = team.wins + team.losses;
+  return gp >= 5 ? team.wins / gp : 0.5 + (team.teamOvr - 80) * 0.03;
+}
+
+function getPlayerArchetypeNameKo(subject?: Player | FreeAgent | null): string | undefined {
+  if (!subject || (!subject.archetypeState && !subject.subRatings)) return undefined;
+  try {
+    return resolvePlayerArchetypes(subject).primary.nameKo;
+  } catch {
+    return undefined;
+  }
+}
+
+function mapInputToNarrativeChoice(
+  choices: NarrativeChoice[],
+  rawText: string,
+  parsed: ParsedDialogueIntent,
+  current?: NarrativeChoice
+): NarrativeChoice | undefined {
+  if (choices.length === 0) return current;
+  const trimmed = rawText.trim();
+  const exact = choices.find((c) => c.label.trim() === trimmed || trimmed.includes(c.label.trim().slice(0, 14)));
+  if (exact) return exact;
+
+  // Match by tone
+  if (parsed.tones.includes('rude') || parsed.tones.includes('ultimatum')) {
+    const prov = choices.find((c) => c.tone === 'provocative') ?? choices.find((c) => c.tone === 'firm');
+    if (prov) return prov;
+  }
+  if (parsed.tones.includes('firm')) {
+    const firm = choices.find((c) => c.tone === 'firm') ?? choices.find((c) => c.tone === 'balanced');
+    if (firm) return firm;
+  }
+  if (parsed.tones.includes('role_trust') || parsed.tones.includes('apology')) {
+    const sup = choices.find((c) => c.tone === 'supportive');
+    if (sup) return sup;
+  }
+  if (parsed.tones.includes('vision') || parsed.tones.includes('money')) {
+    const bal = choices.find((c) => c.tone === 'balanced') ?? choices.find((c) => c.tone === 'supportive');
+    if (bal) return bal;
+  }
+  return current ?? choices[0];
+}
+
+function inferRoleResolutionFromInput(
+  rawText: string,
+  parsed: ParsedDialogueIntent,
+  current?: RolePromiseResolutionAction
+): RolePromiseResolutionAction {
+  const t = rawText.trim();
+  if (/주전|선발|스타터|라인업.*올|복귀/.test(t) || parsed.rolePromise === 'starter') {
+    return 'promote_starter';
+  }
+  if (/원칙|기강|감독.*전술|실력으로|증명|단호|교체\s*불가/.test(t) || parsed.tones.includes('firm') || parsed.tones.includes('ultimatum')) {
+    return 'firm_stance';
+  }
+  if (
+    /식스맨|벤치|로테이션|재협상|양보|클러치/.test(t) ||
+    parsed.rolePromise === 'sixth_man' ||
+    parsed.rolePromise === 'rotation' ||
+    parsed.tones.includes('vision') ||
+    parsed.tones.includes('apology')
+  ) {
+    return 'renegotiate_role';
+  }
+  return current ?? 'renegotiate_role';
 }
 
 export function getActiveDialogueCooldown(
@@ -1155,6 +1265,152 @@ function evaluateDomainTerms(
     };
   }
 
+  // 8. PHASE 34: 1:1 PLAYER LOCKER ROOM MEETING
+  if (domain === 'player_meeting') {
+    const topic = liveTerms.meetingTopic;
+    const selected = liveTerms.selectedChoice ?? topic?.choices[0];
+    const baseScore =
+      selected?.tone === 'supportive' ? 88 : selected?.tone === 'balanced' ? 82 : 76;
+    const score = clamp(Math.round(baseScore + persuasionBonus), 35, 99);
+    return {
+      agreementScore: score,
+      cbaValid: true,
+      cbaWarnings: [],
+      summaryHeadline: `${topic?.playerName ?? '선수'} 면담 · ${selected?.label.slice(0, 32) ?? '방향 협의 중'}`,
+      defaultQuickPrompts: [],
+      naturalFeedback: selected?.effectHint ?? '선수와 라커룸 면담을 진행 중입니다.',
+      canAgreeNow: Boolean(selected),
+    };
+  }
+
+  // 9. PHASE 34: ROLE PROMISE AUDIT MEETING
+  if (domain === 'role_promise_meeting') {
+    const pl = userTeam.players.find((p) => p.id === targetId);
+    const res = liveTerms.rolePromiseResolution ?? 'renegotiate_role';
+    const baseScore = res === 'promote_starter' ? 92 : res === 'firm_stance' ? 76 : 66;
+    const score = clamp(Math.round(baseScore + persuasionBonus), 15, 99);
+    const canAgreeNow = score >= 74;
+    return {
+      agreementScore: score,
+      cbaValid: true,
+      cbaWarnings: [],
+      summaryHeadline: `${pl?.name ?? '선수'} 역할 약속 면담 · ${formatRoleResolutionLabel(res)}`,
+      defaultQuickPrompts: [],
+      naturalFeedback:
+        res === 'promote_starter'
+          ? '주전 복귀 약속에 선수가 크게 안도합니다.'
+          : res === 'firm_stance'
+            ? '구단 원칙을 단호히 전달했습니다.'
+            : '식스맨/로테이션 재협상을 설득 중입니다.',
+      canAgreeNow,
+    };
+  }
+
+  // 10. PHASE 34: OFFICIAL GM PRESS CONFERENCE
+  if (domain === 'press_conference') {
+    const pq = liveTerms.pressQuestion;
+    const selected = liveTerms.selectedChoice ?? pq?.choices[0];
+    const score = clamp(Math.round(84 + persuasionBonus), 40, 99);
+    return {
+      agreementScore: score,
+      cbaValid: true,
+      cbaWarnings: [],
+      summaryHeadline: `공식 기자회견 (${pq?.outlet ?? '언론'}) · ${selected?.label.slice(0, 30) ?? '입장 정리'}`,
+      defaultQuickPrompts: [],
+      naturalFeedback: selected?.effectHint ?? '기자단 질의응답을 진행 중입니다.',
+      canAgreeNow: Boolean(selected),
+    };
+  }
+
+  // 11. PHASE 34: OWNER LUXURY TAX / 2ND APRON BUDGET APPROVAL MEETING
+  if (domain === 'owner_budget') {
+    const ctx = liveTerms.ownerBudgetContext;
+    const projectedPayroll = ctx?.projectedPayroll ?? Math.max(userTeam.payroll + 12_000_000, world.cba.secondApron + 3_000_000);
+    const gate = evaluateOwnerLuxuryTaxGate({
+      team: userTeam,
+      projectedPayroll,
+      context: ctx?.context ?? 'trade',
+      frontOffice: world.frontOffice,
+      cba: world.cba,
+      seasonStartYear: world.seasonStartYear,
+      dealLabel: ctx?.dealLabel,
+    });
+    const baseProb = gate.requiresApproval ? gate.approvalChancePct : 95;
+    const score = clamp(Math.round(baseProb + persuasionBonus * 1.4), 12, 99);
+    const canAgreeNow = !gate.requiresApproval || score >= 74;
+    return {
+      agreementScore: score,
+      cbaValid: true,
+      cbaWarnings: [],
+      summaryHeadline: `구단주 예산 면담 · 목표 페이롤 ${formatMillions(projectedPayroll)} (추가 사치세 +${formatMillions(gate.luxuryTaxDelta)})`,
+      defaultQuickPrompts: [],
+      naturalFeedback: gate.reason ?? '사전 승인된 예산 범위 내 요청입니다.',
+      canAgreeNow,
+    };
+  }
+
+  // 12. PHASE 34: HEAD COACH & STAFF HIRING INTERVIEW
+  if (domain === 'staff_interview') {
+    const cand = liveTerms.staffCandidate;
+    if (!cand) {
+      return {
+        agreementScore: 0,
+        cbaValid: false,
+        cbaWarnings: ['스태프 후보 정보를 찾을 수 없습니다.'],
+        summaryHeadline: '후보 정보 없음',
+        defaultQuickPrompts: [],
+        naturalFeedback: '스태프 후보 정보를 찾을 수 없습니다.',
+        canAgreeNow: false,
+      };
+    }
+    const ensured = ensureTeamStaff(userTeam);
+    const syn = computeTeamStaffSynergy(ensured);
+    const staffBudget = world.frontOffice?.staffBudget ?? 16_000_000;
+    const projectedTotal =
+      cand.role === 'head_coach'
+        ? syn.assistantPayroll + cand.salary
+        : syn.totalStaffPayroll - (ensured.staff?.[cand.role]?.salary ?? 0) + cand.salary;
+    const withinBudget = projectedTotal <= staffBudget;
+    const warnings = withinBudget
+      ? []
+      : [`스태프 예산 초과: 예상 총액 ${formatMillions(projectedTotal)} > 구단 한도 ${formatMillions(staffBudget)}`];
+
+    const baseScore = clamp(
+      Math.round(64 + (userTeam.teamOvr - 76) * 1.4 + (cand.rating >= 88 ? -5 : 4)),
+      44,
+      86
+    );
+    const score = clamp(Math.round(baseScore + persuasionBonus * 1.3), 15, 99);
+    const canAgreeNow = withinBudget && score >= 72;
+    return {
+      agreementScore: score,
+      cbaValid: withinBudget,
+      cbaWarnings: warnings,
+      summaryHeadline: `${cand.name} (${cand.role === 'head_coach' ? '감독' : cand.specialty}) · 연 ${formatMillions(cand.salary)} · 평점 ${cand.rating}`,
+      defaultQuickPrompts: [],
+      naturalFeedback: withinBudget
+        ? `팀 비전과 전술적 자율성에 대해 논의 중입니다.`
+        : warnings[0],
+      canAgreeNow,
+    };
+  }
+
+  // 13. PHASE 34: INBOX & NARRATIVE MODAL DECISION DIALOGUE
+  if (domain === 'inbox_event') {
+    const evt = liveTerms.inboxEventRef?.event;
+    const selected = liveTerms.selectedChoice ?? evt?.choices[0];
+    const score = clamp(Math.round(86 + persuasionBonus), 50, 99);
+    return {
+      agreementScore: score,
+      cbaValid: true,
+      cbaWarnings: [],
+      summaryHeadline: `${evt?.title ?? '구단 협의'} · ${selected?.label.slice(0, 30) ?? '방향 협의'}`,
+      defaultQuickPrompts: [],
+      naturalFeedback: selected?.effectHint ?? '대응 방향을 최종 확인 중입니다.',
+      canAgreeNow: Boolean(selected),
+    };
+  }
+
   return {
     agreementScore: 50,
     cbaValid: true,
@@ -1167,7 +1423,7 @@ function evaluateDomainTerms(
 }
 
 /**
- * 7개 도메인 협상실 세션을 생성한다.
+ * 13개 도메인(계약·트레이드 7종 + 라커룸·구단주·언론·스태프·소식함 6종) 협상실 세션을 생성한다.
  */
 export function createNegotiationDialogueSession(
   req: OpenDialogueRequest,
@@ -1191,6 +1447,10 @@ export function createNegotiationDialogueSession(
   let speechPickNumber = 1;
   let speechBuyoutMode: 'own_waive' | 'market_sign' | undefined;
   let speechPrevTeamAbbr: string | undefined;
+  const speechPersonality: SpeechPersonalityContext = {
+    teamWinPct: getTeamWinPct(userTeam),
+    ownerArchetype: world.frontOffice?.ownerArchetype,
+  };
 
   if (req.domain === 'fa_negotiation') {
     const fa = world.freeAgents.find((f) => f.id === req.faId);
@@ -1209,6 +1469,9 @@ export function createNegotiationDialogueSession(
     });
     speechPlayerName = fa.name;
     speechAskingSalary = fa.askingSalary;
+    speechPersonality.playerAge = fa.age;
+    speechPersonality.playerOvr = fa.ovr;
+    speechPersonality.archetypeName = getPlayerArchetypeNameKo(fa);
 
     domainLabel = 'FA 계약 협상실';
     targetId = fa.id;
@@ -1262,6 +1525,9 @@ export function createNegotiationDialogueSession(
     });
     speechPlayerName = pl.name;
     speechAskingSalary = elig.recommendedSalary;
+    speechPersonality.playerAge = pl.age;
+    speechPersonality.playerOvr = pl.ovr;
+    speechPersonality.archetypeName = getPlayerArchetypeNameKo(pl);
 
     domainLabel = '연장 계약 협상실';
     targetId = pl.id;
@@ -1500,8 +1766,7 @@ export function createNegotiationDialogueSession(
       cbaWarnings: [],
       summaryHeadline: '',
     };
-  } else {
-    // draft_trade
+  } else if (req.domain === 'draft_trade') {
     const partner = world.teams.find((t) => t.id === req.proposal.partnerTeamId);
     if (!partner) return { session: null, error: '드래프트 트레이드 상대 구단을 찾을 수 없습니다.' };
     const stance = getTeamLiveStance(partner, world.teams);
@@ -1535,6 +1800,216 @@ export function createNegotiationDialogueSession(
       cbaWarnings: [],
       summaryHeadline: '',
     };
+  } else if (req.domain === 'player_meeting') {
+    const topic = req.topic;
+    const pl = userTeam.players.find((p) => p.id === topic.playerId);
+    voice = 'locker_player';
+    speechPlayerName = topic.playerName;
+    speechPersonality.playerAge = topic.playerAge;
+    speechPersonality.playerOvr = topic.playerOvr;
+    speechPersonality.archetypeName = getPlayerArchetypeNameKo(pl);
+    speechPersonality.roleSatisfaction = pl?.roleSatisfaction;
+
+    domainLabel = '라커룸 1:1 선수 면담실';
+    targetId = topic.playerId;
+    targetName = `${topic.playerName} (${topic.playerPos} · OVR ${topic.playerOvr})`;
+    cooldownKey = `player_meeting:${topic.playerId}`;
+    cooldownDaysOnFail = 3;
+    counterparty = {
+      name: topic.playerName,
+      title: `${getKoreanTeamFull(userTeam)} · ${topic.playerPos} · 현재 사기 ${topic.currentMorale}`,
+      subtitle: `${topic.title} · ${topic.playerAge}세 · OVR ${topic.playerOvr}`,
+      badgeLabel: '라커룸 1:1 면담',
+      accentColor: '#38bdf8',
+      avatarAbbr: topic.playerPos.slice(0, 2),
+      priorities: [
+        { label: '출전 역할·신뢰', weightPct: 50, color: '#38bdf8' },
+        { label: '라커룸 존중', weightPct: 30, color: '#34d399' },
+        { label: '팀 승리 비전', weightPct: 20, color: '#fdb927' },
+      ],
+      stanceNote: '단장님의 진정성 있는 대화 방향에 따라 선수 사기·팀 케미스트리·평판이 달라집니다.',
+    };
+    liveTerms = {
+      meetingTopic: structuredClone(topic),
+      selectedChoice: topic.choices[0],
+      cbaValid: true,
+      cbaWarnings: [],
+      summaryHeadline: '',
+    };
+  } else if (req.domain === 'role_promise_meeting') {
+    const pl = userTeam.players.find((p) => p.id === req.playerId);
+    if (!pl) return { session: null, error: '해당 선수를 로스터에서 찾을 수 없습니다.' };
+    const promisedRole: FaRolePromise = pl.rolePromise?.role ?? 'rotation';
+    const sat = pl.roleSatisfaction;
+    voice = 'locker_player';
+    speechPlayerName = pl.name;
+    speechPersonality.playerAge = pl.age;
+    speechPersonality.playerOvr = pl.ovr;
+    speechPersonality.archetypeName = getPlayerArchetypeNameKo(pl);
+    speechPersonality.roleSatisfaction = sat;
+
+    domainLabel = 'FA 역할 약속 면담실';
+    targetId = pl.id;
+    targetName = `${pl.name} (${pl.pos} · OVR ${pl.ovr} · 사기 ${pl.morale ?? 75})`;
+    cooldownKey = `role_promise_meeting:${pl.id}`;
+    cooldownDaysOnFail = 4;
+    counterparty = {
+      name: pl.name,
+      title: `약속 역할: ${ROLE_KR[promisedRole]} · 현재 사기 ${pl.morale ?? 75}`,
+      subtitle: `현재 만족도: ${sat === 'trade_request' ? '트레이드 요청 위기' : sat === 'unhappy' ? '불만' : '주의'} · ${pl.age}세 · OVR ${pl.ovr}`,
+      badgeLabel: sat === 'trade_request' ? '트레이드 요청 위기' : '역할 약속 점검',
+      accentColor: '#f59e0b',
+      avatarAbbr: pl.pos.slice(0, 2),
+      priorities: [
+        { label: '약속 역할 이행', weightPct: 55, color: '#f59e0b' },
+        { label: '우승 비전 납득', weightPct: 25, color: '#38bdf8' },
+        { label: '단장 신뢰', weightPct: 20, color: '#34d399' },
+      ],
+      stanceNote: '주전 승격 약속, 우승 비전 기반 식스맨 재협상, 또는 감독 원칙 고수 중 대화로 합의를 이끌어낼 수 있습니다.',
+    };
+    liveTerms = {
+      rolePromiseResolution: req.initialResolution ?? 'renegotiate_role',
+      cbaValid: true,
+      cbaWarnings: [],
+      summaryHeadline: '',
+    };
+  } else if (req.domain === 'press_conference') {
+    const pq = req.question;
+    voice = 'beat_reporter';
+    domainLabel = '공식 GM 기자회견실';
+    targetId = pq.id;
+    targetName = `${pq.outlet} · ${pq.reporter}`;
+    cooldownKey = `press_conference:${pq.id}`;
+    cooldownDaysOnFail = 1;
+    counterparty = {
+      name: `${pq.reporter} 기자`,
+      title: `${pq.outlet} · ${pq.contextTag}`,
+      subtitle: `공식 기자회견 생중계 · 언론 여론 및 단장 평판 반영`,
+      badgeLabel: pq.outlet,
+      accentColor: '#a78bfa',
+      avatarAbbr: 'PR',
+      priorities: [
+        { label: '언론 여론 파급력', weightPct: 50, color: '#a78bfa' },
+        { label: '선수단 사기 보호', weightPct: 30, color: '#38bdf8' },
+        { label: '단장 카리스마', weightPct: 20, color: '#fdb927' },
+      ],
+      stanceNote: '기자회견 답변 어조에 따라 언론 호감도, 라커룸 사기, 구단주 신뢰가 즉시 변동됩니다.',
+    };
+    liveTerms = {
+      pressQuestion: structuredClone(pq),
+      selectedChoice: pq.choices[0],
+      cbaValid: true,
+      cbaWarnings: [],
+      summaryHeadline: '',
+    };
+  } else if (req.domain === 'owner_budget') {
+    const fo = world.frontOffice;
+    const gate = evaluateOwnerLuxuryTaxGate({
+      team: userTeam,
+      projectedPayroll: req.projectedPayroll,
+      context: req.context,
+      frontOffice: fo,
+      cba: world.cba,
+      seasonStartYear: world.seasonStartYear,
+      dealLabel: req.dealLabel,
+    });
+    voice = 'stern_owner';
+    domainLabel = '구단주 사치세 예산 면담실';
+    targetId = `owner-budget-${req.context}`;
+    targetName = `${fo?.ownerName ?? '구단주'} (${fo?.ownerTitle ?? 'Owner'})`;
+    cooldownKey = `owner_budget:${world.seasonStartYear}`;
+    cooldownDaysOnFail = 7;
+    counterparty = {
+      name: `${fo?.ownerName ?? '구단주'} 구단주`,
+      title: `${getKoreanTeamFull(userTeam)} · ${fo?.ownerTitle ?? '구단주실'}`,
+      subtitle: `지출 의지 ${gate.policy.spendingWillingness} · 승인 한도 ${formatMillions(gate.policy.effectiveApprovedCeiling)} → 요청 ${formatMillions(req.projectedPayroll)}`,
+      badgeLabel: gate.triggerType === 'second_apron' ? '2nd Apron 예산 면담' : '사치세 예외 면담',
+      accentColor: '#fdb927',
+      avatarAbbr: 'OW',
+      priorities: [
+        { label: '우승 · 파이널 흥행', weightPct: fo?.ownerArchetype === 'win_now' ? 55 : 35, color: '#fdb927' },
+        { label: '사치세 · 수익성 방어', weightPct: fo?.ownerArchetype === 'tax_saver' ? 55 : 35, color: '#e8174b' },
+        { label: '단장 신뢰도', weightPct: 20, color: '#34d399' },
+      ],
+      stanceNote: fo?.ownerPhilosophy ?? '우승 비전과 재정 건전성의 균형을 중시합니다.',
+    };
+    liveTerms = {
+      ownerBudgetContext: {
+        projectedPayroll: req.projectedPayroll,
+        context: req.context,
+        dealLabel: req.dealLabel,
+        approvalChancePct: gate.approvalChancePct,
+        estimatedTaxDelta: gate.luxuryTaxDelta,
+      },
+      cbaValid: true,
+      cbaWarnings: [],
+      summaryHeadline: '',
+    };
+  } else if (req.domain === 'staff_interview') {
+    const cand = req.candidate;
+    voice = 'staff_candidate';
+    speechPlayerName = cand.name;
+    domainLabel = cand.role === 'head_coach' ? '감독 영입 최종 면접실' : '코칭스태프 영입 면접실';
+    targetId = cand.id;
+    targetName = `${cand.name} (${cand.role === 'head_coach' ? '감독 후보' : cand.specialty} · 평점 ${cand.rating})`;
+    cooldownKey = `staff_interview:${cand.id}`;
+    cooldownDaysOnFail = 4;
+    counterparty = {
+      name: cand.name,
+      title: `${cand.archetype} · 연봉 ${formatMillions(cand.salary)} (${cand.yearsLeft}년)`,
+      subtitle: `공격 +${cand.offBonus} · 수비 +${cand.defBonus} · 육성 +${cand.devBonus} · 메디컬 -${cand.medBonus}%`,
+      badgeLabel: cand.role === 'head_coach' ? '감독 후보' : cand.specialty,
+      accentColor: '#34d399',
+      avatarAbbr: cand.role === 'head_coach' ? 'HC' : 'ST',
+      priorities: [
+        { label: '구단 우승 비전', weightPct: 45, color: '#38bdf8' },
+        { label: '전술 자율성 · 신뢰', weightPct: 35, color: '#34d399' },
+        { label: '처우 및 지원', weightPct: 20, color: '#fdb927' },
+      ],
+      stanceNote: `${cand.archetype} 철학을 바탕으로 팀에 즉각적인 시너지를 낼 준비가 돼 있습니다.`,
+    };
+    liveTerms = {
+      staffCandidate: structuredClone(cand),
+      firstYearSalary: cand.salary,
+      years: cand.yearsLeft,
+      cbaValid: true,
+      cbaWarnings: [],
+      summaryHeadline: '',
+    };
+  } else {
+    // inbox_event
+    const evt = req.event;
+    voice = 'loyal_franchise';
+    domainLabel = '프론트오피스 긴급 협의실';
+    targetId = req.messageId ?? evt.id;
+    targetName = evt.title;
+    cooldownKey = `inbox_event:${evt.id}`;
+    cooldownDaysOnFail = 1;
+    counterparty = {
+      name: evt.targetPlayerName ? `${evt.targetPlayerName} & 단장 보좌관` : '수석 부단장 · 프론트 브리핑',
+      title: `${getKoreanTeamFull(userTeam)} · ${evt.category}`,
+      subtitle: '긴급 사안 결정 협의 · 대화 방향이 즉시 구단 결과에 반영됩니다',
+      badgeLabel: '프론트 긴급 보고',
+      accentColor: '#38bdf8',
+      avatarAbbr: 'FO',
+      priorities: [
+        { label: '선수단 사기', weightPct: 40, color: '#38bdf8' },
+        { label: '구단주 신뢰', weightPct: 35, color: '#fdb927' },
+        { label: '언론·팬 여론', weightPct: 25, color: '#a78bfa' },
+      ],
+      stanceNote: '단장님의 대화 내용에 따라 가장 적합한 공식 대응안이 선택되어 실행됩니다.',
+    };
+    liveTerms = {
+      inboxEventRef: {
+        source: req.source,
+        messageId: req.messageId,
+        event: structuredClone(evt),
+      },
+      selectedChoice: evt.choices[0],
+      cbaValid: true,
+      cbaWarnings: [],
+      summaryHeadline: '',
+    };
   }
 
   const evalSnap = evaluateDomainTerms(req.domain, targetId, liveTerms, 0, world);
@@ -1562,6 +2037,8 @@ export function createNegotiationDialogueSession(
     canAgreeNow: evalSnap.canAgreeNow,
     cbaValid: evalSnap.cbaValid,
     cbaWarning: evalSnap.cbaWarnings[0],
+    personality: speechPersonality,
+    seedKey: `${req.domain}-${targetId}-${world.currentDate}`,
   });
 
   const naturalPrompts = buildNaturalQuickPrompts({
@@ -1962,6 +2439,37 @@ export function processDialogueUserTurn(params: {
       parsed.wantSwap
     );
   }
+  if (session.domain === 'player_meeting' && workingTerms.meetingTopic) {
+    workingTerms.selectedChoice = mapInputToNarrativeChoice(
+      workingTerms.meetingTopic.choices,
+      trimmed,
+      parsed,
+      workingTerms.selectedChoice
+    );
+  }
+  if (session.domain === 'press_conference' && workingTerms.pressQuestion) {
+    workingTerms.selectedChoice = mapInputToNarrativeChoice(
+      workingTerms.pressQuestion.choices,
+      trimmed,
+      parsed,
+      workingTerms.selectedChoice
+    );
+  }
+  if (session.domain === 'inbox_event' && workingTerms.inboxEventRef) {
+    workingTerms.selectedChoice = mapInputToNarrativeChoice(
+      workingTerms.inboxEventRef.event.choices,
+      trimmed,
+      parsed,
+      workingTerms.selectedChoice
+    );
+  }
+  if (session.domain === 'role_promise_meeting') {
+    workingTerms.rolePromiseResolution = inferRoleResolutionFromInput(
+      trimmed,
+      parsed,
+      workingTerms.rolePromiseResolution
+    );
+  }
 
   // Compute tone impact on patience, trust & persuasionBonus
   let patienceDelta = -9; // natural time cost per round
@@ -1976,34 +2484,41 @@ export function processDialogueUserTurn(params: {
     impactChips.push({ label: '무례한 언행 · 신뢰도 -20 · 인내심 급락', positive: false });
   } else {
     if (parsed.tones.includes('vision')) {
-      const bonus = session.counterparty.priorities.some((p) => p.label.includes('우승')) ? 6 : 3;
+      const highVisionDomain =
+        session.domain === 'owner_budget' ||
+        session.domain === 'staff_interview' ||
+        session.counterparty.priorities.some((p) => p.label.includes('우승'));
+      const bonus = highVisionDomain ? 7 : 3;
       trustDelta += bonus;
       persuasionDelta += bonus;
       patienceDelta += 3;
-      impactChips.push({ label: `우승 비전 공감 +${bonus}`, positive: true });
+      impactChips.push({ label: `우승·비전 설득 +${bonus}`, positive: true });
     }
     if (parsed.tones.includes('role_trust')) {
-      trustDelta += 5;
-      persuasionDelta += 4;
+      const bonus = session.domain === 'staff_interview' || session.domain === 'role_promise_meeting' ? 7 : 5;
+      trustDelta += bonus;
+      persuasionDelta += bonus;
       patienceDelta += 3;
-      impactChips.push({ label: '신뢰·역할 어필 +5', positive: true });
+      impactChips.push({ label: `신뢰·역할 어필 +${bonus}`, positive: true });
     }
     if (parsed.tones.includes('apology')) {
       trustDelta += 4;
-      persuasionDelta += 3;
+      persuasionDelta += 4;
       patienceDelta += 5;
       impactChips.push({ label: '배려 태도 · 인내심 회복', positive: true });
     }
     if (parsed.tones.includes('money')) {
-      persuasionDelta += 2;
+      const bonus = session.domain === 'owner_budget' ? 4 : 2;
+      persuasionDelta += bonus;
       trustDelta += 2;
-      impactChips.push({ label: '적극적 조건 제시 +2', positive: true });
+      impactChips.push({ label: `조건·재정 어필 +${bonus}`, positive: true });
     }
     if (parsed.tones.includes('firm')) {
-      trustDelta += 1;
-      persuasionDelta += 2;
-      patienceDelta -= 3;
-      impactChips.push({ label: '합리적 논리 제시', positive: true });
+      const bonus = session.domain === 'owner_budget' ? 6 : 2;
+      trustDelta += 2;
+      persuasionDelta += bonus;
+      patienceDelta -= session.domain === 'owner_budget' ? 0 : 3;
+      impactChips.push({ label: session.domain === 'owner_budget' ? '재정 방어 계획 제시 +6' : '합리적 논리 제시', positive: true });
     }
     if (parsed.tones.includes('ultimatum')) {
       patienceDelta -= 22;
@@ -2024,7 +2539,9 @@ export function processDialogueUserTurn(params: {
     }
   }
 
-  const nextPersuasionBonus = clamp(session.persuasionBonus + persuasionDelta, -18, 14);
+  const maxPersuasionCap =
+    session.domain === 'owner_budget' || session.domain === 'staff_interview' ? 24 : 14;
+  const nextPersuasionBonus = clamp(session.persuasionBonus + persuasionDelta, -18, maxPersuasionCap);
   const nextTrust = clamp(session.trust + trustDelta, 0, 100);
   let nextPatience = clamp(session.patience + patienceDelta, 0, 100);
 
@@ -2057,13 +2574,31 @@ export function processDialogueUserTurn(params: {
     nextTurnNum >= 2 &&
     (parsed.tones.includes('firm') || parsed.tones.includes('ultimatum') || parsed.acceptCounter);
 
-  if (!evalSnap.cbaValid) {
+  const rudeBreakup =
+    parsed.tones.includes('rude') &&
+    (session.domain === 'player_meeting' ||
+      session.domain === 'role_promise_meeting' ||
+      session.domain === 'owner_budget' ||
+      session.domain === 'staff_interview');
+
+  if (rudeBreakup) {
+    nextStatus = 'walked_away';
+    nextPatience = 0;
+    outcomeHint = 'walked_away';
+    shouldRecordCooldown = true;
+    localReply = buildNaturalWalkAwaySpeech({
+      session,
+      voice: sessionVoice,
+      reason: 'rude',
+    });
+    impactChips.push({ label: `면담 결렬 (${session.cooldownDaysOnFail}일 쿨다운)`, positive: false });
+  } else if (!evalSnap.cbaValid) {
     localReply = buildNaturalCbaBlockSpeech({
       session,
       warning: evalSnap.cbaWarnings[0] ?? '샐러리캡 규정 위반',
     });
     outcomeHint = 'cba_blocked';
-    impactChips.push({ label: 'CBA 규정 조정 필요', positive: false });
+    impactChips.push({ label: '규정·예산 조정 필요', positive: false });
   } else if (evalSnap.canAgreeNow || rookieForcedReluctantAgree) {
     nextStatus = 'agreed';
     nextPatience = Math.max(nextPatience, 40);
@@ -2080,6 +2615,16 @@ export function processDialogueUserTurn(params: {
       impactChips.push({ label: '루키 스케일 최종 합의 (초기 사기 소폭 하락)', positive: true });
     } else if (session.domain === 'trade_negotiation' || session.domain === 'draft_trade') {
       impactChips.push({ label: '🤝 단장 간 최종 합의 완료!', positive: true });
+    } else if (session.domain === 'owner_budget') {
+      impactChips.push({ label: '💼 구단주 사치세 예산 예외 승인 완료!', positive: true });
+    } else if (session.domain === 'staff_interview') {
+      impactChips.push({ label: '📋 스태프 최종 합류 합의 완료!', positive: true });
+    } else if (session.domain === 'press_conference') {
+      impactChips.push({ label: '🎙️ 공식 기자회견 발언 정리 완료!', positive: true });
+    } else if (session.domain === 'player_meeting' || session.domain === 'role_promise_meeting') {
+      impactChips.push({ label: '🗣️ 라커룸 면담 결론 도출!', positive: true });
+    } else if (session.domain === 'inbox_event') {
+      impactChips.push({ label: '📌 프론트 대응 지침 확정 준비!', positive: true });
     } else {
       impactChips.push({ label: '🤝 최종 합의 도달!', positive: true });
     }

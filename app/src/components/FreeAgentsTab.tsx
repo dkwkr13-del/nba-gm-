@@ -1401,15 +1401,23 @@ export function FreeAgentsTab() {
                             color: '#fde68a',
                             fontWeight: 700,
                           }}
-                          onClick={() =>
-                            requestOwnerBudgetException(
-                              directProjectedPayroll,
-                              'fa',
-                              `${selectedFa.name} FA 계약`
-                            )
-                          }
+                          onClick={() => {
+                            const dealLabel = `${selectedFa.name} FA 계약`;
+                            if (leagueSettings.quickAutoNegotiation) {
+                              void requestOwnerBudgetException(directProjectedPayroll, 'fa', dealLabel);
+                            } else {
+                              openNegotiationDialogue({
+                                domain: 'owner_budget',
+                                projectedPayroll: directProjectedPayroll,
+                                context: 'fa',
+                                dealLabel,
+                              });
+                            }
+                          }}
                         >
-                          💼 구단주 사치세 예산 승인 요청 (승인율 {directOwnerGate.approvalChancePct}%)
+                          {leagueSettings.quickAutoNegotiation
+                            ? `💼 구단주 사치세 예산 승인 요청 (승인율 ${directOwnerGate.approvalChancePct}%)`
+                            : `💬 구단주 사치세 예산 면담 입장 (기본 승인율 ${directOwnerGate.approvalChancePct}%)`}
                         </button>
                       </div>
                     )}
@@ -1743,15 +1751,23 @@ export function FreeAgentsTab() {
                             color: '#fde68a',
                             fontWeight: 700,
                           }}
-                          onClick={() =>
-                            requestOwnerBudgetException(
-                              sntProjectedPayroll,
-                              'snt',
-                              `${selectedFa.name} S&T 영입`
-                            )
-                          }
+                          onClick={() => {
+                            const dealLabel = `${selectedFa.name} S&T 영입`;
+                            if (leagueSettings.quickAutoNegotiation) {
+                              void requestOwnerBudgetException(sntProjectedPayroll, 'snt', dealLabel);
+                            } else {
+                              openNegotiationDialogue({
+                                domain: 'owner_budget',
+                                projectedPayroll: sntProjectedPayroll,
+                                context: 'snt',
+                                dealLabel,
+                              });
+                            }
+                          }}
                         >
-                          💼 구단주 사치세 예산 승인 요청 (승인율 {sntOwnerGate.approvalChancePct}%)
+                          {leagueSettings.quickAutoNegotiation
+                            ? `💼 구단주 사치세 예산 승인 요청 (승인율 ${sntOwnerGate.approvalChancePct}%)`
+                            : `💬 구단주 사치세 예산 면담 입장 (기본 승인율 ${sntOwnerGate.approvalChancePct}%)`}
                         </button>
                       </div>
                     )}

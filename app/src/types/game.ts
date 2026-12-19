@@ -2725,6 +2725,8 @@ export interface DialogueQuickPrompt {
   tone: DialogueTone;
 }
 
+export type RolePromiseResolutionAction = 'promote_starter' | 'renegotiate_role' | 'firm_stance';
+
 export interface DialogueLiveTerms {
   // FA / Extension / S&T 공통
   years?: number;
@@ -2765,6 +2767,24 @@ export interface DialogueLiveTerms {
     tradeProposal?: MultiTeamTradeProposal;
     draftTradeProposal?: DraftNightTradeProposal;
   };
+  // Phase 34: 라커룸 · 역할 약속 · 기자회견 · 구단주 예산 · 스태프 면접 · 소식함 이벤트
+  meetingTopic?: PlayerMeetingTopic;
+  rolePromiseResolution?: RolePromiseResolutionAction;
+  pressQuestion?: PressConferenceTopic;
+  ownerBudgetContext?: {
+    projectedPayroll: number;
+    context: 'fa' | 'trade' | 'snt';
+    dealLabel?: string;
+    approvalChancePct: number;
+    estimatedTaxDelta: number;
+  };
+  staffCandidate?: StaffMember;
+  inboxEventRef?: {
+    source: 'inbox' | 'modal';
+    messageId?: string;
+    event: NarrativeEvent;
+  };
+  selectedChoice?: NarrativeChoice;
   // 실시간 CBA / 구단주 경고
   cbaValid: boolean;
   cbaWarnings: string[];

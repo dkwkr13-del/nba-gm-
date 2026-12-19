@@ -98,10 +98,12 @@ export function LockerRoomTab() {
     userTradeBlockIds,
     playerStats,
     lockerRoom,
+    leagueSettings,
     holdPlayerMeeting,
     convenePressConference,
     answerPressConference,
     resolvePlayerRolePromise,
+    openNegotiationDialogue,
     openPlayerProfile,
   } = useGameStore();
 
@@ -531,55 +533,77 @@ export function LockerRoomTab() {
                     )}
                   </div>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <button
-                      id="btn-role-resolve-promote"
-                      type="button"
-                      className="lr-choice-btn"
-                      style={{ padding: '8px 10px' }}
-                      onClick={() => void resolvePlayerRolePromise(activeAudit.playerId, 'promote_starter')}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 12.5, fontWeight: 700 }}>1. 주전 라인업 승격 보장</span>
-                        <span className="badge badge-green" style={{ fontSize: 9.5 }}>선발 즉시 편입 · 사기 +14</span>
+                  {!leagueSettings.quickAutoNegotiation ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <button
+                        id="btn-open-role-promise-dialogue"
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ justifyContent: 'center', padding: '10px 14px', fontSize: 13, fontWeight: 800 }}
+                        onClick={() =>
+                          openNegotiationDialogue({
+                            domain: 'role_promise_meeting',
+                            playerId: activeAudit.playerId,
+                          })
+                        }
+                      >
+                        💬 {activeAudit.playerName} 1:1 역할 약속 면담실 입장
+                      </button>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        면담실에서 주전 복귀 보장, 우승 비전 식스맨 재협상, 또는 감독 원칙 고수를 직접 대화로 설득합니다.
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                        실제 주전 5인에 즉시 투입해 FA 약속을 완전 이행하고 선수 신뢰(+4)를 확보합니다.
-                      </div>
-                    </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <button
+                        id="btn-role-resolve-promote"
+                        type="button"
+                        className="lr-choice-btn"
+                        style={{ padding: '8px 10px' }}
+                        onClick={() => void resolvePlayerRolePromise(activeAudit.playerId, 'promote_starter')}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 700 }}>1. 주전 라인업 승격 보장</span>
+                          <span className="badge badge-green" style={{ fontSize: 9.5 }}>선발 즉시 편입 · 사기 +14</span>
+                        </div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                          실제 주전 5인에 즉시 투입해 FA 약속을 완전 이행하고 선수 신뢰(+4)를 확보합니다.
+                        </div>
+                      </button>
 
-                    <button
-                      id="btn-role-resolve-renegotiate"
-                      type="button"
-                      className="lr-choice-btn"
-                      style={{ padding: '8px 10px' }}
-                      onClick={() => void resolvePlayerRolePromise(activeAudit.playerId, 'renegotiate_role')}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 12.5, fontWeight: 700 }}>2. GM 평판으로 역할 재협상 설득</span>
-                        <span className="badge badge-sky" style={{ fontSize: 9.5 }}>GM {rep.grade} · 케미 +4</span>
-                      </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                        단장 신뢰도와 우승 비전으로 한 단계 낮은 역할(식스맨/로테이션) 수용을 설득합니다.
-                      </div>
-                    </button>
+                      <button
+                        id="btn-role-resolve-renegotiate"
+                        type="button"
+                        className="lr-choice-btn"
+                        style={{ padding: '8px 10px' }}
+                        onClick={() => void resolvePlayerRolePromise(activeAudit.playerId, 'renegotiate_role')}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 700 }}>2. GM 평판으로 역할 재협상 설득</span>
+                          <span className="badge badge-sky" style={{ fontSize: 9.5 }}>GM {rep.grade} · 케미 +4</span>
+                        </div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                          단장 신뢰도와 우승 비전으로 한 단계 낮은 역할(식스맨/로테이션) 수용을 설득합니다.
+                        </div>
+                      </button>
 
-                    <button
-                      id="btn-role-resolve-firm"
-                      type="button"
-                      className="lr-choice-btn"
-                      style={{ padding: '8px 10px' }}
-                      onClick={() => void resolvePlayerRolePromise(activeAudit.playerId, 'firm_stance')}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 12.5, fontWeight: 700 }}>3. 팀 기강·감독 로테이션 원칙 고수</span>
-                        <span className="badge badge-amber" style={{ fontSize: 9.5 }}>문화 +4 · 선수 사기 -9</span>
-                      </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                        선수 개인 약속보다 감독 전술과 라커룸 규율을 우선시합니다.
-                      </div>
-                    </button>
-                  </div>
+                      <button
+                        id="btn-role-resolve-firm"
+                        type="button"
+                        className="lr-choice-btn"
+                        style={{ padding: '8px 10px' }}
+                        onClick={() => void resolvePlayerRolePromise(activeAudit.playerId, 'firm_stance')}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 700 }}>3. 팀 기강·감독 로테이션 원칙 고수</span>
+                          <span className="badge badge-amber" style={{ fontSize: 9.5 }}>문화 +4 · 선수 사기 -9</span>
+                        </div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                          선수 개인 약속보다 감독 전술과 라커룸 규율을 우선시합니다.
+                        </div>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -628,39 +652,61 @@ export function LockerRoomTab() {
                       </p>
                     </div>
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {activeLr.activePressConference.choices.map((c, idx) => {
-                        const tone = c.tone ? TONE_META[c.tone] : TONE_META.balanced;
-                        const chips = renderDeltaChips(c);
-                        return (
-                          <button
-                            key={c.id}
-                            id={`btn-press-choice-${idx + 1}`}
-                            className="lr-choice-btn"
-                            onClick={() => answerPressConference(c)}
-                          >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 5 }}>
-                              <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
-                                {idx + 1}. {c.label}
-                              </span>
-                              <span className={`badge ${tone.cls}`} style={{ flexShrink: 0, fontSize: 10 }}>
-                                {tone.label}
-                              </span>
-                            </div>
-                            <div className="lr-delta-row">
-                              {chips.map((ch) => (
-                                <span
-                                  key={ch.label}
-                                  className={`lr-delta-pill ${ch.positive ? 'pos' : 'neg'}`}
-                                >
-                                  {ch.label}
+                    {!leagueSettings.quickAutoNegotiation ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <button
+                          id="btn-open-press-dialogue"
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ justifyContent: 'center', padding: '10px 14px', fontSize: 13, fontWeight: 800 }}
+                          onClick={() =>
+                            openNegotiationDialogue({
+                              domain: 'press_conference',
+                              question: activeLr.activePressConference!,
+                            })
+                          }
+                        >
+                          🎙️ 공식 기자회견 인터뷰실 입장 (직접 답변)
+                        </button>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          기자단 질문에 한국어로 직접 발언하면 어조에 따라 언론 여론·선수 사기·구단주 신임이 반영됩니다.
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {activeLr.activePressConference.choices.map((c, idx) => {
+                          const tone = c.tone ? TONE_META[c.tone] : TONE_META.balanced;
+                          const chips = renderDeltaChips(c);
+                          return (
+                            <button
+                              key={c.id}
+                              id={`btn-press-choice-${idx + 1}`}
+                              className="lr-choice-btn"
+                              onClick={() => answerPressConference(c)}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 5 }}>
+                                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
+                                  {idx + 1}. {c.label}
                                 </span>
-                              ))}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
+                                <span className={`badge ${tone.cls}`} style={{ flexShrink: 0, fontSize: 10 }}>
+                                  {tone.label}
+                                </span>
+                              </div>
+                              <div className="lr-delta-row">
+                                {chips.map((ch) => (
+                                  <span
+                                    key={ch.label}
+                                    className={`lr-delta-pill ${ch.positive ? 'pos' : 'neg'}`}
+                                  >
+                                    {ch.label}
+                                  </span>
+                                ))}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '6px 2px' }}>
@@ -755,6 +801,26 @@ export function LockerRoomTab() {
                           <strong className="font-mono">{meetingCooldown.cooldownRemainingDays}일 후</strong> 다시 면담할 수 있습니다.
                           우측 명단에서 다른 선수를 선택해 보세요.
                         </span>
+                      </div>
+                    ) : !leagueSettings.quickAutoNegotiation ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <button
+                          id="btn-open-player-meeting-dialogue"
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ justifyContent: 'center', padding: '10px 14px', fontSize: 13, fontWeight: 800 }}
+                          onClick={() =>
+                            openNegotiationDialogue({
+                              domain: 'player_meeting',
+                              topic: activeMeeting,
+                            })
+                          }
+                        >
+                          💬 {activeMeeting.playerName} 선수 1:1 면담실 입장
+                        </button>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          선수 성격(나이·아키타입·팀 성적)을 반영한 자연어 면담을 진행하고 라커룸 사기·케미를 조율합니다.
+                        </div>
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

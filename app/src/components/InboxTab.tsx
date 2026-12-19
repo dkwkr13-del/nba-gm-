@@ -25,9 +25,11 @@ export function InboxTab() {
     cba,
     currentDate,
     seasonStartYear,
+    leagueSettings,
     markMessageRead,
     markAllMessagesRead,
     resolveInboxAction,
+    openNegotiationDialogue,
     applyInboxTactics,
     acceptIncomingTradeOffer,
     rejectIncomingTradeOffer,
@@ -210,25 +212,57 @@ export function InboxTab() {
                       단장 의사결정 선택지
                     </div>
                     {activeMsg.requiresAction ? (
-                      activeMsg.choices.map((c) => (
-                        <button
-                          key={c.id}
-                          id={`btn-inbox-choice-${c.id}`}
-                          className="pick-round-box"
-                          style={{
-                            textAlign: 'left',
-                            padding: '12px 14px',
-                            borderColor: 'var(--border-strong)',
-                            background: 'var(--bg-elevated)',
-                          }}
-                          onClick={() => resolveInboxAction(activeMsg.id, c)}
-                        >
-                          <div style={{ fontWeight: 700, fontSize: 13.5 }}>{c.label}</div>
-                          <div style={{ fontSize: 12, color: 'var(--accent-sky)', marginTop: 4 }}>
-                            예상 효과: {c.effectHint}
+                      !leagueSettings.quickAutoNegotiation ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          <button
+                            id="btn-inbox-open-dialogue"
+                            type="button"
+                            className="btn btn-primary"
+                            style={{ justifyContent: 'center', padding: '11px 16px', fontSize: 13.5, fontWeight: 800 }}
+                            onClick={() =>
+                              openNegotiationDialogue({
+                                domain: 'inbox_event',
+                                source: 'inbox',
+                                messageId: activeMsg.id,
+                                event: {
+                                  id: activeMsg.id,
+                                  category: CATEGORY_META[activeMsg.category].label,
+                                  title: activeMsg.subject,
+                                  description: activeMsg.body,
+                                  targetPlayerId: relatedPlayer?.id,
+                                  targetPlayerName: relatedPlayer?.name,
+                                  choices: activeMsg.choices!,
+                                },
+                              })
+                            }
+                          >
+                            💬 프론트오피스 대화형 협의실 입장 (직접 지침 결정)
+                          </button>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                            보좌관·관련 선수와 대화하며 {activeMsg.choices.length}가지 대응 방향 중 최적안을 확정합니다.
                           </div>
-                        </button>
-                      ))
+                        </div>
+                      ) : (
+                        activeMsg.choices.map((c) => (
+                          <button
+                            key={c.id}
+                            id={`btn-inbox-choice-${c.id}`}
+                            className="pick-round-box"
+                            style={{
+                              textAlign: 'left',
+                              padding: '12px 14px',
+                              borderColor: 'var(--border-strong)',
+                              background: 'var(--bg-elevated)',
+                            }}
+                            onClick={() => resolveInboxAction(activeMsg.id, c)}
+                          >
+                            <div style={{ fontWeight: 700, fontSize: 13.5 }}>{c.label}</div>
+                            <div style={{ fontSize: 12, color: 'var(--accent-sky)', marginTop: 4 }}>
+                              예상 효과: {c.effectHint}
+                            </div>
+                          </button>
+                        ))
+                      )
                     ) : (
                       <div
                         style={{

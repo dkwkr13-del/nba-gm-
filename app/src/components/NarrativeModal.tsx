@@ -26,7 +26,12 @@ function getModalDeltaPills(c: NarrativeChoice): { label: string; pos: boolean }
 }
 
 export function NarrativeModal({ event }: NarrativeModalProps) {
-  const { resolveNarrativeChoice } = useGameStore();
+  const { resolveNarrativeChoice, openNegotiationDialogue, leagueSettings, activeDialogue } = useGameStore();
+
+  // Hide raw modal while its conversational dialogue room is open on top
+  if (activeDialogue?.domain === 'inbox_event' && activeDialogue.liveTerms.inboxEventRef?.source === 'modal') {
+    return null;
+  }
 
   return (
     <div className="modal-backdrop">
@@ -48,42 +53,65 @@ export function NarrativeModal({ event }: NarrativeModalProps) {
             {event.description}
           </p>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {event.choices.map((c) => {
-              const tone = c.tone ? TONE_BADGE[c.tone] : null;
-              const pills = getModalDeltaPills(c);
-              return (
-                <button
-                  key={c.id}
-                  id={`btn-narrative-${c.id}`}
-                  className="lr-choice-btn"
-                  onClick={() => resolveNarrativeChoice(c)}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--text-primary)' }}>{c.label}</div>
-                    {tone && (
-                      <span className={`badge ${tone.cls}`} style={{ fontSize: 10, flexShrink: 0 }}>
-                        {tone.label}
-                      </span>
-                    )}
-                  </div>
-                  {pills.length > 0 ? (
-                    <div className="lr-delta-row" style={{ marginTop: 6 }}>
-                      {pills.map((p) => (
-                        <span key={p.label} className={`lr-delta-pill ${p.pos ? 'pos' : 'neg'}`}>
-                          {p.label}
+          {!leagueSettings.quickAutoNegotiation ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <button
+                id="btn-narrative-open-dialogue"
+                type="button"
+                className="btn btn-primary"
+                style={{ justifyContent: 'center', padding: '12px 16px', fontSize: 14, fontWeight: 800 }}
+                onClick={() =>
+                  openNegotiationDialogue({
+                    domain: 'inbox_event',
+                    source: 'modal',
+                    event,
+                  })
+                }
+              >
+                💬 프론트오피스 긴급 협의실 입장 (대화로 직접 대응 결정)
+              </button>
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', textAlign: 'center' }}>
+                예상 대응 방향 {event.choices.length}종 · 협의실에서 한국어로 지침을 전달하면 즉시 구단 결과에 반영됩니다.
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {event.choices.map((c) => {
+                const tone = c.tone ? TONE_BADGE[c.tone] : null;
+                const pills = getModalDeltaPills(c);
+                return (
+                  <button
+                    key={c.id}
+                    id={`btn-narrative-${c.id}`}
+                    className="lr-choice-btn"
+                    onClick={() => resolveNarrativeChoice(c)}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--text-primary)' }}>{c.label}</div>
+                      {tone && (
+                        <span className={`badge ${tone.cls}`} style={{ fontSize: 10, flexShrink: 0 }}>
+                          {tone.label}
                         </span>
-                      ))}
+                      )}
                     </div>
-                  ) : (
-                    <div style={{ fontSize: 12, color: 'var(--accent-sky)', marginTop: 4 }}>
-                      예상 효과: {c.effectHint}
-                    </div>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                    {pills.length > 0 ? (
+                      <div className="lr-delta-row" style={{ marginTop: 6 }}>
+                        {pills.map((p) => (
+                          <span key={p.label} className={`lr-delta-pill ${p.pos ? 'pos' : 'neg'}`}>
+                            {p.label}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 12, color: 'var(--accent-sky)', marginTop: 4 }}>
+                        예상 효과: {c.effectHint}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </div>
