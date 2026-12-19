@@ -2,6 +2,7 @@ import type {
   CBAConfig,
   ContractYearEntry,
   FrontOfficeState,
+  MultiTeamTradeProposal,
   Team,
 } from '../types/game';
 import {
@@ -35,6 +36,9 @@ export interface FiveYearPlannerScenario {
   simulatedStretchPlayerIds: string[];
   simulatedSignings: SimulatedSigningItem[];
   includeIncompleteRosterCharge: boolean;
+  /** Phase 35-E: 트레이드 머신에서 직결된 가상 트레이드 패키지 */
+  simulatedTradeProposal?: MultiTeamTradeProposal | null;
+  simulatedTradeLabel?: string;
 }
 
 export interface LuxuryTaxBracketRow {
@@ -549,6 +553,7 @@ function runSingleScenarioProjection(params: {
  */
 export function simulateFiveYearCapPlan(params: {
   team: Team;
+  allTeams?: Team[];
   cba: CBAConfig;
   frontOffice: FrontOfficeState | null;
   currentDate: string;
@@ -556,7 +561,7 @@ export function simulateFiveYearCapPlan(params: {
   scenario: FiveYearPlannerScenario;
   horizon?: number;
 }): FiveYearCapPlanResult {
-  const { team, cba, frontOffice, currentDate, seasonStartYear, scenario } = params;
+  const { team, allTeams, cba, frontOffice, currentDate, seasonStartYear, scenario } = params;
   const horizon = params.horizon ?? 5;
 
   const playerSchedules = new Map<string, ContractYearEntry[]>();
@@ -564,12 +569,49 @@ export function simulateFiveYearCapPlan(params: {
   const optionCandidates: PlannerOptionCandidate[] = [];
   const stretchCandidates: PlannerStretchCandidate[] = [];
 
-  const sortedPlayers = [...team.players]
+  // Phase 35-E: If a simulated Trade Machine proposal is linked, compute effective roster for activeRun
+  let activeTeam: Team = team;
+  const tradeProp = scenario.simulatedTradeProposal;
+  if (tradeProp && tradeProp.playerTransfers.length > 0 && allTeams && allTeams.length > 0) {
+    const outgoingIds = new Set(
+      tradeProp.playerTransfers
+        .filter((tr) => tr.fromTeamId === team.id)
+        .map((tr) => tr.playerId)
+    );
+    const incomingPlayers = tradeProp.playerTransfers
+      .filter((tr) => tr.toTeamId === team.id)
+      .map((tr) => {
+        const srcTeam = allTeams.find((t) => t.id === tr.fromTeamId);
+        return srcTeam?.players.find((p) => p.id === tr.playerId) ?? null;
+      })
+      .filter((p): p is NonNullable<typeof p> => p !== null);
+
+    const mergedPlayers = [
+      ...team.players.filter((p) => !outgoingIds.has(p.id)),
+      ...incomingPlayers,
+    ];
+    activeTeam = {
+      ...team,
+      players: mergedPlayers,
+    };
+  }
+
+  const allUniquePlayers = new Map<string, Team['players'][number]>();
+  for (const p of team.players) allUniquePlayers.set(p.id, p);
+  for (const p of activeTeam.players) allUniquePlayers.set(p.id, p);
+
+  const sortedPlayers = [...activeTeam.players]
     .filter((p) => !p.isTwoWay)
     .sort((a, b) => b.salary - a.salary || b.ovr - a.ovr);
 
-  for (const pl of sortedPlayers) {
+  for (const pl of allUniquePlayers.values()) {
+    if (pl.isTwoWay) continue;
     const sched = parsePlayerContractSchedule(pl, seasonStartYear, horizon);
+    playerSchedules.set(pl.id, sched);
+  }
+
+  for (const pl of sortedPlayers) {
+    const sched = playerSchedules.get(pl.id) ?? parsePlayerContractSchedule(pl, seasonStartYear, horizon);
     playerSchedules.set(pl.id, sched);
 
     for (let i = 1; i < sched.length; i++) {
@@ -593,7 +635,7 @@ export function simulateFiveYearCapPlan(params: {
     }
 
     const quote = computeStretchProvisionQuote({
-      team,
+      team: activeTeam,
       player: pl,
       currentDate,
       seasonStartYear,
@@ -639,7 +681,7 @@ export function simulateFiveYearCapPlan(params: {
   });
 
   const activeRun = runSingleScenarioProjection({
-    team,
+    team: activeTeam,
     cba,
     frontOffice,
     currentDate,

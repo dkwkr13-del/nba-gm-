@@ -123,6 +123,7 @@ export function TradeTab() {
     clearTradePartnerDraft,
     openPlayerProfile,
     openNegotiationDialogue,
+    openTradeInFiveYearPlanner,
   } = useGameStore();
   const userTeam = teams.find((t) => t.id === userTeamId);
   const otherTeams = useMemo(() => teams.filter((t) => t.id !== userTeamId), [teams, userTeamId]);
@@ -1409,6 +1410,26 @@ export function TradeTab() {
                       ⚡ 강제 트레이드 (God Mode)
                     </button>
                   )}
+                  <button
+                    id="btn-trade-send-to-planner"
+                    className="btn"
+                    disabled={totalAssetsMoved === 0}
+                    onClick={() => {
+                      const label = `${activeTeams.map((t) => t.abbr).join('↔')} 트레이드`;
+                      openTradeInFiveYearPlanner(proposal, label);
+                    }}
+                    style={{
+                      borderColor:
+                        totalAssetsMoved > 0 ? 'rgba(168, 85, 247, 0.6)' : undefined,
+                      background:
+                        totalAssetsMoved > 0 ? 'rgba(168, 85, 247, 0.16)' : undefined,
+                      color: totalAssetsMoved > 0 ? '#d8b4fe' : undefined,
+                      fontWeight: 700,
+                    }}
+                    title="현재 구성 중인 트레이드 패키지의 향후 5개년 사치세·리피터·2nd Apron 영향을 즉시 시뮬레이션합니다"
+                  >
+                    📈 5개년 사치세 미리보기
+                  </button>
                   <button
                     id="btn-request-ai-counter"
                     className="btn"

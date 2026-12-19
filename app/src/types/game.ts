@@ -1454,6 +1454,31 @@ export type PlayoffAdjustmentId =
   | 'run_off_3pt'
   | 'attack_paint';
 
+export type PlayoffStarCoverage =
+  | 'balanced'
+  | 'face_guard'
+  | 'blitz_double'
+  | 'drop_coverage';
+
+export interface PlayoffGameTacticalLogEntry {
+  gameNumber: number;
+  date: string;
+  homeTeamId: string;
+  awayTeamId: string;
+  homeScore: number;
+  awayScore: number;
+  winnerId: string;
+  highAdjustment: PlayoffAdjustmentId;
+  lowAdjustment: PlayoffAdjustmentId;
+  highStarCoverage: PlayoffStarCoverage;
+  lowStarCoverage: PlayoffStarCoverage;
+  highSmallBallClutch?: boolean;
+  lowSmallBallClutch?: boolean;
+  counterVerdict: string;
+  highAdaptationDelta: number;
+  lowAdaptationDelta: number;
+}
+
 export interface PlayoffSeries {
   id: string;
   round: 0 | 1 | 2 | 3 | 4; // 0 = Play-In, 1 = R1, 2 = Semis, 3 = Conf Finals, 4 = NBA Finals
@@ -1470,6 +1495,25 @@ export interface PlayoffSeries {
   lastGame?: GameResult;
   highAdjustment?: PlayoffAdjustmentId;
   lowAdjustment?: PlayoffAdjustmentId;
+  /** Phase 35-B: 에이스 전담 수비 커버리지 & 스몰볼 클러치 전환 */
+  highStarCoverage?: PlayoffStarCoverage;
+  lowStarCoverage?: PlayoffStarCoverage;
+  highSmallBallClutch?: boolean;
+  lowSmallBallClutch?: boolean;
+  /** Phase 35-B: 경기별 시리즈 누적 피로도 (0..100) 및 모멘텀 (-100..+100, 양수=상위시드 우세) */
+  highSeriesFatigue?: number;
+  lowSeriesFatigue?: number;
+  momentum?: number;
+  /** Phase 35-B: 경기별 전술 카운터 히스토리 (G1~G7) */
+  gameHistory?: PlayoffGameTacticalLogEntry[];
+  /** Phase 35-B: 경기 전 라커룸 전술 브리핑 면담 부스트 */
+  userBriefingBoost?: {
+    gameNumber: number;
+    offBonus: number;
+    defBonus: number;
+    moraleBoost: number;
+    note: string;
+  };
   /** 시리즈 누적 히든 아키타입 발동 기록 (스토어가 신규분만 반영) */
   hiddenTriggers?: HiddenArchetypeTrigger[];
 }
@@ -2779,6 +2823,17 @@ export interface DialogueLiveTerms {
     estimatedTaxDelta: number;
   };
   staffCandidate?: StaffMember;
+  /** Phase 35-D: 감독·코칭스태프 다년 계약 협상 조건 */
+  staffAskingSalary?: number;
+  staffMinSalary?: number;
+  staffMaxSalary?: number;
+  staffMinYears?: number;
+  staffMaxYears?: number;
+  staffBuyoutClause?: boolean;
+  /** Phase 35-A: 연결된 에이전시 ID */
+  agencyId?: AgencyId;
+  /** Phase 35-B: 플레이오프 경기 전 전술 브리핑 연동 시리즈 ID */
+  playoffSeriesId?: string;
   inboxEventRef?: {
     source: 'inbox' | 'modal';
     messageId?: string;
@@ -2835,6 +2890,57 @@ export interface DialogueTranscriptEntry {
   messages: DialogueMessage[];
 }
 
+// ================= Phase 35-A: 에이전트 관계도 · 구단 평판 네트워크 =================
+export type AgencyId = 'klutch' | 'caa' | 'excel' | 'priority' | 'wme' | 'glushon';
+
+export interface AgentRelationshipEvent {
+  id: string;
+  date: string;
+  agencyId: AgencyId;
+  delta: number;
+  newScore: number;
+  playerName: string;
+  domain: DialogueDomain | 'system';
+  reason: string;
+}
+
+export interface AgencyRelationshipState {
+  agencyId: AgencyId;
+  score: number; // 0..100
+  dealsCompleted: number;
+  dealsWalkedAway: number;
+  lastContactDate: string | null;
+  history: AgentRelationshipEvent[];
+}
+
+export interface AgentNetworkState {
+  agencies: Record<AgencyId, AgencyRelationshipState>;
+}
+
+// ================= Phase 35-E: 5개년 캡 플래너 시나리오 북마크 =================
+export interface SavedCapPlanBookmark {
+  id: string;
+  name: string;
+  savedDate: string;
+  capGrowthRatePct: number;
+  optionOverrides: Record<string, 'default' | 'exercise' | 'decline'>;
+  simulatedStretchPlayerIds: string[];
+  simulatedSignings: {
+    id: string;
+    label: string;
+    startSeasonYear: number;
+    years: number;
+    firstYearSalary: number;
+    annualRaisePct: number;
+  }[];
+  includeIncompleteRosterCharge: boolean;
+  tradeLabel?: string;
+  tradeProposal?: MultiTeamTradeProposal | null;
+  summaryTax5yr: number;
+  repeaterYearsCount: number;
+  secondApronYearsCount: number;
+}
+
 export interface PersistedGameSnapshot {
   meta: SaveSlotMeta;
   state: {
@@ -2877,6 +2983,8 @@ export interface PersistedGameSnapshot {
     preFaDecisions?: PreFaDecisionMap;
     dialogueCooldowns?: Record<string, DialogueCooldownEntry>;
     dialogueTranscripts?: DialogueTranscriptEntry[];
+    agentNetwork?: AgentNetworkState | null;
+    savedCapPlanScenarios?: SavedCapPlanBookmark[];
   };
 }
 

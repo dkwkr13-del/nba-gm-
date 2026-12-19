@@ -1,4 +1,5 @@
 import type {
+  AgentNetworkState,
   CBAConfig,
   ContractOptionType,
   DeadlineMarketState,
@@ -36,6 +37,7 @@ import type {
   TeamBusinessState,
 } from '../types/game';
 import { addDaysIso, formatMillions } from '../utils/format';
+import { getAgencyNegotiationBonus, getPlayerAgency } from './agentNetworkEngine';
 import { generateAiCounterOfferForProposal } from './aiTradeEngine';
 import { resolvePlayerArchetypes } from './archetypeEngine';
 import { computeFacilityBonuses } from './businessEngine';
@@ -92,6 +94,7 @@ export interface DialogueWorldContext {
   currentDate: string;
   seasonStartYear: number;
   leagueSettings: LeagueSettings;
+  agentNetwork?: AgentNetworkState | null;
 }
 
 export type OpenDialogueRequest =
@@ -138,6 +141,7 @@ export type OpenDialogueRequest =
   | {
       domain: 'player_meeting';
       topic: PlayerMeetingTopic;
+      playoffSeriesId?: string;
     }
   | {
       domain: 'role_promise_meeting';
@@ -165,16 +169,6 @@ export type OpenDialogueRequest =
       event: NarrativeEvent;
     };
 
-const AGENT_SURNAMES = [
-  '리치 폴 (Klutch Sports)',
-  '제프 슈워츠 (Excel Sports)',
-  '마크 바텔스타인 (Priority Sports)',
-  '애런 민츠 (CAA Sports)',
-  '빌 더피 (WME Sports)',
-  '샘 로즈 (CAA Basketball)',
-  '제이슨 글루숀 (Glushon Sports)',
-];
-
 const ROLE_KR: Record<FaRolePromise, string> = {
   starter: '주전 보장',
   sixth_man: '식스맨 핵심',
@@ -201,8 +195,8 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-function pickAgentName(seedId: string): string {
-  return AGENT_SURNAMES[hashStr(seedId) % AGENT_SURNAMES.length];
+function pickAgentName(seedId: string, playerName?: string): string {
+  return getPlayerAgency(seedId, playerName).koreanLeadAgent;
 }
 
 function getTeamWinPct(team: Team): number {
@@ -529,10 +523,12 @@ function evaluateDomainTerms(
     });
 
     const roleDelta = roleAppealBonus(rolePromise, fa.ovr, fa.age);
+    const faAgency = getPlayerAgency(fa.id, fa.name);
+    const agencyScoreDelta = getAgencyNegotiationBonus(world.agentNetwork, faAgency.id).scoreDelta;
     const isTwoWay = exc === 'two_way';
     const rawScore = isTwoWay
-      ? clamp(82 + persuasionBonus, 30, 99)
-      : clamp(Math.round(interest.interestScore + roleDelta + persuasionBonus), 5, 99);
+      ? clamp(82 + persuasionBonus + agencyScoreDelta, 30, 99)
+      : clamp(Math.round(interest.interestScore + roleDelta + persuasionBonus + agencyScoreDelta), 5, 99);
 
     const cbaValid = val.valid && ownerGate.allowed;
     const canAgreeNow = cbaValid && rawScore >= 74;
@@ -638,7 +634,9 @@ function evaluateDomainTerms(
       hasNtc: Boolean(liveTerms.hasNtc),
     };
     const ev = evaluateExtensionOffer(player, userTeam, world.cba, world.seasonStartYear, offer);
-    const score = clamp(Math.round(ev.probability + persuasionBonus), 5, 99);
+    const extAgency = getPlayerAgency(player.id, player.name);
+    const extAgencyDelta = getAgencyNegotiationBonus(world.agentNetwork, extAgency.id).scoreDelta;
+    const score = clamp(Math.round(ev.probability + persuasionBonus + extAgencyDelta), 5, 99);
     const warnings: string[] = [];
     if (!elig.eligible && elig.reason) warnings.push(elig.reason);
     const cbaValid = elig.eligible;
@@ -1349,7 +1347,7 @@ function evaluateDomainTerms(
     };
   }
 
-  // 12. PHASE 34: HEAD COACH & STAFF HIRING INTERVIEW
+  // 12. PHASE 34 + 35-D: HEAD COACH & STAFF MULTI-YEAR CONTRACT NEGOTIATION
   if (domain === 'staff_interview') {
     const cand = liveTerms.staffCandidate;
     if (!cand) {
@@ -1363,33 +1361,66 @@ function evaluateDomainTerms(
         canAgreeNow: false,
       };
     }
+    const askingSalary = liveTerms.staffAskingSalary ?? cand.salary;
+    const offeredSalary = liveTerms.firstYearSalary ?? cand.salary;
+    const offeredYears = clamp(liveTerms.years ?? cand.yearsLeft, 2, 5);
+    const hasBuyoutClause = Boolean(liveTerms.staffBuyoutClause);
+
     const ensured = ensureTeamStaff(userTeam);
     const syn = computeTeamStaffSynergy(ensured);
     const staffBudget = world.frontOffice?.staffBudget ?? 16_000_000;
     const projectedTotal =
       cand.role === 'head_coach'
-        ? syn.assistantPayroll + cand.salary
-        : syn.totalStaffPayroll - (ensured.staff?.[cand.role]?.salary ?? 0) + cand.salary;
+        ? syn.assistantPayroll + offeredSalary
+        : syn.totalStaffPayroll - (ensured.staff?.[cand.role]?.salary ?? 0) + offeredSalary;
     const withinBudget = projectedTotal <= staffBudget;
     const warnings = withinBudget
       ? []
       : [`스태프 예산 초과: 예상 총액 ${formatMillions(projectedTotal)} > 구단 한도 ${formatMillions(staffBudget)}`];
 
+    const salRatio = offeredSalary / Math.max(500_000, askingSalary);
+    let salaryMod = 0;
+    if (salRatio >= 1.12) salaryMod = 18;
+    else if (salRatio >= 1.03) salaryMod = 11;
+    else if (salRatio >= 0.98) salaryMod = 4;
+    else if (salRatio >= 0.90) salaryMod = -6;
+    else if (salRatio >= 0.82) salaryMod = -16;
+    else salaryMod = -28;
+
+    const yearsMod = offeredYears >= 4 ? 7 : offeredYears === 3 ? 2 : -5;
+    const buyoutMod = hasBuyoutClause ? 6 : 0;
+
     const baseScore = clamp(
-      Math.round(64 + (userTeam.teamOvr - 76) * 1.4 + (cand.rating >= 88 ? -5 : 4)),
-      44,
-      86
+      Math.round(58 + (userTeam.teamOvr - 76) * 1.1 + (cand.rating >= 88 ? -5 : 3) + salaryMod + yearsMod + buyoutMod),
+      20,
+      95
     );
-    const score = clamp(Math.round(baseScore + persuasionBonus * 1.3), 15, 99);
+    const score = clamp(Math.round(baseScore + persuasionBonus * 1.25), 12, 99);
     const canAgreeNow = withinBudget && score >= 72;
+
+    let counterOfferTerms: DialogueLiveTerms['counterOfferTerms'] | undefined;
+    let counterOfferNote: string | undefined;
+    if (!canAgreeNow) {
+      const targetSal = Math.round(Math.max(offeredSalary * 1.08, askingSalary * 1.02) / 100_000) * 100_000;
+      const targetYears = Math.max(offeredYears, cand.rating >= 87 ? 4 : 3);
+      counterOfferTerms = {
+        firstYearSalary: targetSal,
+        years: clamp(targetYears, 2, 5),
+      };
+      counterOfferNote = `${clamp(targetYears, 2, 5)}년 · 연봉 ${formatMillions(targetSal)}${!hasBuyoutClause ? ' · 바이아웃 보호 조항 포함 희망' : ''}`;
+    }
+
+    const totalVal = offeredSalary * offeredYears;
     return {
       agreementScore: score,
       cbaValid: withinBudget,
       cbaWarnings: warnings,
-      summaryHeadline: `${cand.name} (${cand.role === 'head_coach' ? '감독' : cand.specialty}) · 연 ${formatMillions(cand.salary)} · 평점 ${cand.rating}`,
+      summaryHeadline: `${cand.name} · ${offeredYears}년 총액 ${formatMillions(totalVal)} (연 ${formatMillions(offeredSalary)}${hasBuyoutClause ? ' · 바이아웃 보호' : ''})`,
+      counterOfferNote,
+      counterOfferTerms,
       defaultQuickPrompts: [],
       naturalFeedback: withinBudget
-        ? `팀 비전과 전술적 자율성에 대해 논의 중입니다.`
+        ? `연봉 ${formatMillions(offeredSalary)} × ${offeredYears}년 조건과 전술적 자율성을 논의 중입니다.`
         : warnings[0],
       canAgreeNow,
     };
@@ -1459,7 +1490,9 @@ export function createNegotiationDialogueSession(
     const sheet = computeTeamCapSheet(userTeam, world.freeAgents, world.cba, usage);
     const ceil = getExceptionCeilingForFa(req.exceptionUsed, fa, sheet, world.cba);
     const prio = fa.priorities ?? buildFaPriorityProfile(fa.id, fa.ovr, fa.age, Boolean(fa.prevTeamId));
-    const agent = pickAgentName(fa.id);
+    const agencyMeta = getPlayerAgency(fa.id, fa.name);
+    const agencyBonus = getAgencyNegotiationBonus(world.agentNetwork, agencyMeta.id);
+    const agent = agencyMeta.koreanLeadAgent;
 
     voice = inferVoiceStyle({
       domain: 'fa_negotiation',
@@ -1480,7 +1513,7 @@ export function createNegotiationDialogueSession(
     cooldownDaysOnFail = 5;
     counterparty = {
       name: `${fa.name} 에이전트`,
-      title: agent,
+      title: `${agent} · ${agencyBonus.tierLabel}`,
       subtitle: `${fa.pos} · OVR ${fa.ovr} · ${fa.age}세 · 희망 연봉 ${formatMillions(fa.askingSalary)}`,
       badgeLabel: prio.label,
       accentColor: '#38bdf8',
@@ -1491,7 +1524,7 @@ export function createNegotiationDialogueSession(
         { label: '출전 역할', weightPct: Math.round(prio.role * 100), color: '#38bdf8' },
         { label: '원소속 충성', weightPct: Math.round(prio.loyalty * 100), color: '#34d399' },
       ],
-      stanceNote: `${fa.name} 측은 ${prio.label} 성향으로, ${formatMillions(fa.askingSalary)} 수준을 기준으로 협상에 임합니다.`,
+      stanceNote: `${fa.name} 측은 ${prio.label} 성향입니다. (${agencyMeta.name} 관계 ${agencyBonus.score}/100 · 초기 보정 ${agencyBonus.scoreDelta >= 0 ? `+${agencyBonus.scoreDelta}%` : `${agencyBonus.scoreDelta}%`})`,
     };
     liveTerms = {
       years: req.years,
@@ -1507,6 +1540,7 @@ export function createNegotiationDialogueSession(
       rolePromise: req.rolePromise,
       exceptionUsed: req.exceptionUsed,
       raisePct: ceil.raisePct,
+      agencyId: agencyMeta.id,
       cbaValid: true,
       cbaWarnings: [],
       summaryHeadline: '',
@@ -1516,7 +1550,9 @@ export function createNegotiationDialogueSession(
     if (!pl) return { session: null, error: '해당 선수를 로스터에서 찾을 수 없습니다.' };
     const elig = evaluateExtensionEligibility(pl, userTeam, world.cba, world.seasonStartYear);
     if (!elig.eligible) return { session: null, error: elig.reason ?? '연장 계약 자격이 없습니다.' };
-    const agent = pickAgentName(pl.id);
+    const agencyMeta = getPlayerAgency(pl.id, pl.name);
+    const agencyBonus = getAgencyNegotiationBonus(world.agentNetwork, agencyMeta.id);
+    const agent = agencyMeta.koreanLeadAgent;
 
     voice = inferVoiceStyle({
       domain: 'contract_extension',
@@ -1547,7 +1583,7 @@ export function createNegotiationDialogueSession(
         { label: '팀 경쟁력', weightPct: 16, color: '#e8174b' },
         { label: '구단 신뢰', weightPct: 12, color: '#34d399' },
       ],
-      stanceNote: `${elig.kindLabel} 범위 내에서 추천 기준가 ${formatMillions(elig.recommendedSalary)}를 눈여겨보고 있습니다.`,
+      stanceNote: `${elig.kindLabel} 범위 내에서 추천 기준가 ${formatMillions(elig.recommendedSalary)}를 눈여겨보고 있습니다. (${agencyMeta.name} 관계 ${agencyBonus.score}/100)`,
     };
     liveTerms = {
       years: clamp(req.offer.years, elig.minYears, elig.maxYears),
@@ -1561,6 +1597,7 @@ export function createNegotiationDialogueSession(
       hasNtc: req.offer.hasNtc,
       canOfferNtc: (elig.yos ?? 0) >= 8,
       raisePct: elig.annualRaisePct,
+      agencyId: agencyMeta.id,
       cbaValid: true,
       cbaWarnings: [],
       summaryHeadline: '',
@@ -1570,6 +1607,7 @@ export function createNegotiationDialogueSession(
     if (!deal) return { session: null, error: '해당 1라운드 신인 스케일 계약 대기 정보를 찾을 수 없습니다.' };
     const growthMult = world.cba.salaryCap / 164_961_000;
     const t120 = computeRookieScaleTerms(deal.pickNumber, 120, deal.draftYear, growthMult);
+    const agencyMeta = getPlayerAgency(deal.playerId, deal.playerName);
 
     voice = 'growth_mentor';
     speechPlayerName = deal.playerName;
@@ -1582,7 +1620,7 @@ export function createNegotiationDialogueSession(
     cooldownDaysOnFail = 3;
     counterparty = {
       name: `${deal.playerName} 에이전트`,
-      title: `${pickAgentName(deal.playerId)} · 1R #${deal.pickNumber} 지명`,
+      title: `${pickAgentName(deal.playerId, deal.playerName)} · 1R #${deal.pickNumber} 지명`,
       subtitle: `100% 기준 ${formatMillions(t120.scale100Salary)} · 120% 풀 스케일 ${formatMillions(t120.year1Salary)}`,
       badgeLabel: '2+2 팀 옵션 구조',
       accentColor: '#34d399',
@@ -1592,12 +1630,13 @@ export function createNegotiationDialogueSession(
         { label: '루키 육성·역할', weightPct: 30, color: '#38bdf8' },
         { label: '에이전트 관계', weightPct: 15, color: '#fdb927' },
       ],
-      stanceNote: 'NBA 1라운드 신인 대부분은 120% 풀 스케일로 계약합니다. 100% 미만 압박 시 초기 사기가 하락할 수 있습니다.',
+      stanceNote: 'NBA 1라운드 신인 대부분은 120% 풀 스케일로 계약합니다. 120% 예우 시 에이전시 신뢰도가 크게 상승합니다.',
     };
     liveTerms = {
       pickNumber: deal.pickNumber,
       draftYear: deal.draftYear,
       rookieScalePct: clamp(req.scalePct, 80, 120),
+      agencyId: agencyMeta.id,
       cbaValid: true,
       cbaWarnings: [],
       summaryHeadline: '',
@@ -1832,6 +1871,7 @@ export function createNegotiationDialogueSession(
     liveTerms = {
       meetingTopic: structuredClone(topic),
       selectedChoice: topic.choices[0],
+      playoffSeriesId: req.playoffSeriesId,
       cbaValid: true,
       cbaWarnings: [],
       summaryHeadline: '',
@@ -1947,31 +1987,45 @@ export function createNegotiationDialogueSession(
     };
   } else if (req.domain === 'staff_interview') {
     const cand = req.candidate;
+    const minSal = Math.max(500_000, Math.round((cand.salary * 0.7) / 100_000) * 100_000);
+    const maxSal = Math.round((cand.salary * 1.35) / 100_000) * 100_000;
+    const initYears = clamp(cand.yearsLeft || 3, 2, 5);
     voice = 'staff_candidate';
     speechPlayerName = cand.name;
-    domainLabel = cand.role === 'head_coach' ? '감독 영입 최종 면접실' : '코칭스태프 영입 면접실';
+    domainLabel = cand.role === 'head_coach' ? '감독 다년 계약 면접실' : '코칭스태프 다년 계약 면접실';
     targetId = cand.id;
     targetName = `${cand.name} (${cand.role === 'head_coach' ? '감독 후보' : cand.specialty} · 평점 ${cand.rating})`;
     cooldownKey = `staff_interview:${cand.id}`;
     cooldownDaysOnFail = 4;
     counterparty = {
       name: cand.name,
-      title: `${cand.archetype} · 연봉 ${formatMillions(cand.salary)} (${cand.yearsLeft}년)`,
+      title: `${cand.archetype} · 희망 연봉 ${formatMillions(cand.salary)} (${initYears}년)`,
       subtitle: `공격 +${cand.offBonus} · 수비 +${cand.defBonus} · 육성 +${cand.devBonus} · 메디컬 -${cand.medBonus}%`,
       badgeLabel: cand.role === 'head_coach' ? '감독 후보' : cand.specialty,
       accentColor: '#34d399',
       avatarAbbr: cand.role === 'head_coach' ? 'HC' : 'ST',
       priorities: [
-        { label: '구단 우승 비전', weightPct: 45, color: '#38bdf8' },
-        { label: '전술 자율성 · 신뢰', weightPct: 35, color: '#34d399' },
-        { label: '처우 및 지원', weightPct: 20, color: '#fdb927' },
+        { label: '연봉 · 다년 보장', weightPct: 40, color: '#fdb927' },
+        { label: '구단 우승 비전', weightPct: 35, color: '#38bdf8' },
+        { label: '전술 자율성 · 보호 조항', weightPct: 25, color: '#34d399' },
       ],
-      stanceNote: `${cand.archetype} 철학을 바탕으로 팀에 즉각적인 시너지를 낼 준비가 돼 있습니다.`,
+      stanceNote: `${cand.archetype} 철학을 바탕으로 ${initYears}년 연 ${formatMillions(cand.salary)} 수준과 안정적 임기 보장을 희망합니다.`,
     };
     liveTerms = {
       staffCandidate: structuredClone(cand),
       firstYearSalary: cand.salary,
-      years: cand.yearsLeft,
+      years: initYears,
+      minSalary: minSal,
+      maxSalary: maxSal,
+      askingSalary: cand.salary,
+      minYears: 2,
+      maxYears: 5,
+      staffAskingSalary: cand.salary,
+      staffMinSalary: minSal,
+      staffMaxSalary: maxSal,
+      staffMinYears: 2,
+      staffMaxYears: 5,
+      staffBuyoutClause: false,
       cbaValid: true,
       cbaWarnings: [],
       summaryHeadline: '',
@@ -2048,6 +2102,10 @@ export function createNegotiationDialogueSession(
     liveTerms: hydratedTerms,
   });
 
+  const initialAgencyPatienceDelta = hydratedTerms.agencyId
+    ? getAgencyNegotiationBonus(world.agentNetwork, hydratedTerms.agencyId).patienceDelta
+    : 0;
+
   const session: DialogueSession = {
     id: `dlg-${req.domain}-${targetId}-${world.currentDate}-${hashStr(targetName) % 9999}`,
     domain: req.domain,
@@ -2058,7 +2116,7 @@ export function createNegotiationDialogueSession(
     cooldownDaysOnFail,
     openedDate: world.currentDate,
     counterparty,
-    patience: 85,
+    patience: clamp(85 + initialAgencyPatienceDelta, 60, 100),
     trust: 55,
     agreementScore: evalSnap.agreementScore,
     turn: 0,
@@ -2469,6 +2527,15 @@ export function processDialogueUserTurn(params: {
       parsed,
       workingTerms.rolePromiseResolution
     );
+  }
+  if (session.domain === 'staff_interview') {
+    if (/바이아웃|보호\s*조항|임기\s*보장|위약금\s*보호/i.test(trimmed)) {
+      if (/제외|없|빼/i.test(trimmed)) {
+        workingTerms.staffBuyoutClause = false;
+      } else {
+        workingTerms.staffBuyoutClause = true;
+      }
+    }
   }
 
   // Compute tone impact on patience, trust & persuasionBonus

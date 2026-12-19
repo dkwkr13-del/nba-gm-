@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getDialogueEngineModeLabel } from '../engine/dialogueLlmAdapter';
 import { formatRoleResolutionLabel } from '../engine/dialogueSpeechEngine';
+import { computeTeamStaffSynergy, ensureTeamStaff } from '../engine/frontOfficeEngine';
 import { formatPickTransferLabel } from '../engine/pickProtectionEngine';
 import { getTradablePicks } from '../engine/tradeEngine';
 import { useGameStore } from '../store/gameStore';
@@ -79,7 +80,7 @@ function getInputPlaceholder(domain: DialogueDomain): string {
     case 'press_conference':
       return '기자단 질문에 공식 입장을 답변하세요 (예: 선수단을 전폭 신뢰하며 우승을 향해 나아가겠습니다.)';
     case 'staff_interview':
-      return '후보자에게 구단 비전과 전술 자율성을 어필하세요 (예: 전술적 자율성과 전폭적 지원을 약속하겠습니다!)';
+      return '연봉·기간·바이아웃 보호 조항과 전술 자율성을 제시하세요 (예: 연봉 700만 달러에 4년, 바이아웃 보호 조항 넣어드리겠습니다!)';
     case 'inbox_event':
       return '프론트오피스에 공식 대응 지침을 전달하세요 (예: 선수단을 지지하는 방향으로 신속히 대응해 주세요.)';
     default:
@@ -104,6 +105,7 @@ export const DialogueRoomModal: React.FC = () => {
   const dialogueBusy = useGameStore((s) => s.dialogueBusy);
   const teams = useGameStore((s) => s.teams);
   const userTeamId = useGameStore((s) => s.userTeamId);
+  const frontOffice = useGameStore((s) => s.frontOffice);
   const cba = useGameStore((s) => s.cba);
   const seasonStartYear = useGameStore((s) => s.seasonStartYear);
   const leagueSettings = useGameStore((s) => s.leagueSettings);
@@ -1212,37 +1214,178 @@ export const DialogueRoomModal: React.FC = () => {
                 </div>
               )}
 
-              {/* PHASE 34-A: STAFF CANDIDATE SCORECARD */}
-              {activeDialogue.domain === 'staff_interview' && liveTerms.staffCandidate && (
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(4, 1fr)',
-                    gap: 5,
-                    textAlign: 'center',
-                  }}
-                >
-                  {[
-                    { label: '공격', val: `+${liveTerms.staffCandidate.offBonus}`, color: '#38bdf8' },
-                    { label: '수비', val: `+${liveTerms.staffCandidate.defBonus}`, color: '#e8174b' },
-                    { label: '육성', val: `+${liveTerms.staffCandidate.devBonus}`, color: '#34d399' },
-                    { label: '메디컬', val: `-${liveTerms.staffCandidate.medBonus}%`, color: '#fdb927' },
-                  ].map((s) => (
+              {/* PHASE 34-A + 35-D: STAFF CANDIDATE SCORECARD & MULTI-YEAR CONTRACT CONTROLS */}
+              {activeDialogue.domain === 'staff_interview' && liveTerms.staffCandidate && (() => {
+                const cand = liveTerms.staffCandidate;
+                const offeredSal = liveTerms.firstYearSalary ?? cand.salary;
+                const minSal = liveTerms.staffMinSalary ?? liveTerms.minSalary ?? Math.round(cand.salary * 0.7);
+                const maxSal = liveTerms.staffMaxSalary ?? liveTerms.maxSalary ?? Math.round(cand.salary * 1.35);
+                const offeredYears = liveTerms.years ?? cand.yearsLeft ?? 3;
+                const hasBuyout = Boolean(liveTerms.staffBuyoutClause);
+                const rawUserTeam = teams.find((t) => t.id === userTeamId);
+                const ensured = rawUserTeam ? ensureTeamStaff(rawUserTeam) : null;
+                const syn = ensured ? computeTeamStaffSynergy(ensured) : null;
+                const staffBudget = frontOffice?.staffBudget ?? 16_000_000;
+                const projectedTotal = syn
+                  ? cand.role === 'head_coach'
+                    ? syn.assistantPayroll + offeredSal
+                    : syn.totalStaffPayroll - (ensured?.staff?.[cand.role]?.salary ?? 0) + offeredSal
+                  : offeredSal;
+                const budgetRatio = Math.min(100, Math.round((projectedTotal / Math.max(1, staffBudget)) * 100));
+                const overBudget = projectedTotal > staffBudget;
+
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
                     <div
-                      key={s.label}
                       style={{
-                        background: 'rgba(15,23,42,0.75)',
-                        border: '1px solid rgba(148,163,184,0.18)',
-                        borderRadius: 7,
-                        padding: '6px 4px',
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(4, 1fr)',
+                        gap: 5,
+                        textAlign: 'center',
                       }}
                     >
-                      <div style={{ fontSize: 9.5, color: '#94a3b8' }}>{s.label}</div>
-                      <div style={{ fontSize: 12, fontWeight: 900, color: s.color, marginTop: 2 }}>{s.val}</div>
+                      {[
+                        { label: '공격', val: `+${cand.offBonus}`, color: '#38bdf8' },
+                        { label: '수비', val: `+${cand.defBonus}`, color: '#e8174b' },
+                        { label: '육성', val: `+${cand.devBonus}`, color: '#34d399' },
+                        { label: '메디컬', val: `-${cand.medBonus}%`, color: '#fdb927' },
+                      ].map((s) => (
+                        <div
+                          key={s.label}
+                          style={{
+                            background: 'rgba(15,23,42,0.75)',
+                            border: '1px solid rgba(148,163,184,0.18)',
+                            borderRadius: 7,
+                            padding: '6px 4px',
+                          }}
+                        >
+                          <div style={{ fontSize: 9.5, color: '#94a3b8' }}>{s.label}</div>
+                          <div style={{ fontSize: 12, fontWeight: 900, color: s.color, marginTop: 2 }}>{s.val}</div>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              )}
+
+                    {/* Annual Salary Slider */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                        <span style={{ color: '#94a3b8' }}>제안 연봉 (희망 {formatMillions(cand.salary)})</span>
+                        <strong className="font-mono" style={{ color: '#fde047' }}>
+                          {formatMillions(offeredSal)} / 년
+                        </strong>
+                      </div>
+                      <input
+                        id="slider-dlg-staff-salary"
+                        type="range"
+                        disabled={!isEditable}
+                        min={minSal}
+                        max={maxSal}
+                        step={100_000}
+                        value={offeredSal}
+                        onChange={(e) =>
+                          patchDialogueTerms({ firstYearSalary: Number(e.target.value) })
+                        }
+                        style={{ width: '100%', accentColor: '#34d399' }}
+                      />
+                    </div>
+
+                    {/* Contract Years (2~5yr) */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                        <span style={{ color: '#94a3b8' }}>계약 기간 (2~5년)</span>
+                        <strong className="font-mono" style={{ color: '#38bdf8' }}>
+                          {offeredYears}년 · 총액 {formatMillions(offeredSal * offeredYears)}
+                        </strong>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
+                        {[2, 3, 4, 5].map((yr) => {
+                          const active = offeredYears === yr;
+                          return (
+                            <button
+                              key={yr}
+                              id={`btn-dlg-staff-year-${yr}`}
+                              type="button"
+                              disabled={!isEditable}
+                              onClick={() => patchDialogueTerms({ years: yr })}
+                              style={{
+                                padding: '5px 0',
+                                borderRadius: 7,
+                                fontSize: 11.5,
+                                fontWeight: 800,
+                                cursor: isEditable ? 'pointer' : 'default',
+                                background: active ? 'rgba(56,189,248,0.22)' : 'rgba(15,23,42,0.75)',
+                                border: active ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.2)',
+                                color: active ? '#e0f2fe' : '#94a3b8',
+                              }}
+                            >
+                              {yr}년
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Mutual Buyout Protection Clause */}
+                    <label
+                      htmlFor="chk-dlg-staff-buyout"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '7px 9px',
+                        borderRadius: 8,
+                        background: hasBuyout ? 'rgba(52,211,153,0.14)' : 'rgba(15,23,42,0.75)',
+                        border: hasBuyout
+                          ? '1px solid rgba(52,211,153,0.5)'
+                          : '1px solid rgba(148,163,184,0.2)',
+                        cursor: isEditable ? 'pointer' : 'default',
+                        fontSize: 11,
+                      }}
+                    >
+                      <span style={{ color: hasBuyout ? '#6ee7b7' : '#cbd5e1', fontWeight: 700 }}>
+                        🛡️ 조기 경질 바이아웃 보호 조항 (+6% 우호)
+                      </span>
+                      <input
+                        id="chk-dlg-staff-buyout"
+                        type="checkbox"
+                        disabled={!isEditable}
+                        checked={hasBuyout}
+                        onChange={(e) =>
+                          patchDialogueTerms({ staffBuyoutClause: e.target.checked })
+                        }
+                        style={{ accentColor: '#34d399' }}
+                      />
+                    </label>
+
+                    {/* Live Staff Budget Gauge */}
+                    <div
+                      style={{
+                        background: overBudget ? 'rgba(232,23,75,0.12)' : 'rgba(15,23,42,0.75)',
+                        border: `1px solid ${overBudget ? 'rgba(232,23,75,0.45)' : 'rgba(148,163,184,0.2)'}`,
+                        borderRadius: 8,
+                        padding: '7px 9px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, marginBottom: 4 }}>
+                        <span style={{ color: '#94a3b8' }}>영입 시 구단 스태프 총 예산</span>
+                        <strong className="font-mono" style={{ color: overBudget ? '#fda4af' : '#6ee7b7' }}>
+                          {formatMillions(projectedTotal)} / {formatMillions(staffBudget)}
+                        </strong>
+                      </div>
+                      <div style={{ height: 5, borderRadius: 99, background: 'rgba(148,163,184,0.2)', overflow: 'hidden' }}>
+                        <div
+                          style={{
+                            width: `${budgetRatio}%`,
+                            height: '100%',
+                            background: overBudget ? '#e8174b' : '#34d399',
+                            borderRadius: 99,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* COUNTER-OFFER BOX */}

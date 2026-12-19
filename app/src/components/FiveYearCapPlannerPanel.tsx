@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   BarChart3,
+  Bookmark,
   CheckCircle2,
   Flame,
   MessageSquare,
   Plus,
   RotateCcw,
+  Save,
   Scissors,
   ShieldAlert,
   Sparkles,
@@ -24,6 +27,7 @@ import {
 } from '../engine/fiveYearCapPlannerEngine';
 import { formatSeasonLabel } from '../engine/contractEngine';
 import { useGameStore } from '../store/gameStore';
+import type { SavedCapPlanBookmark } from '../types/game';
 import { formatMillions, formatMillionsShort } from '../utils/format';
 
 function tierStyle(tier: CapTierId): { color: string; bg: string; border: string } {
@@ -55,6 +59,11 @@ export function FiveYearCapPlannerPanel() {
     currentDate,
     seasonStartYear,
     leagueSettings,
+    pendingPlannerTrade,
+    savedCapPlanScenarios,
+    clearPendingPlannerTrade,
+    saveCapPlanBookmark,
+    deleteCapPlanBookmark,
     openNegotiationDialogue,
     requestOwnerBudgetException,
   } = useGameStore();
@@ -66,6 +75,19 @@ export function FiveYearCapPlannerPanel() {
   );
   const [activePreset, setActivePreset] = useState<FiveYearPresetId>('baseline');
   const [selectedYearIdx, setSelectedYearIdx] = useState<number>(0);
+  const [bookmarkName, setBookmarkName] = useState<string>('');
+
+  // Derive active scenario merging any live linked Trade Machine proposal without cascading effects
+  const effectiveScenario = useMemo<FiveYearPlannerScenario>(() => {
+    if (pendingPlannerTrade && !scenario.simulatedTradeProposal) {
+      return {
+        ...scenario,
+        simulatedTradeProposal: pendingPlannerTrade.proposal,
+        simulatedTradeLabel: pendingPlannerTrade.label,
+      };
+    }
+    return scenario;
+  }, [scenario, pendingPlannerTrade]);
 
   // Add simulated FA/Extension form state
   const [draftLabel, setDraftLabel] = useState('가상 FA / 연장 보강');
@@ -78,23 +100,29 @@ export function FiveYearCapPlannerPanel() {
     if (!team) return null;
     return simulateFiveYearCapPlan({
       team,
+      allTeams: teams,
       cba,
       frontOffice,
       currentDate,
       seasonStartYear,
-      scenario,
+      scenario: effectiveScenario,
       horizon: 5,
     });
-  }, [team, cba, frontOffice, currentDate, seasonStartYear, scenario]);
+  }, [team, teams, cba, frontOffice, currentDate, seasonStartYear, effectiveScenario]);
 
   if (!team || !plan) return null;
 
   const selectedYear = plan.years[selectedYearIdx] ?? plan.years[0];
   const y0 = plan.years[0];
+  const hasLinkedTrade = Boolean(
+    effectiveScenario.simulatedTradeProposal &&
+      effectiveScenario.simulatedTradeProposal.playerTransfers.length > 0
+  );
   const hasWhatIfChanges =
-    Object.keys(scenario.optionOverrides).length > 0 ||
-    scenario.simulatedStretchPlayerIds.length > 0 ||
-    scenario.simulatedSignings.length > 0;
+    Object.keys(effectiveScenario.optionOverrides).length > 0 ||
+    effectiveScenario.simulatedStretchPlayerIds.length > 0 ||
+    effectiveScenario.simulatedSignings.length > 0 ||
+    hasLinkedTrade;
 
   const applyPreset = (preset: FiveYearPresetId) => {
     const next = buildFiveYearPresetScenario({
@@ -106,8 +134,55 @@ export function FiveYearCapPlannerPanel() {
       seasonStartYear,
       baseCapGrowthPct: scenario.capGrowthRatePct,
     });
-    setScenario(next);
+    setScenario({
+      ...next,
+      simulatedTradeProposal: preset === 'baseline' ? null : scenario.simulatedTradeProposal,
+      simulatedTradeLabel: preset === 'baseline' ? undefined : scenario.simulatedTradeLabel,
+    });
+    if (preset === 'baseline') {
+      clearPendingPlannerTrade();
+    }
     setActivePreset(preset);
+  };
+
+  const handleSaveBookmark = () => {
+    const label =
+      bookmarkName.trim() ||
+      (effectiveScenario.simulatedTradeLabel
+        ? `${effectiveScenario.simulatedTradeLabel} 플랜`
+        : `시나리오 #${savedCapPlanScenarios.length + 1}`);
+    const bm: SavedCapPlanBookmark = {
+      id: `cap-bm-${Date.now()}`,
+      name: label,
+      savedDate: currentDate,
+      capGrowthRatePct: effectiveScenario.capGrowthRatePct,
+      optionOverrides: { ...effectiveScenario.optionOverrides },
+      simulatedStretchPlayerIds: [...effectiveScenario.simulatedStretchPlayerIds],
+      simulatedSignings: effectiveScenario.simulatedSignings.map((s) => ({ ...s })),
+      includeIncompleteRosterCharge: effectiveScenario.includeIncompleteRosterCharge,
+      tradeLabel: effectiveScenario.simulatedTradeLabel,
+      tradeProposal: effectiveScenario.simulatedTradeProposal
+        ? structuredClone(effectiveScenario.simulatedTradeProposal)
+        : null,
+      summaryTax5yr: plan.totals.totalFiveYearLuxuryTax,
+      repeaterYearsCount: plan.totals.repeaterYearsCount,
+      secondApronYearsCount: plan.totals.secondApronYearsCount,
+    };
+    saveCapPlanBookmark(bm);
+    setBookmarkName('');
+  };
+
+  const handleLoadBookmark = (bm: SavedCapPlanBookmark) => {
+    setScenario({
+      capGrowthRatePct: bm.capGrowthRatePct,
+      optionOverrides: { ...bm.optionOverrides },
+      simulatedStretchPlayerIds: [...bm.simulatedStretchPlayerIds],
+      simulatedSignings: bm.simulatedSignings.map((s) => ({ ...s })),
+      includeIncompleteRosterCharge: bm.includeIncompleteRosterCharge,
+      simulatedTradeProposal: bm.tradeProposal ? structuredClone(bm.tradeProposal) : null,
+      simulatedTradeLabel: bm.tradeLabel,
+    });
+    setActivePreset('baseline');
   };
 
   const toggleOptionDecline = (key: string) => {
@@ -141,7 +216,7 @@ export function FiveYearCapPlannerPanel() {
     if (scenario.simulatedSignings.length >= 4) return;
     const item: SimulatedSigningItem = {
       id: `sim-sign-${Date.now()}-${scenario.simulatedSignings.length}`,
-      label: draftLabel.trim() || '가상 영입',
+      label: draftLabel.trim() || '가상 FA / 연장 보강',
       startSeasonYear: seasonStartYear + draftStartOffset,
       years: Math.max(1, Math.min(5, draftYears)),
       firstYearSalary: Math.max(2_000_000, Math.round(draftSalaryM * 1_000_000)),
@@ -214,6 +289,180 @@ export function FiveYearCapPlannerPanel() {
 
   return (
     <div id="five-year-cap-planner-panel" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* PHASE 35-E: LINKED TRADE MACHINE PACKAGE BANNER */}
+      {hasLinkedTrade && (
+        <div
+          id="planner-linked-trade-banner"
+          className="panel"
+          style={{
+            padding: '12px 16px',
+            borderColor: 'rgba(168, 85, 247, 0.6)',
+            background:
+              'linear-gradient(135deg, rgba(168,85,247,0.16), rgba(56,189,248,0.12))',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <ArrowLeftRight size={17} color="#d8b4fe" />
+              <div>
+                <div style={{ fontSize: 13.5, fontWeight: 900, color: '#f8fafc' }}>
+                  🔄 트레이드 머신 패키지 실시간 연동 중: {effectiveScenario.simulatedTradeLabel ?? '가상 트레이드 시나리오'}
+                </div>
+                <div style={{ fontSize: 11.5, color: '#e2e8f0', marginTop: 2 }}>
+                  5년 누적 사치세 변화:{' '}
+                  <strong
+                    className="font-mono"
+                    style={{
+                      color: plan.totals.taxDeltaVsBaseline <= 0 ? '#4ade80' : '#fb7185',
+                    }}
+                  >
+                    {formatSignedMillions(plan.totals.taxDeltaVsBaseline)}
+                  </strong>{' '}
+                  · 5년 페이롤 변화:{' '}
+                  <strong className="font-mono" style={{ color: '#38bdf8' }}>
+                    {formatSignedMillions(plan.totals.payrollDeltaVsBaseline)}
+                  </strong>
+                </div>
+              </div>
+            </div>
+            <button
+              id="btn-clear-planner-trade"
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setScenario((prev) => ({
+                  ...prev,
+                  simulatedTradeProposal: null,
+                  simulatedTradeLabel: undefined,
+                }));
+                clearPendingPlannerTrade();
+              }}
+            >
+              연동 해제
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* PHASE 35-E: SCENARIO BOOKMARKS BAR (UP TO 3 SAVED BLUEPRINTS) */}
+      <div
+        id="planner-bookmarks-bar"
+        className="panel"
+        style={{
+          padding: '12px 16px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Bookmark size={15} color="#fdb927" />
+            <strong style={{ fontSize: 13.5, color: '#f8fafc' }}>
+              5개년 캡 시나리오 북마크 저장 & 비교 ({savedCapPlanScenarios.length} / 3)
+            </strong>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <input
+              id="input-cap-bookmark-name"
+              type="text"
+              className="search-input"
+              style={{ width: 210, height: 32, fontSize: 12 }}
+              placeholder="시나리오 이름 (예: 리피터 리셋안)"
+              value={bookmarkName}
+              onChange={(e) => setBookmarkName(e.target.value)}
+            />
+            <button
+              id="btn-save-cap-bookmark"
+              type="button"
+              className="btn btn-sm btn-sky"
+              onClick={handleSaveBookmark}
+            >
+              <Save size={13} /> 현재 시나리오 저장
+            </button>
+          </div>
+        </div>
+
+        {savedCapPlanScenarios.length > 0 && (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+              gap: 8,
+            }}
+          >
+            {savedCapPlanScenarios.map((bm) => (
+              <div
+                key={bm.id}
+                id={`cap-bookmark-card-${bm.id}`}
+                className="settings-card"
+                style={{
+                  padding: '9px 11px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <strong style={{ fontSize: 12.5, color: '#f8fafc' }}>{bm.name}</strong>
+                  <span style={{ fontSize: 10, color: '#64748b' }}>{bm.savedDate}</span>
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11 }}>
+                  <span className="badge badge-amber font-mono">
+                    5년 세금 {formatMillions(bm.summaryTax5yr)}
+                  </span>
+                  <span className={`badge ${bm.repeaterYearsCount > 0 ? 'badge-red' : 'badge-green'} font-mono`}>
+                    리피터 {bm.repeaterYearsCount}시즌
+                  </span>
+                  <span className="badge badge-sky font-mono">
+                    2nd AP {bm.secondApronYearsCount}시즌
+                  </span>
+                </div>
+                {bm.tradeLabel && (
+                  <div style={{ fontSize: 10.5, color: '#d8b4fe' }}>
+                    🔄 트레이드 포함: {bm.tradeLabel}
+                  </div>
+                )}
+                <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    style={{ flex: 1 }}
+                    onClick={() => handleLoadBookmark(bm)}
+                  >
+                    시나리오 불러오기
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => deleteCapPlanBookmark(bm.id)}
+                    title="북마크 삭제"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* TOP 4 STRATEGIC KPI CARDS */}
       <div className="kpi-grid">
         <div className="kpi-card">

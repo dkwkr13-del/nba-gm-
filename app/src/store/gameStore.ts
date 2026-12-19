@@ -185,11 +185,17 @@ import {
   stashRosteredRookie,
 } from '../engine/summerLeagueAndStashEngine';
 import {
+  createInitialAgentNetworkState,
+  ensureAgentNetworkState,
+  recordAgencyRelationshipEvent,
+} from '../engine/agentNetworkEngine';
+import {
   resolveRolePromiseMeeting,
   type RolePromiseResolutionAction,
 } from '../engine/rolePromiseEngine';
 import type {
   ActivityLog,
+  AgentNetworkState,
   AllStarWeekendState,
   CBAConfig,
   CommissionerPlayerEdit,
@@ -231,9 +237,11 @@ import type {
   PlayerCareerStats,
   PlayerMeetingTopic,
   PlayerSeasonStats,
+  PlayoffStarCoverage,
   PlayoffState,
   PreFaDecisionAction,
   PreFaDecisionMap,
+  SavedCapPlanBookmark,
   SaveSlotMeta,
   ScheduledGame,
   ScoutingState,
@@ -460,8 +468,14 @@ interface GameStore {
   setPlayerLoadManagement: (playerId: string, plan: LoadManagementPlan) => Promise<void>;
   setPlayerRehabProtocol: (playerId: string, protocol: InjuryRehabProtocol) => Promise<void>;
   applyRecommendedLoadManagement: () => Promise<void>;
-  hireHeadCoach: (candidateId: string) => Promise<void>;
-  hireStaffMember: (candidateId: string) => Promise<void>;
+  hireHeadCoach: (
+    candidateId: string,
+    negotiatedTerms?: { salary?: number; yearsLeft?: number; hasBuyoutClause?: boolean }
+  ) => Promise<void>;
+  hireStaffMember: (
+    candidateId: string,
+    negotiatedTerms?: { salary?: number; yearsLeft?: number; hasBuyoutClause?: boolean }
+  ) => Promise<void>;
   resolveNarrativeChoice: (choice: NarrativeChoice) => Promise<void>;
 
   advanceDays: (days: number) => Promise<void>;
@@ -648,9 +662,14 @@ interface GameStore {
   ) => Promise<void>;
   dismissPreseasonReport: () => void;
 
-  // Phase 12B: Playoff Tactical Adjustments, All-Time League Records & Jersey Retirement
+  // Phase 12B + 35-B: Playoff Tactical Adjustments, Series Adaptation, All-Time League Records & Jersey Retirement
   leagueRecords: LeagueRecordsState;
   setPlayoffSeriesAdjustment: (seriesId: string, adjustmentId: PlayoffAdjustmentId) => void;
+  setPlayoffSeriesStarCoverage: (
+    seriesId: string,
+    coverage: PlayoffStarCoverage,
+    smallBallClutch?: boolean
+  ) => void;
   simSinglePlayoffGame: (seriesId: string) => Promise<void>;
   retireJerseyForUserTeam: (input: {
     jerseyNumber: number;
@@ -690,6 +709,19 @@ interface GameStore {
   applyDialogueCounterOffer: () => void;
   finalizeDialogueAgreement: () => Promise<boolean>;
   closeDialogueSession: () => void;
+
+  // Phase 35-A: 에이전트 관계도 · 구단 평판 네트워크
+  agentNetwork: AgentNetworkState | null;
+
+  // Phase 35-E: 트레이드 머신 ↔ 5개년 캡 플래너 시나리오 직결 & 북마크
+  pendingPlannerTrade: { proposal: MultiTeamTradeProposal; label: string } | null;
+  financeInitialSubTab: 'multiyear' | 'planner' | 'business' | 'cba' | null;
+  savedCapPlanScenarios: SavedCapPlanBookmark[];
+  openTradeInFiveYearPlanner: (proposal: MultiTeamTradeProposal, label: string) => void;
+  clearPendingPlannerTrade: () => void;
+  clearFinanceInitialSubTab: () => void;
+  saveCapPlanBookmark: (bookmark: SavedCapPlanBookmark) => void;
+  deleteCapPlanBookmark: (bookmarkId: string) => void;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -751,6 +783,8 @@ function buildSnapshot(state: GameStore, slotId: number, saveName?: string): Per
       preFaDecisions: state.preFaDecisions,
       dialogueCooldowns: state.dialogueCooldowns,
       dialogueTranscripts: state.dialogueTranscripts.slice(0, 60),
+      agentNetwork: state.agentNetwork,
+      savedCapPlanScenarios: state.savedCapPlanScenarios.slice(0, 3),
     },
   };
 }
@@ -1903,6 +1937,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   dialogueBusy: false,
   dialogueCooldowns: {},
   dialogueTranscripts: [],
+  agentNetwork: null,
+  pendingPlannerTrade: null,
+  financeInitialSubTab: null,
+  savedCapPlanScenarios: [],
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -2007,6 +2045,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       dialogueBusy: false,
       dialogueCooldowns: {},
       dialogueTranscripts: [],
+      agentNetwork: createInitialAgentNetworkState(teamId, initialData.meta.startDate),
+      pendingPlannerTrade: null,
+      financeInitialSubTab: null,
+      savedCapPlanScenarios: [],
       logs: [initLog],
       activeTab: 'home',
       selectedPlayerId: null,
@@ -3536,7 +3578,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
-  hireHeadCoach: async (candidateId) => {
+  hireHeadCoach: async (candidateId, negotiatedTerms) => {
     const state = get();
     if (!state.userTeamId) return;
     const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
@@ -3550,6 +3592,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       team: state.teams[idx],
       candidateId,
       currentDate: state.currentDate,
+      negotiatedTerms,
     });
     if (!res.ok) {
       set({ toast: { message: res.note, tone: 'error' } });
@@ -3568,7 +3611,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     await get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 
-  hireStaffMember: async (candidateId) => {
+  hireStaffMember: async (candidateId, negotiatedTerms) => {
     const state = get();
     if (!state.userTeamId) return;
     const idx = state.teams.findIndex((t) => t.id === state.userTeamId);
@@ -3582,6 +3625,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       team: state.teams[idx],
       candidateId,
       currentDate: state.currentDate,
+      negotiatedTerms,
     });
     if (!res.ok) {
       set({ toast: { message: res.note, tone: 'error' } });
@@ -6856,6 +6900,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
         dialogueBusy: false,
         dialogueCooldowns: snap.state.dialogueCooldowns ?? {},
         dialogueTranscripts: snap.state.dialogueTranscripts ?? [],
+        agentNetwork: ensureAgentNetworkState(
+          snap.state.agentNetwork,
+          snap.state.userTeamId,
+          snap.state.currentDate
+        ),
+        pendingPlannerTrade: null,
+        financeInitialSubTab: null,
+        savedCapPlanScenarios: snap.state.savedCapPlanScenarios ?? [],
         activeTab: 'home',
         selectedPlayerId: null,
         profilePlayerId: null,
@@ -8045,6 +8097,41 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
   },
 
+  setPlayoffSeriesStarCoverage: (seriesId, coverage, smallBallClutch) => {
+    const state = get();
+    if (!state.playoffs || !state.userTeamId) return;
+    const updatedSeries = state.playoffs.series.map((s) => {
+      if (s.id !== seriesId) return s;
+      if (s.highSeedId === state.userTeamId) {
+        return {
+          ...s,
+          highStarCoverage: coverage,
+          highSmallBallClutch:
+            smallBallClutch !== undefined ? smallBallClutch : s.highSmallBallClutch,
+        };
+      }
+      if (s.lowSeedId === state.userTeamId) {
+        return {
+          ...s,
+          lowStarCoverage: coverage,
+          lowSmallBallClutch:
+            smallBallClutch !== undefined ? smallBallClutch : s.lowSmallBallClutch,
+        };
+      }
+      return s;
+    });
+    set({
+      playoffs: {
+        ...state.playoffs,
+        series: updatedSeries,
+      },
+      toast: {
+        message: `🛡️ 에이스 수비 커버리지 및 클러치 라인업 세팅이 업데이트되었습니다.`,
+        tone: 'info',
+      },
+    });
+  },
+
   simSinglePlayoffGame: async (seriesId) => {
     const state = get();
     if (!state.playoffs) return;
@@ -8052,7 +8139,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!target || target.winnerId) return;
 
     const nextDate = addDaysIso(state.currentDate, 2);
-    const updatedTarget = simSinglePlayoffSeriesGame(target, state.teams, nextDate);
+    const updatedTarget = simSinglePlayoffSeriesGame(
+      target,
+      state.teams,
+      nextDate,
+      state.userTeamId ?? undefined
+    );
     const nextSeriesList = state.playoffs.series.map((s) =>
       s.id === seriesId ? updatedTarget : s
     );
@@ -8484,7 +8576,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     return res.success;
   },
 
-  // ================= PHASE 33: 전면 대화형 협상 · 면담 시스템 액션 =================
+  // ================= PHASE 33~35: 전면 대화형 협상 · 면담 & 에이전트/캡 플래너 연동 액션 =================
   openNegotiationDialogue: (req) => {
     const state = get();
     if (!state.userTeamId) return false;
@@ -8501,6 +8593,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentDate: state.currentDate,
       seasonStartYear: state.seasonStartYear,
       leagueSettings: state.leagueSettings,
+      agentNetwork: state.agentNetwork,
     };
     const created = createNegotiationDialogueSession(req, world);
     if (!created.session) {
@@ -8543,6 +8636,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentDate: state.currentDate,
       seasonStartYear: state.seasonStartYear,
       leagueSettings: state.leagueSettings,
+      agentNetwork: state.agentNetwork,
     };
     const next = updateDialogueLiveTerms(state.activeDialogue, patch, world);
     set({ activeDialogue: next });
@@ -8564,6 +8658,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentDate: state.currentDate,
       seasonStartYear: state.seasonStartYear,
       leagueSettings: state.leagueSettings,
+      agentNetwork: state.agentNetwork,
     };
     const next = applyCounterOfferToSession(state.activeDialogue, world);
     set({ activeDialogue: next });
@@ -8589,6 +8684,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       currentDate: state.currentDate,
       seasonStartYear: state.seasonStartYear,
       leagueSettings: state.leagueSettings,
+      agentNetwork: state.agentNetwork,
     };
 
     const res = processDialogueUserTurn({
@@ -8598,6 +8694,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
 
     const nextCooldowns = { ...state.dialogueCooldowns };
+    let nextAgentNetwork = state.agentNetwork;
     if (res.shouldRecordCooldown) {
       nextCooldowns[res.session.cooldownKey] = createDialogueCooldown({
         key: res.session.cooldownKey,
@@ -8607,6 +8704,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
         days: res.session.cooldownDaysOnFail,
         reason: '협상 결렬',
       });
+      if (res.session.liveTerms.agencyId) {
+        nextAgentNetwork = recordAgencyRelationshipEvent(state.agentNetwork, {
+          agencyId: res.session.liveTerms.agencyId,
+          date: state.currentDate,
+          delta: -8,
+          playerName: res.session.targetName.split('(')[0]?.trim() || res.session.targetName,
+          domain: res.session.domain,
+          reason: `${res.session.domainLabel} 협상 결렬 (재협상 쿨다운 발생)`,
+          outcome: 'walked_away',
+        });
+      }
     }
 
     const llmConfig = state.leagueSettings.llmDialogueAdapter;
@@ -8615,6 +8723,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({
       activeDialogue: res.session,
       dialogueCooldowns: nextCooldowns,
+      agentNetwork: nextAgentNetwork,
       dialogueBusy: wantsLlm,
     });
 
@@ -8708,6 +8817,36 @@ export const useGameStore = create<GameStore>((set, get) => ({
       ok = await get().executeDraftNightTrade(lt.draftTradeProposal, { agreedFromDialogue: true });
     } else if (dlg.domain === 'player_meeting' && lt.meetingTopic && lt.selectedChoice) {
       await get().holdPlayerMeeting(lt.meetingTopic, lt.selectedChoice);
+      // Phase 35-B: If this was a Playoff Pre-Game Locker Room Tactical Briefing, apply next-game boost!
+      if (lt.playoffSeriesId) {
+        const cur = get();
+        if (cur.playoffs) {
+          const isSupportive = lt.selectedChoice.tone === 'supportive';
+          const offBonus = isSupportive ? 1.4 : 0.9;
+          const defBonus = isSupportive ? 1.0 : 1.3;
+          const updatedSeries = cur.playoffs.series.map((s) => {
+            if (s.id !== lt.playoffSeriesId) return s;
+            const nextGame = s.highWins + s.lowWins + 1;
+            return {
+              ...s,
+              userBriefingBoost: {
+                gameNumber: nextGame,
+                offBonus,
+                defBonus,
+                moraleBoost: isSupportive ? 5 : 3,
+                note: `경기 전 전술 브리핑 완료 (공격 +${offBonus.toFixed(1)} · 수비 +${defBonus.toFixed(1)})`,
+              },
+            };
+          });
+          set({
+            playoffs: { ...cur.playoffs, series: updatedSeries },
+            toast: {
+              message: `🔥 플레이오프 경기 전 라커룸 전술 브리핑 완료! 다음 경기 공수 시너지가 적용됩니다.`,
+              tone: 'success',
+            },
+          });
+        }
+      }
       ok = true;
     } else if (dlg.domain === 'role_promise_meeting') {
       ok = await get().resolvePlayerRolePromise(
@@ -8725,10 +8864,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
         { agreedFromDialogue: true }
       );
     } else if (dlg.domain === 'staff_interview' && lt.staffCandidate) {
+      const negotiated = {
+        salary: lt.firstYearSalary ?? lt.staffCandidate.salary,
+        yearsLeft: lt.years ?? lt.staffCandidate.yearsLeft,
+        hasBuyoutClause: Boolean(lt.staffBuyoutClause),
+      };
       if (lt.staffCandidate.role === 'head_coach') {
-        await get().hireHeadCoach(lt.staffCandidate.id);
+        await get().hireHeadCoach(lt.staffCandidate.id, negotiated);
       } else {
-        await get().hireStaffMember(lt.staffCandidate.id);
+        await get().hireStaffMember(lt.staffCandidate.id, negotiated);
       }
       ok = get().toast?.tone !== 'error';
     } else if (dlg.domain === 'inbox_event' && lt.inboxEventRef && lt.selectedChoice) {
@@ -8743,9 +8887,43 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (ok) {
       const latest = get();
       const entry = buildDialogueTranscript({ ...dlg, finalActionApplied: true }, latest.currentDate);
+      let nextAgentNetwork = latest.agentNetwork;
+
+      // Phase 35-A: Persist long-term agency relationship reputation on deal finalization
+      if (lt.agencyId) {
+        let delta = 5;
+        let reason = `${dlg.domainLabel} 공식 합의 성사`;
+        if (dlg.domain === 'rookie_scale') {
+          const pct = lt.rookieScalePct ?? 120;
+          if (pct >= 120) {
+            delta = 10;
+            reason = '1R 루키 스케일 120% 풀 예우 계약 체결 (+10 신뢰)';
+          } else if (pct < 95) {
+            delta = -8;
+            reason = `1R 루키 스케일 ${pct}% 저가 압박 계약 (-8 신뢰)`;
+          } else {
+            delta = 3;
+            reason = `1R 루키 스케일 ${pct}% 계약 완료`;
+          }
+        } else if (lt.option === 'PO' || lt.hasNtc) {
+          delta = 7;
+          reason = `${dlg.domainLabel} (PO/NTC 선수 권익 존중 합의)`;
+        }
+        nextAgentNetwork = recordAgencyRelationshipEvent(latest.agentNetwork, {
+          agencyId: lt.agencyId,
+          date: latest.currentDate,
+          delta,
+          playerName: dlg.targetName.split('(')[0]?.trim() || dlg.targetName,
+          domain: dlg.domain,
+          reason,
+          outcome: 'agreed',
+        });
+      }
+
       set({
         activeDialogue: null,
         dialogueBusy: false,
+        agentNetwork: nextAgentNetwork,
         dialogueTranscripts: [entry, ...latest.dialogueTranscripts].slice(0, 60),
       });
       await get().saveToSlot(0, '자동 저장 (AUTO)');
@@ -8766,6 +8944,54 @@ export const useGameStore = create<GameStore>((set, get) => ({
       dialogueBusy: false,
       dialogueTranscripts: nextTranscripts,
     });
+  },
+
+  // ================= PHASE 35-E: 트레이드 머신 ↔ 5개년 캡 플래너 & 시나리오 북마크 =================
+  openTradeInFiveYearPlanner: (proposal, label) => {
+    set({
+      pendingPlannerTrade: { proposal: structuredClone(proposal), label },
+      financeInitialSubTab: 'planner',
+      activeTab: 'finance',
+      toast: {
+        message: `📈 트레이드 패키지(${label})를 5개년 사치세·캡 플래너로 연동했습니다!`,
+        tone: 'info',
+      },
+    });
+  },
+
+  clearPendingPlannerTrade: () => {
+    set({ pendingPlannerTrade: null });
+  },
+
+  clearFinanceInitialSubTab: () => {
+    set({ financeInitialSubTab: null });
+  },
+
+  saveCapPlanBookmark: (bookmark) => {
+    const state = get();
+    const filtered = state.savedCapPlanScenarios.filter((b) => b.id !== bookmark.id);
+    const next = [bookmark, ...filtered].slice(0, 3);
+    set({
+      savedCapPlanScenarios: next,
+      toast: {
+        message: `💾 5개년 캡 시나리오 북마크 "${bookmark.name}" 저장 완료! (${next.length}/3)`,
+        tone: 'success',
+      },
+    });
+    void get().saveToSlot(0, '자동 저장 (AUTO)');
+  },
+
+  deleteCapPlanBookmark: (bookmarkId) => {
+    const state = get();
+    const next = state.savedCapPlanScenarios.filter((b) => b.id !== bookmarkId);
+    set({
+      savedCapPlanScenarios: next,
+      toast: {
+        message: '🗑️ 저장된 캡 시나리오 북마크를 삭제했습니다.',
+        tone: 'info',
+      },
+    });
+    void get().saveToSlot(0, '자동 저장 (AUTO)');
   },
 }));
 

@@ -504,6 +504,14 @@ export function simulateMatch(
       home?: PlayoffAdjustmentId;
       away?: PlayoffAdjustmentId;
     };
+    seriesAdaptationDelta?: {
+      homeOff: number;
+      homeDef: number;
+      homePace: number;
+      awayOff: number;
+      awayDef: number;
+      awayPace: number;
+    };
   }
 ): GameResult {
   // 가비지타임 시 11~12번 딥벤치까지 활용 가능하도록 최대 12인 풀 확보
@@ -586,7 +594,15 @@ export function simulateMatch(
   awayStr.off -= halfNetOffHome;
   awayStr.def -= halfNetDefHome;
 
-  if (isPlayoff && matchOpts?.seriesAdjustments) {
+  if (isPlayoff && matchOpts?.seriesAdaptationDelta) {
+    // Phase 35-B: 통합 시리즈 적응(전술 상성 + 에이스 커버리지 + 피로 + 모멘텀 + 경기 전 브리핑)
+    homeStr.off += matchOpts.seriesAdaptationDelta.homeOff;
+    homeStr.def += matchOpts.seriesAdaptationDelta.homeDef;
+    homeStr.paceDelta += matchOpts.seriesAdaptationDelta.homePace;
+    awayStr.off += matchOpts.seriesAdaptationDelta.awayOff;
+    awayStr.def += matchOpts.seriesAdaptationDelta.awayDef;
+    awayStr.paceDelta += matchOpts.seriesAdaptationDelta.awayPace;
+  } else if (isPlayoff && matchOpts?.seriesAdjustments) {
     const hMod = computeSeriesAdjustmentModifiers(
       homeTeam,
       awayTeam,

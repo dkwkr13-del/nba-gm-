@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { formatTranscriptToMarkdown } from '../engine/dialogueExportUtils';
 import { useGameStore } from '../store/gameStore';
 import type { DialogueDomain, DialogueTranscriptEntry } from '../types/game';
 
@@ -61,6 +62,20 @@ function outcomeBadge(outcome: DialogueTranscriptEntry['outcome']): {
   };
 }
 
+function downloadJsonFile(filename: string, payload: unknown) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export const DialogueTranscriptArchivePanel: React.FC = () => {
   const transcripts = useGameStore((s) => s.dialogueTranscripts);
   const cooldowns = useGameStore((s) => s.dialogueCooldowns);
@@ -69,6 +84,46 @@ export const DialogueTranscriptArchivePanel: React.FC = () => {
   const [category, setCategory] = useState<ArchiveCategory>('all');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+
+  const triggerNotice = (msg: string) => {
+    setExportNotice(msg);
+    setTimeout(() => setExportNotice(null), 2600);
+  };
+
+  const handleCopyMarkdown = async (entry: DialogueTranscriptEntry) => {
+    const md = formatTranscriptToMarkdown(entry);
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(md);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = md;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      triggerNotice(`✅ "${entry.targetName}" 대화록 Markdown 복사 완료!`);
+    } catch {
+      triggerNotice(`📋 Markdown 생성 완료 (${md.length}자)`);
+    }
+  };
+
+  const handleExportSingleJson = (entry: DialogueTranscriptEntry) => {
+    const safeSlug = entry.id.replace(/[^a-zA-Z0-9_-]+/g, '_');
+    downloadJsonFile(`nba_gm_dialogue_${safeSlug}.json`, entry);
+    triggerNotice(`💾 "${entry.targetName}" JSON 파일 내보내기 완료!`);
+  };
+
+  const handleExportAllJson = () => {
+    downloadJsonFile(`nba_gm_dialogue_archive_${currentDate}.json`, {
+      exportedAt: currentDate,
+      totalCount: transcripts.length,
+      transcripts,
+    });
+    triggerNotice(`📦 전체 대화록 ${transcripts.length}건 JSON 백업 완료!`);
+  };
 
   const activeCooldowns = useMemo(
     () =>
@@ -128,10 +183,10 @@ export const DialogueTranscriptArchivePanel: React.FC = () => {
               💬 프론트오피스 대화록 아카이브 & 협상 쿨다운
             </div>
             <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 2 }}>
-              FA · 트레이드 · 연장 계약 · 라커룸 면담 · 구단주 예산 · 기자회견 · 스태프 면접 대화 기록이 자동 영구 보관됩니다.
+              FA · 트레이드 · 연장 계약 · 라커룸 면담 · 구단주 예산 · 기자회견 · 스태프 면접 대화 기록을 Markdown/JSON으로 영구 내보내기할 수 있습니다.
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <span
               style={{
                 fontSize: 11.5,
@@ -171,8 +226,43 @@ export const DialogueTranscriptArchivePanel: React.FC = () => {
             >
               결렬 {walkedCount}건 · 쿨다운 {activeCooldowns.length}건
             </span>
+            {transcripts.length > 0 && (
+              <button
+                id="btn-archive-export-all-json"
+                type="button"
+                onClick={handleExportAllJson}
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 800,
+                  padding: '5px 11px',
+                  borderRadius: 8,
+                  cursor: 'pointer',
+                  background: 'rgba(253,185,39,0.16)',
+                  border: '1px solid rgba(253,185,39,0.55)',
+                  color: '#fde047',
+                }}
+              >
+                📦 전체 아카이브 JSON
+              </button>
+            )}
           </div>
         </div>
+        {exportNotice && (
+          <div
+            id="archive-export-toast"
+            style={{
+              fontSize: 12,
+              fontWeight: 800,
+              padding: '7px 12px',
+              borderRadius: 9,
+              background: 'rgba(52,211,153,0.14)',
+              border: '1px solid rgba(52,211,153,0.45)',
+              color: '#6ee7b7',
+            }}
+          >
+            {exportNotice}
+          </div>
+        )}
 
         {/* Filter Pills & Search */}
         <div
@@ -409,25 +499,63 @@ export const DialogueTranscriptArchivePanel: React.FC = () => {
                     {selectedEntry.date} · 상대: {selectedEntry.counterpartyName} · 최종 요약: {selectedEntry.summary}
                   </div>
                 </div>
-                {(() => {
-                  const ob = outcomeBadge(selectedEntry.outcome);
-                  return (
-                    <span
-                      style={{
-                        fontSize: 11,
-                        fontWeight: 800,
-                        padding: '4px 10px',
-                        borderRadius: 999,
-                        background: ob.bg,
-                        border: `1px solid ${ob.border}`,
-                        color: ob.color,
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {ob.label}
-                    </span>
-                  );
-                })()}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    id="btn-archive-copy-md"
+                    type="button"
+                    onClick={() => void handleCopyMarkdown(selectedEntry)}
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 800,
+                      padding: '4px 9px',
+                      borderRadius: 7,
+                      cursor: 'pointer',
+                      background: 'rgba(56,189,248,0.16)',
+                      border: '1px solid rgba(56,189,248,0.45)',
+                      color: '#7dd3fc',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    📋 Markdown 복사
+                  </button>
+                  <button
+                    id="btn-archive-export-json"
+                    type="button"
+                    onClick={() => handleExportSingleJson(selectedEntry)}
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 800,
+                      padding: '4px 9px',
+                      borderRadius: 7,
+                      cursor: 'pointer',
+                      background: 'rgba(168,85,247,0.16)',
+                      border: '1px solid rgba(168,85,247,0.45)',
+                      color: '#d8b4fe',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    💾 JSON 내보내기
+                  </button>
+                  {(() => {
+                    const ob = outcomeBadge(selectedEntry.outcome);
+                    return (
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 800,
+                          padding: '4px 10px',
+                          borderRadius: 999,
+                          background: ob.bg,
+                          border: `1px solid ${ob.border}`,
+                          color: ob.color,
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {ob.label}
+                      </span>
+                    );
+                  })()}
+                </div>
               </div>
 
               <div

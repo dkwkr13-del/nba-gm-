@@ -1040,6 +1040,11 @@ export function hireHeadCoachFromMarket(params: {
   team: Team;
   candidateId: string;
   currentDate: string;
+  negotiatedTerms?: {
+    salary?: number;
+    yearsLeft?: number;
+    hasBuyoutClause?: boolean;
+  };
 }): {
   ok: boolean;
   note: string;
@@ -1048,15 +1053,19 @@ export function hireHeadCoachFromMarket(params: {
   inboxMessage?: InboxMessage;
   log?: ActivityLog;
 } {
-  const { frontOffice, team, candidateId, currentDate } = params;
+  const { frontOffice, team, candidateId, currentDate, negotiatedTerms } = params;
   const candidate = frontOffice.coachMarket.find((c) => c.id === candidateId);
   if (!candidate) {
     return { ok: false, note: '해당 감독 후보를 시장에서 찾을 수 없습니다.', team, frontOffice };
   }
 
+  const finalSalary = negotiatedTerms?.salary ?? candidate.salary;
+  const finalYears = Math.max(1, Math.min(5, negotiatedTerms?.yearsLeft ?? candidate.yearsLeft));
+  const buyoutTag = negotiatedTerms?.hasBuyoutClause ? ' · 바이아웃 보호 조항' : '';
+
   const ensured = ensureTeamStaff(team);
   const syn = computeTeamStaffSynergy(ensured);
-  const projectedTotal = syn.assistantPayroll + candidate.salary;
+  const projectedTotal = syn.assistantPayroll + finalSalary;
   if (projectedTotal > frontOffice.staffBudget) {
     return {
       ok: false,
@@ -1077,8 +1086,8 @@ export function hireHeadCoachFromMarket(params: {
       note: candidate.specialty,
       hotSeat: 14,
       rating: candidate.rating,
-      salary: candidate.salary,
-      yearsLeft: candidate.yearsLeft,
+      salary: finalSalary,
+      yearsLeft: finalYears,
     },
   };
 
@@ -1127,7 +1136,7 @@ export function hireHeadCoachFromMarket(params: {
     id: `log-coach-hire-${Date.now()}`,
     date: currentDate,
     type: 'system',
-    message: `[감독 교체] ${prevCoach.name} 경질(바이아웃 ${formatMillions(buyout)}) → 신임 감독 ${candidate.name} (${candidate.archetype} · 등급 ${candidate.rating} · 연 ${formatMillions(candidate.salary)}) 공식 선임!`,
+    message: `[감독 교체] ${prevCoach.name} 경질(바이아웃 ${formatMillions(buyout)}) → 신임 감독 ${candidate.name} (${candidate.archetype} · 등급 ${candidate.rating} · ${finalYears}년 연 ${formatMillions(finalSalary)}${buyoutTag}) 공식 선임!`,
   };
 
   const inboxMessage: InboxMessage = {
@@ -1138,7 +1147,7 @@ export function hireHeadCoachFromMarket(params: {
     senderRole: 'Front Office Announcement',
     subject: `[감독 교체 단행] ${candidate.name} 신임 감독 공식 부임!`,
     body:
-      `${prevCoach.name} 감독과 결별하고 ${candidate.name} (${candidate.archetype}, 등급 ${candidate.rating}) 감독을 ${candidate.yearsLeft}년 연 ${formatMillions(candidate.salary)} 조건으로 선임했습니다.\n\n` +
+      `${prevCoach.name} 감독과 결별하고 ${candidate.name} (${candidate.archetype}, 등급 ${candidate.rating}) 감독을 ${finalYears}년 연 ${formatMillions(finalSalary)}${buyoutTag} 조건으로 선임했습니다.\n\n` +
       `• 전문 전술: ${candidate.specialty}\n` +
       `• 신임 감독 효과: 핫시트 초기화(14/100) 및 경기 엔진 공격/수비 시너지가 즉시 반영됩니다.`,
     read: false,
@@ -1149,7 +1158,7 @@ export function hireHeadCoachFromMarket(params: {
 
   return {
     ok: true,
-    note: `${candidate.name} 신임 감독 선임 완료! (${candidate.archetype} · 등급 ${candidate.rating})`,
+    note: `${candidate.name} 신임 감독 선임 완료! (${finalYears}년 · 연 ${formatMillions(finalSalary)}${buyoutTag})`,
     team: nextTeam,
     frontOffice: nextFo,
     inboxMessage,
@@ -1162,6 +1171,11 @@ export function hireAssistantStaffFromMarket(params: {
   team: Team;
   candidateId: string;
   currentDate: string;
+  negotiatedTerms?: {
+    salary?: number;
+    yearsLeft?: number;
+    hasBuyoutClause?: boolean;
+  };
 }): {
   ok: boolean;
   note: string;
@@ -1169,17 +1183,21 @@ export function hireAssistantStaffFromMarket(params: {
   frontOffice: FrontOfficeState;
   log?: ActivityLog;
 } {
-  const { frontOffice, team, candidateId, currentDate } = params;
+  const { frontOffice, team, candidateId, currentDate, negotiatedTerms } = params;
   const candidate = frontOffice.staffMarket.find((s) => s.id === candidateId);
   if (!candidate || candidate.role === 'head_coach') {
     return { ok: false, note: '해당 코칭스태프 후보를 찾을 수 없습니다.', team, frontOffice };
   }
 
+  const finalSalary = negotiatedTerms?.salary ?? candidate.salary;
+  const finalYears = Math.max(1, Math.min(5, negotiatedTerms?.yearsLeft ?? candidate.yearsLeft));
+  const buyoutTag = negotiatedTerms?.hasBuyoutClause ? ' · 바이아웃 보호' : '';
+
   const ensured = ensureTeamStaff(team);
   const roleKey = candidate.role;
   const prevStaff = ensured.staff?.[roleKey];
   const synBefore = computeTeamStaffSynergy(ensured);
-  const projectedTotal = synBefore.totalStaffPayroll - (prevStaff?.salary ?? 0) + candidate.salary;
+  const projectedTotal = synBefore.totalStaffPayroll - (prevStaff?.salary ?? 0) + finalSalary;
 
   if (projectedTotal > frontOffice.staffBudget) {
     return {
@@ -1194,7 +1212,11 @@ export function hireAssistantStaffFromMarket(params: {
     ...ensured,
     staff: {
       ...ensured.staff,
-      [roleKey]: { ...candidate },
+      [roleKey]: {
+        ...candidate,
+        salary: finalSalary,
+        yearsLeft: finalYears,
+      },
     },
   };
 
@@ -1214,7 +1236,7 @@ export function hireAssistantStaffFromMarket(params: {
     id: `log-staff-hire-${Date.now()}`,
     date: currentDate,
     type: 'system',
-    message: `[스태프 영입] ${getStaffRoleLabel(roleKey)}로 ${candidate.name} (등급 ${candidate.rating} · 연 ${formatMillions(candidate.salary)}) 영입 완료!`,
+    message: `[스태프 영입] ${getStaffRoleLabel(roleKey)}로 ${candidate.name} (등급 ${candidate.rating} · ${finalYears}년 연 ${formatMillions(finalSalary)}${buyoutTag}) 영입 완료!`,
   };
 
   return {

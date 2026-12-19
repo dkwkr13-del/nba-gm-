@@ -68,6 +68,8 @@ export function FinanceTab() {
     freeAgents,
     freeAgency,
     business,
+    financeInitialSubTab,
+    clearFinanceInitialSubTab,
     updateTicketPrices,
     optimizeTicketPrices,
     upgradeBusinessFacility,
@@ -85,6 +87,12 @@ export function FinanceTab() {
   const [subTab, setSubTab] = useState<'multiyear' | 'planner' | 'business' | 'cba'>('multiyear');
   const [dealTab, setDealTab] = useState<'tv' | 'sponsor'>('tv');
   const [stretchPlayerId, setStretchPlayerId] = useState<string>('');
+
+  const activeSubTab = financeInitialSubTab ?? subTab;
+  const selectSubTab = (tab: 'multiyear' | 'planner' | 'business' | 'cba') => {
+    if (financeInitialSubTab) clearFinanceInitialSubTab();
+    setSubTab(tab);
+  };
 
   const team = teams.find((t) => t.id === userTeamId);
 
@@ -254,29 +262,29 @@ export function FinanceTab() {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button
               id="tab-finance-multiyear"
-              className={`btn btn-sm ${subTab === 'multiyear' ? 'btn-primary' : ''}`}
-              onClick={() => setSubTab('multiyear')}
+              className={`btn btn-sm ${activeSubTab === 'multiyear' ? 'btn-primary' : ''}`}
+              onClick={() => selectSubTab('multiyear')}
             >
               <CalendarRange size={13} /> 다년도 캡 · 연장 & 옵션
             </button>
             <button
               id="tab-finance-planner"
-              className={`btn btn-sm ${subTab === 'planner' ? 'btn-primary' : ''}`}
-              onClick={() => setSubTab('planner')}
+              className={`btn btn-sm ${activeSubTab === 'planner' ? 'btn-primary' : ''}`}
+              onClick={() => selectSubTab('planner')}
             >
               <BarChart3 size={13} /> 5개년 사치세 · 캡 플래너
             </button>
             <button
               id="tab-finance-business"
-              className={`btn btn-sm ${subTab === 'business' ? 'btn-primary' : ''}`}
-              onClick={() => setSubTab('business')}
+              className={`btn btn-sm ${activeSubTab === 'business' ? 'btn-primary' : ''}`}
+              onClick={() => selectSubTab('business')}
             >
               <Building2 size={13} /> 비즈니스 · 아레나 수익
             </button>
             <button
               id="tab-finance-cba"
-              className={`btn btn-sm ${subTab === 'cba' ? 'btn-primary' : ''}`}
-              onClick={() => setSubTab('cba')}
+              className={`btn btn-sm ${activeSubTab === 'cba' ? 'btn-primary' : ''}`}
+              onClick={() => selectSubTab('cba')}
             >
               <ShieldAlert size={13} /> CBA 캡 · 예외조항
             </button>
@@ -285,15 +293,15 @@ export function FinanceTab() {
       </div>
 
       {/* ================= SUB-TAB 0: MULTI-YEAR CAP, EXTENSIONS & TO/PO ================= */}
-      {subTab === 'multiyear' && (
-        <MultiYearCapPanel onOpenPlanner={() => setSubTab('planner')} />
+      {activeSubTab === 'multiyear' && (
+        <MultiYearCapPanel onOpenPlanner={() => selectSubTab('planner')} />
       )}
 
       {/* ================= SUB-TAB 0.5: 5-YEAR LUXURY TAX, REPEATER & APRON PLANNER ================= */}
-      {subTab === 'planner' && <FiveYearCapPlannerPanel />}
+      {activeSubTab === 'planner' && <FiveYearCapPlannerPanel />}
 
       {/* ================= SUB-TAB 1: BUSINESS & ARENA REVENUE CENTER ================= */}
-      {subTab === 'business' && (
+      {activeSubTab === 'business' && (
         <>
           {/* Hero KPI Row */}
           <div className="kpi-grid">
@@ -758,7 +766,7 @@ export function FinanceTab() {
       )}
 
       {/* ================= SUB-TAB 2: 2026-27 CBA CAP & EXCEPTIONS ================= */}
-      {subTab === 'cba' && (
+      {activeSubTab === 'cba' && (
         <>
           <div className="kpi-grid">
             <div className="kpi-card">

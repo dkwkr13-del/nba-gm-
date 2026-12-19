@@ -5,6 +5,7 @@ import {
   Briefcase,
   CheckCircle2,
   Flame,
+  Handshake,
   HeartPulse,
   MessageSquare,
   ScrollText,
@@ -15,6 +16,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
+import { AgentNetworkPanel } from './AgentNetworkPanel';
 import { DialogueTranscriptArchivePanel } from './DialogueTranscriptArchivePanel';
 import { computeFacilityBonuses } from '../engine/businessEngine';
 import {
@@ -30,7 +32,7 @@ import { useGameStore } from '../store/gameStore';
 import type { StaffMember, StaffRole } from '../types/game';
 import { formatMillions } from '../utils/format';
 
-type FrontOfficeSubTab = 'owner' | 'career' | 'market' | 'archive' | 'logs';
+type FrontOfficeSubTab = 'owner' | 'career' | 'market' | 'agents' | 'archive' | 'logs';
 type MarketRoleFilter = 'all' | StaffRole;
 
 function getRatingTierBadge(rating: number): { label: string; cls: string } {
@@ -241,6 +243,14 @@ export function FrontOfficeTab() {
             >
               <Users size={13} />
               감독 · 코칭스태프 고용 시장 ({activeFo.coachMarket.length + activeFo.staffMarket.length})
+            </button>
+            <button
+              id="tab-fo-agents"
+              className={`btn btn-sm ${subTab === 'agents' ? 'btn-primary' : ''}`}
+              onClick={() => setSubTab('agents')}
+            >
+              <Handshake size={13} />
+              에이전트 네트워크
             </button>
             <button
               id="tab-fo-archive"
@@ -923,6 +933,9 @@ export function FrontOfficeTab() {
           </div>
         </div>
       )}
+
+      {/* ================= SUB-TAB 3.2: AGENT POWER HUB ================= */}
+      {subTab === 'agents' && <AgentNetworkPanel />}
 
       {/* ================= SUB-TAB 3.5: DIALOGUE TRANSCRIPT ARCHIVE ================= */}
       {subTab === 'archive' && <DialogueTranscriptArchivePanel />}

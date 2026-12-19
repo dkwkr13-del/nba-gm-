@@ -1,14 +1,36 @@
 import { useMemo, useState } from 'react';
-import { Award, Crosshair, Play, ShieldAlert, Sparkles, Swords, Trophy, Tv } from 'lucide-react';
+import {
+  Activity,
+  Award,
+  Crosshair,
+  Flame,
+  MessageSquare,
+  Play,
+  Shield,
+  ShieldAlert,
+  Sparkles,
+  Swords,
+  Trophy,
+  Tv,
+  Zap,
+} from 'lucide-react';
 import { sortConferenceStandings } from '../engine/playoffs';
 import {
   PLAYOFF_ADJUSTMENTS,
+  PLAYOFF_STAR_COVERAGES,
   analyzeSeriesMatchup,
   chooseAiSeriesAdjustment,
+  computeSeriesAdaptationState,
   getPlayoffAdjustmentMeta,
+  getPlayoffStarCoverageMeta,
 } from '../engine/playoffTacticsEngine';
 import { useGameStore } from '../store/gameStore';
-import type { PlayoffAdjustmentId, PlayoffSeries, Team } from '../types/game';
+import type {
+  PlayoffAdjustmentId,
+  PlayoffSeries,
+  PlayoffStarCoverage,
+  Team,
+} from '../types/game';
 
 function StandingsTable({
   title,
@@ -112,11 +134,15 @@ export function StandingsTab() {
     simPlayoffRound,
     simSinglePlayoffGame,
     setPlayoffSeriesAdjustment,
+    setPlayoffSeriesStarCoverage,
     startLivePlayoffGame,
     setActiveBoxScore,
+    openNegotiationDialogue,
   } = useGameStore();
   const [leaderCat, setLeaderCat] = useState<'pts' | 'reb' | 'ast' | 'stl' | 'blk'>('pts');
   const [previewAdj, setPreviewAdj] = useState<PlayoffAdjustmentId>('balanced_default');
+  const [previewCoverage, setPreviewCoverage] = useState<PlayoffStarCoverage>('face_guard');
+  const [previewSmallBall, setPreviewSmallBall] = useState<boolean>(false);
   const [previewRivalId, setPreviewRivalId] = useState<string>('');
 
   const east = sortConferenceStandings(teams, 'East');
@@ -154,14 +180,36 @@ export function StandingsTab() {
     return projectedRivals[0] ?? null;
   }, [userActiveSeries, userTeam, teamMap, previewRivalId, userTeamId, projectedRivals]);
 
+  const isUserHighSeed = userActiveSeries
+    ? userActiveSeries.highSeedId === userTeamId
+    : true;
+
   const activeUserAdj: PlayoffAdjustmentId = useMemo(() => {
     if (userActiveSeries && userTeam) {
-      return userActiveSeries.highSeedId === userTeam.id
+      return isUserHighSeed
         ? (userActiveSeries.highAdjustment ?? 'balanced_default')
         : (userActiveSeries.lowAdjustment ?? 'balanced_default');
     }
     return previewAdj;
-  }, [userActiveSeries, userTeam, previewAdj]);
+  }, [userActiveSeries, userTeam, isUserHighSeed, previewAdj]);
+
+  const activeUserCoverage: PlayoffStarCoverage = useMemo(() => {
+    if (userActiveSeries && userTeam) {
+      return isUserHighSeed
+        ? (userActiveSeries.highStarCoverage ?? 'balanced')
+        : (userActiveSeries.lowStarCoverage ?? 'balanced');
+    }
+    return previewCoverage;
+  }, [userActiveSeries, userTeam, isUserHighSeed, previewCoverage]);
+
+  const activeUserSmallBall: boolean = useMemo(() => {
+    if (userActiveSeries && userTeam) {
+      return isUserHighSeed
+        ? Boolean(userActiveSeries.highSmallBallClutch)
+        : Boolean(userActiveSeries.lowSmallBallClutch);
+    }
+    return previewSmallBall;
+  }, [userActiveSeries, userTeam, isUserHighSeed, previewSmallBall]);
 
   const activeAiAdj: PlayoffAdjustmentId = useMemo(() => {
     if (!scoutOpponent || !userTeam) return 'balanced_default';
@@ -177,8 +225,45 @@ export function StandingsTab() {
 
   const matchupAnalysis = useMemo(() => {
     if (!userTeam || !scoutOpponent) return null;
-    return analyzeSeriesMatchup(userTeam, scoutOpponent, activeUserAdj, activeAiAdj);
-  }, [userTeam, scoutOpponent, activeUserAdj, activeAiAdj]);
+    return analyzeSeriesMatchup(userTeam, scoutOpponent, activeUserAdj, activeAiAdj, {
+      series: userActiveSeries,
+      isUserHighSeed,
+      userCoverage: activeUserCoverage,
+      userSmallBall: activeUserSmallBall,
+    });
+  }, [
+    userTeam,
+    scoutOpponent,
+    activeUserAdj,
+    activeAiAdj,
+    userActiveSeries,
+    isUserHighSeed,
+    activeUserCoverage,
+    activeUserSmallBall,
+  ]);
+
+  const adaptationState = useMemo(() => {
+    if (!userTeam || !scoutOpponent) return null;
+    return computeSeriesAdaptationState({
+      series: userActiveSeries,
+      myTeam: userTeam,
+      opponent: scoutOpponent,
+      isHighSeed: isUserHighSeed,
+      myAdj: activeUserAdj,
+      oppAdj: activeAiAdj,
+      myCoverage: activeUserCoverage,
+      mySmallBallClutch: activeUserSmallBall,
+    });
+  }, [
+    userActiveSeries,
+    userTeam,
+    scoutOpponent,
+    isUserHighSeed,
+    activeUserAdj,
+    activeAiAdj,
+    activeUserCoverage,
+    activeUserSmallBall,
+  ]);
 
   const leaders = Object.values(playerStats)
     .filter((s) => s.gp >= 1)
@@ -191,6 +276,91 @@ export function StandingsTab() {
     } else {
       setPreviewAdj(adjId);
     }
+  };
+
+  const handleSelectCoverage = (covId: PlayoffStarCoverage) => {
+    if (userActiveSeries) {
+      setPlayoffSeriesStarCoverage(userActiveSeries.id, covId, activeUserSmallBall);
+    } else {
+      setPreviewCoverage(covId);
+    }
+  };
+
+  const handleToggleSmallBall = () => {
+    const nextVal = !activeUserSmallBall;
+    if (userActiveSeries) {
+      setPlayoffSeriesStarCoverage(userActiveSeries.id, activeUserCoverage, nextVal);
+    } else {
+      setPreviewSmallBall(nextVal);
+    }
+  };
+
+  const handleOpenPregameBriefing = () => {
+    if (!userTeam || !scoutOpponent) return;
+    const captain =
+      [...userTeam.players]
+        .filter((p) => !p.isTwoWay)
+        .sort((a, b) => b.ovr - a.ovr)[0] ?? userTeam.players[0];
+    if (!captain) return;
+    const oppAce =
+      [...scoutOpponent.players].sort((a, b) => b.ovr - a.ovr)[0]?.name ?? scoutOpponent.abbr;
+    const adjLabel = getPlayoffAdjustmentMeta(activeUserAdj).shortTitle;
+    const covLabel = getPlayoffStarCoverageMeta(activeUserCoverage).shortTitle;
+    const gameNum = userActiveSeries
+      ? userActiveSeries.highWins + userActiveSeries.lowWins + 1
+      : 1;
+
+    openNegotiationDialogue({
+      domain: 'player_meeting',
+      playoffSeriesId: userActiveSeries?.id,
+      topic: {
+        id: `po-briefing-${scoutOpponent.id}-g${gameNum}`,
+        playerId: captain.id,
+        playerName: captain.name,
+        playerPos: captain.pos,
+        playerOvr: captain.ovr,
+        playerAge: captain.age,
+        topicType: 'chemistry',
+        title: `${scoutOpponent.abbr}전 G${gameNum} 라커룸 전술 브리핑`,
+        playerQuote: `단장님, ${scoutOpponent.abbr}의 에이스 ${oppAce} 상대로 [${adjLabel} · ${covLabel}] 플랜 준비됐습니다. 오늘 라커룸 핵심 메시지를 어떻게 잡아갈까요?`,
+        currentMorale: captain.morale ?? 80,
+        choices: [
+          {
+            id: 'po-brief-attack',
+            label: `🔥 에이스 ${captain.name} 중심 공격 주도 · 클러치 자신감 주입`,
+            tone: 'supportive',
+            moraleDelta: 5,
+            chemistryDelta: 4,
+            trustDelta: 1,
+            mediaDelta: 1,
+            effectHint: '공격 전술 실행력 +1.4 · 라커룸 사기 +5 · 케미스트리 +4',
+            logText: `[플레이오프 전술 브리핑] ${captain.name} 중심 공격 주도 및 클러치 자신감을 주입했습니다.`,
+          },
+          {
+            id: 'po-brief-lockdown',
+            label: `🛡️ ${oppAce} 전담 봉쇄 · 수비 로테이션 집중력 극대화`,
+            tone: 'balanced',
+            moraleDelta: 3,
+            chemistryDelta: 5,
+            trustDelta: 2,
+            mediaDelta: 1,
+            effectHint: '수비 집중력 +1.3 · 상대 에이스 봉쇄 시너지 · 케미스트리 +5',
+            logText: `[플레이오프 전술 브리핑] ${oppAce} 전담 봉쇄 및 수비 집중력 강화 지침을 확정했습니다.`,
+          },
+          {
+            id: 'po-brief-pace',
+            label: `⚡ 벤치 에너지 · 스몰볼 전환 속도 극대화 지시`,
+            tone: 'firm',
+            moraleDelta: 2,
+            chemistryDelta: 3,
+            trustDelta: 1,
+            mediaDelta: 0,
+            effectHint: '트랜지션 템포 상승 · 세컨드 유닛 에너지 강화',
+            logText: `[플레이오프 전술 브리핑] 세컨드 유닛 에너지와 스몰볼 전환 속도 극대화를 지시했습니다.`,
+          },
+        ],
+      },
+    });
   };
 
   const renderSeriesCard = (s: PlayoffSeries) => {
@@ -286,8 +456,8 @@ export function StandingsTab() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      {/* ================= PLAYOFF SERIES TACTICAL ADJUSTMENT BOARD ================= */}
-      {userTeam && scoutOpponent && matchupAnalysis && (
+      {/* ================= PHASE 35-B: PLAYOFF 7-GAME SERIES ADAPTATION & MATCHUP WAR ROOM ================= */}
+      {userTeam && scoutOpponent && matchupAnalysis && adaptationState && (
         <div
           id="playoff-tactics-board"
           className="panel"
@@ -306,8 +476,8 @@ export function StandingsTab() {
             <h2 className="panel-title">
               <Swords size={17} color={userActiveSeries ? '#fdb927' : '#38bdf8'} />
               {userActiveSeries
-                ? `플레이오프 시리즈 전술 지휘실 · ${userActiveSeries.label} (G${userActiveSeries.highWins + userActiveSeries.lowWins + 1} 준비)`
-                : '플레이오프 7전 4선승제 가상 매치업 & 시리즈 전술 스카우팅'}
+                ? `플레이오프 7전 4선승제 워룸 · ${userActiveSeries.label} (G${userActiveSeries.highWins + userActiveSeries.lowWins + 1} 준비)`
+                : '플레이오프 7전 4선승제 매치업 워룸 · 시리즈 적응 & 전술 스카우팅'}
             </h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               {!userActiveSeries && projectedRivals.length > 0 && (
@@ -325,6 +495,20 @@ export function StandingsTab() {
                   ))}
                 </select>
               )}
+              <button
+                id="btn-po-pregame-briefing"
+                type="button"
+                className="btn btn-sm"
+                style={{
+                  borderColor: 'rgba(52, 211, 153, 0.6)',
+                  background: 'rgba(52, 211, 153, 0.15)',
+                  color: '#6ee7b7',
+                  fontWeight: 700,
+                }}
+                onClick={handleOpenPregameBriefing}
+              >
+                <MessageSquare size={12} /> 경기 전 라커룸 전술 브리핑 면담
+              </button>
               {userActiveSeries && (
                 <>
                   <button
@@ -353,11 +537,11 @@ export function StandingsTab() {
           </div>
 
           <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {/* Matchup Summary + Live Win Probability Meter */}
+            {/* Row 1: Matchup Summary + Live Win Prob + Series Momentum & Fatigue */}
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
                 gap: 12,
                 padding: '12px 14px',
                 borderRadius: 'var(--radius-sm)',
@@ -389,18 +573,37 @@ export function StandingsTab() {
                   </span>
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
-                  상대 AI 예상 대응 전술:{' '}
+                  상대 AI 감독 적응 카운터 예상:{' '}
                   <span style={{ color: '#fdb927', fontWeight: 700 }}>
                     {getPlayoffAdjustmentMeta(activeAiAdj).shortTitle}
                   </span>
                 </div>
+                {userActiveSeries?.userBriefingBoost &&
+                  userActiveSeries.userBriefingBoost.gameNumber === adaptationState.gameNumber && (
+                    <div
+                      style={{
+                        marginTop: 6,
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: '#6ee7b7',
+                        background: 'rgba(52,211,153,0.12)',
+                        border: '1px solid rgba(52,211,153,0.4)',
+                        borderRadius: 7,
+                        padding: '4px 8px',
+                        display: 'inline-block',
+                      }}
+                    >
+                      🔥 {userActiveSeries.userBriefingBoost.note}
+                    </div>
+                  )}
               </div>
 
+              {/* Win Prob + Adaptation Verdict */}
               <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 6 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 12 }}>
                   <span style={{ color: 'var(--text-secondary)', fontWeight: 700 }}>
                     <Crosshair size={13} style={{ display: 'inline', marginRight: 4, color: '#38bdf8' }} />
-                    선택 전술 적용 시 시리즈 예상 승률
+                    전술 + 커버리지 + 적응도 통합 승률
                   </span>
                   <strong
                     id="playoff-win-prob-value"
@@ -432,12 +635,152 @@ export function StandingsTab() {
                   />
                 </div>
                 <div id="playoff-matchup-note" style={{ fontSize: 11.5, color: '#38bdf8', fontWeight: 600 }}>
-                  ⚡ 전술 효과: {matchupAnalysis.activeNote}
+                  ⚡ {matchupAnalysis.activeNote} · {matchupAnalysis.coverageNote}
+                </div>
+                <div style={{ fontSize: 11, color: '#fde047' }}>
+                  🧠 시리즈 적응 판정: {adaptationState.verdict} (공격 {adaptationState.totalOffDelta >= 0 ? `+${adaptationState.totalOffDelta}` : adaptationState.totalOffDelta} / 수비 {adaptationState.totalDefDelta >= 0 ? `+${adaptationState.totalDefDelta}` : adaptationState.totalDefDelta})
                 </div>
               </div>
+
+              {/* Series Momentum & Cumulative Fatigue Gauges */}
+              {(() => {
+                const rawMom = userActiveSeries?.momentum ?? 0;
+                const myMom = isUserHighSeed ? rawMom : -rawMom;
+                const momPct = Math.round(((myMom + 100) / 200) * 100);
+                const myFatigue = isUserHighSeed
+                  ? (userActiveSeries?.highSeriesFatigue ?? 12)
+                  : (userActiveSeries?.lowSeriesFatigue ?? 12);
+                const oppFatigue = isUserHighSeed
+                  ? (userActiveSeries?.lowSeriesFatigue ?? 14)
+                  : (userActiveSeries?.highSeriesFatigue ?? 14);
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3 }}>
+                        <span style={{ color: '#94a3b8', fontWeight: 700 }}>
+                          <Flame size={12} color="#fdb927" style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />
+                          시리즈 모멘텀 ({myMom >= 0 ? `${userTeam.abbr} +${myMom}` : `${scoutOpponent.abbr} +${Math.abs(myMom)}`})
+                        </span>
+                        <span className="font-mono" style={{ fontSize: 10.5, color: myMom >= 0 ? '#4ade80' : '#fb7185' }}>
+                          {myMom > 15 ? '기세 우세' : myMom < -15 ? '반격 필요' : '팽팽한 균형'}
+                        </span>
+                      </div>
+                      <div style={{ height: 7, borderRadius: 99, background: 'rgba(232,23,75,0.35)', overflow: 'hidden' }}>
+                        <div
+                          style={{
+                            width: `${momPct}%`,
+                            height: '100%',
+                            background: 'linear-gradient(90deg, #38bdf8, #fdb927)',
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, marginBottom: 2 }}>
+                          <span style={{ color: '#cbd5e1' }}>
+                            <Activity size={11} style={{ display: 'inline', verticalAlign: '-1px', marginRight: 3 }} />
+                            {userTeam.abbr} 누적 피로
+                          </span>
+                          <strong className="font-mono" style={{ color: myFatigue >= 55 ? '#fb7185' : '#38bdf8' }}>
+                            {myFatigue}%
+                          </strong>
+                        </div>
+                        <div style={{ height: 5, borderRadius: 99, background: 'rgba(148,163,184,0.2)', overflow: 'hidden' }}>
+                          <div style={{ width: `${myFatigue}%`, height: '100%', background: myFatigue >= 55 ? '#e8174b' : '#38bdf8' }} />
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, marginBottom: 2 }}>
+                          <span style={{ color: '#cbd5e1' }}>{scoutOpponent.abbr} 누적 피로</span>
+                          <strong className="font-mono" style={{ color: oppFatigue >= 55 ? '#4ade80' : '#fdb927' }}>
+                            {oppFatigue}%
+                          </strong>
+                        </div>
+                        <div style={{ height: 5, borderRadius: 99, background: 'rgba(148,163,184,0.2)', overflow: 'hidden' }}>
+                          <div style={{ width: `${oppFatigue}%`, height: '100%', background: '#fdb927' }} />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
-            {/* 5 Tactical Adjustment Selector Cards */}
+            {/* Row 2: Star-Stopper Coverage & Small-Ball Clutch Toggle */}
+            <div
+              id="playoff-star-coverage-bar"
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 10,
+                padding: '10px 12px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'rgba(15,23,42,0.55)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 11.5, fontWeight: 800, color: '#e2e8f0', marginRight: 4 }}>
+                  <Shield size={13} color="#38bdf8" style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />
+                  상대 에이스 전담 커버리지:
+                </span>
+                {PLAYOFF_STAR_COVERAGES.map((cov) => {
+                  const active = activeUserCoverage === cov.id;
+                  return (
+                    <button
+                      key={cov.id}
+                      id={`btn-po-cov-${cov.id}`}
+                      type="button"
+                      onClick={() => handleSelectCoverage(cov.id)}
+                      title={cov.description}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: 999,
+                        fontSize: 11.5,
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                        background: active ? `${cov.color}26` : 'rgba(15,23,42,0.85)',
+                        border: active ? `1.5px solid ${cov.color}` : '1px solid rgba(148,163,184,0.22)',
+                        color: active ? '#f8fafc' : '#94a3b8',
+                      }}
+                    >
+                      {cov.shortTitle}
+                      <span style={{ fontSize: 9.5, marginLeft: 5, opacity: 0.85 }}>
+                        ({cov.fatigueLoad > 0 ? `피로 +${cov.fatigueLoad}` : cov.fatigueLoad < 0 ? `체력 절감` : '균형'})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                id="btn-po-smallball"
+                type="button"
+                onClick={handleToggleSmallBall}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: 9,
+                  fontSize: 11.5,
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  background: activeUserSmallBall ? 'rgba(253,185,39,0.22)' : 'rgba(15,23,42,0.85)',
+                  border: activeUserSmallBall ? '1.5px solid #fdb927' : '1px solid rgba(148,163,184,0.25)',
+                  color: activeUserSmallBall ? '#fde047' : '#94a3b8',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <Zap size={13} />
+                클러치 스몰볼 5-Out: {activeUserSmallBall ? 'ON (공격 가속 · 피로 +3)' : 'OFF'}
+              </button>
+            </div>
+
+            {/* Row 3: 5 Tactical Adjustment Selector Cards */}
             <div
               style={{
                 display: 'grid',
@@ -496,6 +839,102 @@ export function StandingsTab() {
                   </button>
                 );
               })}
+            </div>
+
+            {/* Row 4: Series Adaptation & Counter Matrix (G1~G7 History or Live Counter Guide) */}
+            <div
+              id="playoff-counter-matrix"
+              style={{
+                padding: '10px 12px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'rgba(10,14,26,0.75)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 8,
+                  flexWrap: 'wrap',
+                  gap: 6,
+                }}
+              >
+                <strong style={{ fontSize: 12, color: '#e2e8f0' }}>
+                  ♟️ 7전 4선승제 경기별 전술 적응 · AI 감독 카운터 매트릭스
+                </strong>
+                <span style={{ fontSize: 11, color: '#94a3b8' }}>
+                  동일 전술 3연속 고수 시 AI 간파 페널티(-0.9~-2.1) · 카운터 전환 시 적응 보너스(+1.6)
+                </span>
+              </div>
+              {userActiveSeries?.gameHistory && userActiveSeries.gameHistory.length > 0 ? (
+                <div className="table-wrap">
+                  <table className="data-table" style={{ fontSize: 11.5 }}>
+                    <thead>
+                      <tr>
+                        <th>경기</th>
+                        <th>스코어</th>
+                        <th>우리 전술 · 커버리지</th>
+                        <th>상대 AI 대응</th>
+                        <th>적응도 판정</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {userActiveSeries.gameHistory.map((gh) => {
+                        const myAdjLog = isUserHighSeed ? gh.highAdjustment : gh.lowAdjustment;
+                        const myCovLog = isUserHighSeed ? gh.highStarCoverage : gh.lowStarCoverage;
+                        const oppAdjLog = isUserHighSeed ? gh.lowAdjustment : gh.highAdjustment;
+                        const myWon = gh.winnerId === userTeam.id;
+                        return (
+                          <tr key={gh.gameNumber}>
+                            <td className="font-mono">G{gh.gameNumber}</td>
+                            <td className="font-mono" style={{ color: myWon ? '#4ade80' : '#fb7185', fontWeight: 800 }}>
+                              {gh.homeScore} - {gh.awayScore} ({myWon ? 'W' : 'L'})
+                            </td>
+                            <td>
+                              {getPlayoffAdjustmentMeta(myAdjLog).shortTitle} · {getPlayoffStarCoverageMeta(myCovLog).shortTitle}
+                            </td>
+                            <td style={{ color: '#fdb927' }}>
+                              {getPlayoffAdjustmentMeta(oppAdjLog).shortTitle}
+                            </td>
+                            <td style={{ color: '#cbd5e1' }}>{gh.counterVerdict}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                    gap: 8,
+                    fontSize: 11,
+                  }}
+                >
+                  {[
+                    { match: '스몰볼 스위치 ▶ 에이스 더블팀', edge: '더블팀 공백을 5-Out 스페이싱으로 해체 (+0.8)' },
+                    { match: '외곽 3점 봉쇄 ▶ 스몰볼 스위치', edge: '슈터 밀착 압박으로 3점 리듬 차단 (+0.9)' },
+                    { match: '페인트 집중 공략 ▶ 외곽 3점 봉쇄', edge: '아크 밀착 수비 뒷공간 림 어택 (+0.9)' },
+                    { match: '에이스 더블팀 ▶ 페인트 집중 공략', edge: '포스트업 1옵션 하프코트 트랩 봉쇄 (+1.6)' },
+                  ].map((row) => (
+                    <div
+                      key={row.match}
+                      style={{
+                        padding: '7px 9px',
+                        borderRadius: 7,
+                        background: 'rgba(15,23,42,0.85)',
+                        border: '1px solid rgba(148,163,184,0.16)',
+                      }}
+                    >
+                      <div style={{ fontWeight: 800, color: '#38bdf8' }}>{row.match}</div>
+                      <div style={{ color: '#94a3b8', marginTop: 2 }}>{row.edge}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
