@@ -82,6 +82,7 @@ for _a in [a for a in ('three','mid','ft','close','layup','dunk','sdunk','hook',
 for k in R2_HIT:
     _b, _v = R2N[k]; R[k]['bbr2'] = _b; R[k]['athS'] = ''.join('c' if _v['ath_src'][x] == 'cmb' else 'e' for x in ('spd', 'acc', 'lat', 'vert'))
     _lb = TRK.get(_b, {}).get('lb'); R[k]['lb'] = (_lb[0] + _lb[1]) if _lb else None
+    if _v.get('pp') and _v.get('ppm', 0) >= 200: R[k]['pp'] = _v['pp']   # 실제 포지션 출전 비율 [PG,SG,SF,PF,C] %(B-Ref 플레이바이플레이, 시즌 가중)
     if _v.get('dur'): R[k]['dur'] = _v['dur'][0]   # 내구성: 부상 확률 배수(최근 4시즌 결장 비율, 평균 쪽 50% 회귀)
     if _v.get('sk'): R[k]['sk'] = {c: [t[0], t[2]] + [e[1] for e in t[1]] for c, t in _v['sk'].items()}   # 특기: [등급, 백분위, 근거 값…] (이름·라벨은 web/skills.js)
 print('ratings2 remap', len(R2_HIT), 'of', len(R))
@@ -201,6 +202,18 @@ def arch_of(rr, pos, est, age=25):
     return (sc[0][1], sc[1][1] if len(sc) > 1 and sc[0][0] - sc[1][0] < .15 else None) if sc else (FB[pos][tr], None)
 
 def mainpos(p): return p.split('/')[0].strip() if p else 'SF'
+POSN = ['PG', 'SG', 'SF', 'PF', 'C']
+POS_LOG = []
+def realpos(rr, listed, name):
+    """실제 뛴 포지션(출전 시간 비율 최다) → 주 포지션, 20% 이상인 두 번째 → 부 포지션. 기록이 없으면 명단 표기."""
+    pp = rr.get('pp') if rr else None
+    if not pp: return listed, listed
+    o = sorted(range(5), key=lambda i: -pp[i])
+    if listed in POSN and pp[POSN.index(listed)] >= pp[o[0]] - 5: o.remove(POSN.index(listed)); o.insert(0, POSN.index(listed))   # 거의 반반이면 명단 표기 유지
+    p1 = POSN[o[0]]
+    p2 = POSN[o[1]] if pp[o[1]] >= 20 else None
+    if p1 != listed: POS_LOG.append((name, listed, p1, pp))
+    return p1, p1 + ('/' + p2 if p2 else '')
 def conv(p, team):
     k = nn(p['name']); rr = R.get(k); c = p['contract']; typ = c['type']
     sal = [round(x / 1e6, 3) for x in c['salaries']] or [0]
@@ -209,9 +222,9 @@ def conv(p, team):
     elif typ == 'twoway': est, src = 63 - .5 * max(0, p['age'] - 22), 'twoway'
     elif typ == 'rookie' and dr.get('round') == 1 and dr.get('pick'): est, src = clamp(76 - .22 * (dr['pick'] - 1) - 1.0 * (p['age'] - 19), 62, 77), 'draft'
     else: est, src = clamp(inv_fv(sal[0]), 64, 82), 'salary'
-    pos = mainpos(p.get('pos')); a1, a2 = arch_of(rr if has else None, pos, est, p['age'])
+    pos, pos2 = realpos(rr if has else None, mainpos(p.get('pos')), p['name']); a1, a2 = arch_of(rr if has else None, pos, est, p['age'])
     opts = [[o['season'] - 2027, o['kind']] for o in c.get('options', [])]
-    out = {'n': p['name'], 'pos': pos, 'pos2': p.get('pos'), 'age': p['age'], 'born': p.get('born'), 'ht': p.get('ht'), 'wt': p.get('wt'), 'cty': p.get('country'), 'cc': p.get('countryCode'),
+    out = {'n': p['name'], 'pos': pos, 'pos2': pos2, 'posL': p.get('pos'), 'age': p['age'], 'born': p.get('born'), 'ht': p.get('ht'), 'wt': p.get('wt'), 'cty': p.get('country'), 'cc': p.get('countryCode'),
            'col': p.get('college'), 'yos': p.get('yos'), 'num': p.get('number'), 'dr': [dr.get('year'), dr.get('round'), dr.get('pick')] if dr else None, 'sal': sal, 'opt': opts, 'ty': typ,
            'ng': c.get('notGuaranteed', []), 'inj': p.get('injury'), 'est': round(est, 1), 'src': src, 'a': a1, 'a2': a2, 'bbr': p.get('bbr'), **bio_fields(BIO['roster'].get(p['name'], {})), **tr_fields(p['name'])}
     if has and id(rr) in SCORES: out['_sc'] = SCORES[id(rr)]
@@ -294,8 +307,8 @@ fa = []
 for k, rr in R.items():
     if k in ros or rr['mp'] < MIN_MP or rr['age'] >= 37 or not (set(rr['seasons']) & {'2026', '2027'}): continue
     b = BIO['fa'].get(rr['name'], {}); age = season_age(b['bd']) if b.get('bd') else int(rr['age'])   # 원자료 나이는 한 시즌 전(2025-26) 값 → 생년월일로 2026-27 시즌 나이
-    est = stat_est(rr, age); pos = rr.get('pos', 'SF'); a1, a2 = arch_of(rr, pos, est, age)
-    fa.append({'n': rr['name'], 'pos': pos, 'age': age, 'ht': b.get('ht'), 'wt': b.get('wt'), 'bbr': b.get('bbr'), **bio_fields(b), **tr_fields(rr['name']), 'est': round(est, 1), 'src': 'stats', 'a': a1, 'a2': a2, 'mp': rr['mp'], 'g': rr['g'], 'ss': rr['seasons'],
+    est = stat_est(rr, age); pos, pos2 = realpos(rr, mainpos(rr.get('pos', 'SF')).split('-')[0], rr['name']); a1, a2 = arch_of(rr, pos, est, age)
+    fa.append({'n': rr['name'], 'pos': pos, 'pos2': pos2, 'age': age, 'ht': b.get('ht'), 'wt': b.get('wt'), 'bbr': b.get('bbr'), **bio_fields(b), **tr_fields(rr['name']), 'est': round(est, 1), 'src': 'stats', 'a': a1, 'a2': a2, 'mp': rr['mp'], 'g': rr['g'], 'ss': rr['seasons'],
                'usg': round(rr['tend']['usg'] / 100, 3), 'ts': rr['basis']['ts'], 'b': {x: rr['basis'][x] for x in ('pts', 'trb', 'ast', 'ts', 'usg', 'bpm', 'per', 'fg3') if x in rr['basis']}, 'ty': 'fa', **rt_fields(rr), **({'sk': rr['sk']} if rr.get('sk') else {}), **({'athS': rr['athS']} if rr.get('athS') else {}), **({'dur': rr['dur']} if rr.get('dur') else {})})
 meta = {'roster_source': S['source'], 'ratings_source': 'Basketball-Reference NBA_2025~2027 + NBA.com 트래킹·허슬·수비·플레이타입·LEBRON + 컴바인 실측(데뷔 기준값, 나이 하락 반영) — data/tools/build_ratings2.py, 2026-12-19 재구성',
         'est_method': '공개 추정 OVR: 기록 영향력 점수(LEBRON·BPM·WS/48·출전·사용률) 순위→엔진 분포 분위수 매핑(COVER=%.3f) + 나이 보정 0.5×정본 성장표, 기록 부족은 지명순위/연봉(FV 역함수)/투웨이 규칙 — data/README.md 참조' % COVER,
@@ -342,3 +355,5 @@ print('src', collections.Counter(p['src'] for t in teams.values() for p in t['pl
 print('top', est_all[:8], '84+', sum(x >= 84 for x in est_all), '78+', sum(x >= 78 for x in est_all), 'median', est_all[len(est_all) // 2])
 top = sorted(((p['est'], p['n'], t, p['a']) for t, d in teams.items() for p in d['players']), reverse=True)[:15]; print(top)
 print(collections.Counter(p['a'] for t in teams.values() for p in t['players']).most_common(12))
+
+print('position changes', len(POS_LOG)); json.dump(POS_LOG, open('/tmp/work/poslog.json', 'w'), ensure_ascii=False)

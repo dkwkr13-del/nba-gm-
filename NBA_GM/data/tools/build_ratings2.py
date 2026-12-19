@@ -45,6 +45,19 @@ def rows(name):
 TOT, ADV, SHO, PBP, P100 = rows('Player Totals'), rows('Advanced'), rows('Player Shooting'), rows('Player Play By Play'), rows('Per 100 Poss')
 TRK = json.load(open(os.path.join(SRC, 'ext', 'tracking_2026-12-19.json')))['p']
 
+# ── 포지션: B-Ref 플레이바이플레이의 포지션별 출전 시간 비율(시즌 가중 × 출전 시간) ──
+POSN = ['PG', 'SG', 'SF', 'PF', 'C']
+PP = {}
+for (pid, s), r in PBP.items():
+    mp = fl(r['mp']) or 0
+    if mp <= 0: continue
+    v = [fl(r[k + '_percent']) or 0 for k in ('pg', 'sg', 'sf', 'pf', 'c')]
+    if sum(v) <= 0: continue
+    d = PP.setdefault(pid, [0.0] * 6)
+    for i in range(5): d[i] += v[i] * mp * W[s]
+    d[5] += mp
+PPCT = {pid: ([round(x / sum(d[:5]) * 100) for x in d[:5]], round(d[5])) for pid, d in PP.items() if sum(d[:5]) > 0}
+
 # ── 선수별 가중 합 ──
 P = collections.defaultdict(lambda: collections.defaultdict(float))
 GRP = {}
@@ -86,6 +99,9 @@ for (pid, s), r in TOT.items():
             v = fl(pb[c])
             if v is not None: d['B_' + c] += v * mp * w
         d['B_w'] += mp * w
+for pid, (pc, mpp) in PPCT.items():   # 실제 뛴 포지션이 있으면 그걸로 묶음(명단 표기보다 우선)
+    if mpp >= 200 and pid in GRP:
+        top = POSN[max(range(5), key=lambda i: pc[i])]; GRP[pid] = 'G' if top in ('PG', 'SG') else 'W' if top == 'SF' else 'B'
 
 
 def per36(d, c): return d[c] / d['mp'] * 36 if d['mp'] else None
@@ -270,7 +286,7 @@ for pid, f in F.items():
         'spd': POSOFF[g]['spd'] + comb_g(pid, [('tr36', .3), ('drv', .1), ('drv_fta', .1), ('dk36', .1), ('stl_percent', .1), ('sp_off', .3)]),
         'acc': POSOFF[g]['acc'] + comb_g(pid, [('drv', .15), ('drv_fta', .1), ('stl_percent', .1), ('defl', .15), ('sp_off', .5)]),
         'lat': POSOFF[g]['lat'] + comb_g(pid, [('defl', .1), ('stl_percent', .1), ('con3', .1), ('dfg_diff', .2, -1), ('sp_off', .35), ('dlb', .15)]),
-        'vert': POSOFF[g]['vert'] + comb_g(pid, [('dk36', .35), ('dk_rim', .25), ('blk_percent', .2), ('orb_percent', .2)]),
+        'vert': POSOFF[g]['vert'] + comb_g(pid, [('dk36', .4), ('dk_rim', .1), ('blk_percent', .15), ('orb_percent', .2), ('tr36', .15)]),
     }
     cmbz = None
     if c:
@@ -282,12 +298,12 @@ for pid, f in F.items():
         a_now = age_ath(age)
         if cmbz and cmbz[k] is not None:
             yrs = max(0, age - cage)
-            wc = max(.2, .65 - .06 * yrs)           # 컴바인 직후 0.65 → 해마다 줄어 최소 0.2
+            wc = max(.1, .65 - .06 * yrs) * (.5 + .5 * (1 - rel))   # 컴바인 직후 0.65 → 해마다 줄어 최소 0.1, 최근 경기 표본이 많을수록 더 줄임
             cval = cmbz[k] * .8 + (a_now - age_ath(cage))   # 데뷔 기준값을 지금 나이까지 하락 곡선으로 옮김(컴바인 집단은 리그보다 평균이 낮아 0.8배)
-            ath[k] = wc * cval + (1 - wc) * (p + .5 * a_now)
+            ath[k] = wc * cval + (1 - wc) * (p + (1 - rel) * .5 * a_now)
             src[k] = 'cmb'
         else:
-            ath[k] = p + .5 * a_now
+            ath[k] = p + (1 - rel) * .5 * a_now   # 최근 경기 지표가 이미 지금 나이의 운동능력이라 나이를 또 깎지 않음(표본이 적을 때만 나이 곡선으로 채움)
             src[k] = 'est'
     r = {}
     r['three'] = comb(pid, [('p3', .45), ('cs_p3', .15), ('v3', .2), ('ftp', .2)])
@@ -337,6 +353,7 @@ for pid, v in _sh.items():
 print('durability', len(DUR), 'league miss rate', round(_lg, 3))
 for pid in OUTD:
     if pid in DUR: OUTD[pid]['dur'] = DUR[pid]
+    if pid in PPCT: OUTD[pid]['pp'] = PPCT[pid][0]; OUTD[pid]['ppm'] = PPCT[pid][1]
 
 # ── 특기(2026-12-19): 실제 기록 기준을 넘은 선수에게. 기준은 자격(시도량·출전) 있는 선수 중 상위 25% 능숙(1) · 10% 뛰어남(2) · 3% 리그 정상급(3) ──
 SK = [  # code, 묶음, 이름, 지표, 자격 조건, 근거 표시

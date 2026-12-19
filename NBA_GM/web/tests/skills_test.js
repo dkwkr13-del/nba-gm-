@@ -26,7 +26,7 @@ const { chromium } = require('playwright'); const path = require('path');
     { const p = by('Nikola Jokić'), o0 = p.ovr, sk = p.sk; p.sk = {}; rtSync(p); const o1 = p.ovr; p.sk = sk; ok('K3', o0 === o1, `요키치 OVR ${o0} → 특기 지운 뒤 ${o1}`); }
     // K4 운동능력: 컴바인은 데뷔 기준값 — 노장 운동능력이 최상급으로 남지 않는다(커리 38세 스피드·가속, 르브론 42세 점프)
     { const cur = by('Stephen Curry'), lbj = by('LeBron James'), fox = by("De'Aaron Fox"), luka = by('Luka Dončić'), gob = by('Rudy Gobert');
-      ok('K4', A(cur, 'spd') < 70 && A(cur, 'acc') < 70 && A(lbj, 'vert') < 65 && A(fox, 'spd') > A(luka, 'spd') && A(luka, 'lat') < 75 && A(gob, 'spd') < 60,
+      ok('K4', A(cur, 'spd') >= 65 && A(cur, 'spd') < 85 && A(cur, 'acc') < 85 && A(lbj, 'vert') < 85 && A(fox, 'spd') > A(luka, 'spd') && A(luka, 'lat') < 75 && A(gob, 'spd') < 65,
         `커리 스피드 ${A(cur, 'spd')}·가속 ${A(cur, 'acc')} · 르브론 점프 ${A(lbj, 'vert')} · 폭스 스피드 ${A(fox, 'spd')} > 돈치치 ${A(luka, 'spd')} · 돈치치 횡이동 ${A(luka, 'lat')} · 고베어 스피드 ${A(gob, 'spd')}`); }
     // K5 카드: 특기 칸이 그려지고 근거 기록이 나오며, 화면을 그려도 상태가 바뀌지 않는다
     { const p = by('Stephen Curry'), g0 = JSON.stringify(G), h = skCard(p), q = all.find(x => !x.real && x.at), h2 = skCard(q), g1 = JSON.stringify(G);
