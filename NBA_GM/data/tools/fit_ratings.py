@@ -40,3 +40,13 @@ for tk,ak in pairs.items():
     corr=np.corrcoef(a,r)[0,1]
     M[tk]=out; print(tk,ak,'corr',round(corr,2),out)
 json.dump(M,open('maps.json','w'))
+
+# ── 능력치 → 기록 비율 추가 연결(2026-12-20, web/ratings.js RT_TNB): log(비율) ~ 능력치 몇 개 + 사용률, 부분 기울기(능력치 1당) ──
+usg=np.array([p['tn'][TN.index('usg')] for p in rows],float)
+def tnfit(tk, ks):
+    y=np.log(np.maximum(np.array([p['tn'][TN.index(tk)] for p in rows],float),1e-3)); x=np.array([[p['at'][AT.index(k)] for k in ks] for p in rows],float)
+    Z=np.hstack([x,usg[:,None],np.ones((len(rows),1))]); b,*_=np.linalg.lstsq(Z,y,rcond=None); pred=Z@b; r2=1-((y-pred)**2).sum()/((y-y.mean())**2).sum()
+    print('TNB',tk,'R2 %.2f'%r2,{k:round(float(v),4) for k,v in zip(ks,b)})
+for tk,ks in (('tov',['handle','pass','biq','offball']),('ftr',['str','acc','layup','three']),('rim',['layup','dunk','acc','three','mid']),('dunk',['dunk','vert','layup']),('pf',['diq','hus','biq']),('mid',['mid','handle','three']),('short',['close','hook','postc','three'])):
+    tnfit(tk,ks)
+# RT_TNB에는 성장 때 그 선수의 실력 변화로 볼 수 있는 능력치만 옮긴다(턴오버 ← 볼 핸들링·농구 IQ: 패스 능력치의 + 기울기는 패스를 많이 하는 역할 효과라 뺌, 림 비중 ← 레이업·덩크 등)

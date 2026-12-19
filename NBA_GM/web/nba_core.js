@@ -1675,9 +1675,16 @@ function rtTsC(o) { const T = RT_TSC; if (o <= T[0][0]) return T[0][1]; for (let
    젊은 선수는 같은 실력이라도 덜 효율적이고 해마다 좁혀진다 — 생성 신인이 주전이 된 뒤에도 TS가 낮게 남던 문제 */
 const RT_TSA = [[20, -.028], [23, -.016], [25, -.011], [27, 0], [31, 0], [34, -.008]];
 function rtTsA(a) { const T = RT_TSA; if (a <= T[0][0]) return T[0][1]; for (let i = 1; i < T.length; i++) if (a <= T[i][0]) { const [x0, y0] = T[i - 1], [x1, y1] = T[i]; return y0 + (y1 - y0) * (a - x0) / (x1 - x0); } return T[T.length - 1][1]; }
+/* 능력치 → 기록 비율 추가 연결(2026-12-20, 사용자: "능력치를 경기에 연결"): 능력치가 1 바뀔 때 그 비율의 로그 변화.
+   실제 선수(500분+) 기록 비율의 로그를 능력치 몇 개 + 사용률로 회귀한 부분 기울기(data/tools/fit_ratings.py 끝, R² 턴오버 .69 · 자유투 비율 .74 · 림 비중 .73 · 덩크 비중 .97 · 파울 .47 · 중거리 비중 .58 · 근거리 비중 .52).
+   시작 값은 그 선수의 실제 기록 그대로이고, 성장·쇠퇴로 능력치가 바뀔 때만 움직인다(볼 핸들링 +10 → 턴오버율 약 −8%, 힘 +10 → 자유투 얻는 비율 약 +34%).
+   턴오버에서 농구 IQ 기울기(−.016)는 뺐다: 농구 IQ가 어시스트/턴오버로 만든 값이라 순환이고, 넣으면 리그 전체가 6시즌에 턴오버 14.5 → 13.3으로 줄었다. */
+const RT_TNB = { tov: { handle: -.0085 }, ftr: { str: .0296, acc: .0123 }, rim: { layup: .0078, dunk: .0169 }, dunk: { dunk: .059 }, pf: { diq: -.0037, biq: -.0071 }, mid: { mid: .017, handle: .020 }, short: { close: .0075, hook: .0078 } };
 function rtTnMove(p, old) {   /* 능력치가 바뀐 만큼 기록 비율(성향)·3점 성공률을 옮긴다 */
   for (const k in RT_MAPA) { const i = RT_IX[RT_MAPA[k]], T = RT_MAP[k], r0 = rtLerp(T, old[i]), r1 = rtLerp(T, p.at[i]); if (r0 > 0) p.tn[RT_TX[k]] = +clamp(p.tn[RT_TX[k]] * r1 / r0, 0, k === 'three' ? .9 : 60).toFixed(4); }
   p.p3 = +clamp((p.p3 || .34) + (p.at[RT_IX.three] - old[RT_IX.three]) * .0018, .2, .47).toFixed(4);
+  for (const t in RT_TNB) { const B = RT_TNB[t], j = RT_TX[t]; let e = 0; for (const k in B) e += B[k] * (p.at[RT_IX[k]] - old[RT_IX[k]]);
+    if (e) p.tn[j] = +clamp(p.tn[j] * Math.exp(e), 0, t === 'ftr' ? 1.2 : t === 'tov' || t === 'pf' ? 40 : .95).toFixed(4); }
 }
 function rtAgeShape(p, a) {   /* a세가 될 때 한 번: 지난 한 해(a−1세 → a세) 실제 능력치별 변화 모양 + 개인 편차 + 훈련 포커스. OVR 식 값은 그대로 */
   const g = rtGrp(p), W = RT_W[g].w, v = rtAgeV(a - 1), old = p.at.slice(), F = RT_FOC[typeof trFocus === 'function' && G && G.staff ? trFocus(p) : ''] || {};
@@ -1724,10 +1731,10 @@ function rtBox(p) {
 function rtMin(p, base) { const w = [.6, .4, .2][G ? G.year : 9] || 0; return w && p.rl && p.rl[0] > 0 ? (1 - w) * base + w * p.rl[0] : base; }
 /* 경기에서 쓰는 곳(2026-12-20, 사용자: "화면에 경기 영향 표시") — 선수 카드에 '경기' 표시와 설명으로 나온다. 여기 없는 능력치는 OVR 식·특기·설명에만 쓰인다.
    엔진(engine.js pxP·pxDef·pxSkAdj)과 맞춰 둘 것: 능력치를 경기에 새로 연결하면 여기에도 적는다. */
-const RT_USE = { three: '3점 시도 비중·성공률', mid: '중거리 성공률', ft: '자유투 성공률', close: '근거리 성공률', layup: '림 근처 성공률', dunk: '림 근처 성공률',
-  hook: '근거리 성공률', postc: '근거리 성공률', pass: '어시스트·볼 핸들러 판정', handle: '볼 핸들러 판정', offball: '컷·캐치앤슛 기회',
-  perim: '외곽 수비(상대 성공률)', lat: '외곽 수비(상대 성공률)', diq: '외곽·골밑 수비', stl: '외곽 수비·스틸', intd: '골밑 수비(상대 성공률)', blk: '골밑 수비·블록',
-  str: '골밑 수비', vert: '골밑 수비', oreb: '공격 리바운드', dreb: '수비 리바운드', siq: '더 좋은 슛을 찾는 추가 패스', clutch: '접전 막판 슛' };
+const RT_USE = { three: '3점 시도 비중·성공률', mid: '중거리 성공률·시도 비중', ft: '자유투 성공률', close: '근거리 성공률·시도 비중', layup: '림 근처 성공률·림 시도 비중', dunk: '림 근처 성공률·림 시도 비중',
+  hook: '근거리 성공률·시도 비중', postc: '근거리 성공률', pass: '어시스트·볼 핸들러 판정', handle: '볼 핸들러 판정·턴오버율·중거리 시도 비중', offball: '컷·캐치앤슛 기회',
+  perim: '외곽 수비(상대 성공률)', lat: '외곽 수비(상대 성공률)', diq: '외곽·골밑 수비·파울', stl: '외곽 수비·스틸', intd: '골밑 수비(상대 성공률)', blk: '골밑 수비·블록',
+  str: '골밑 수비·자유투 얻는 비율', vert: '골밑 수비', oreb: '공격 리바운드', dreb: '수비 리바운드', siq: '더 좋은 슛을 찾는 추가 패스', acc: '자유투 얻는 비율', biq: '파울', clutch: '접전 막판 슛' };
 /* 선수 카드: 세부 능력치(공개 추정)·기록 성향. 숨은 실제 OVR이 새지 않게 능력치를 공개 추정 OVR(est) 기준으로 고르게 옮겨 보여 준다. */
 const RT_GRPS = [['운동능력', ['spd', 'acc', 'vert', 'str', 'sta']], ['마무리', ['close', 'layup', 'dunk', 'sdunk']], ['슈팅', ['three', 'mid', 'ft']], ['플레이메이킹', ['pass', 'handle', 'spdball', 'offball', 'hook', 'postc']], ['수비', ['perim', 'lat', 'diq', 'intd', 'blk', 'stl']], ['리바운드·허슬', ['oreb', 'dreb', 'hus']], ['농구 IQ', ['biq', 'siq', 'clutch']]];
 /* 관측 능력치(원 단위): 숨은 OVR과 공개 추정의 차이를 가중치 비례로 옮긴 값 — OVR 식과 맞물리는 내부 눈금 */
