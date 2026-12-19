@@ -808,6 +808,10 @@ export interface DraftTradeOffer {
   valueRatio: number;
   /** Phase 27: 보호 조건 역제안 1회 사용 여부 */
   countered?: boolean;
+  /** Phase 37-A: 드래프트 나이트 라이브 긴급 전화 연출 필드 */
+  targetProspectName?: string;
+  targetProspectPos?: string;
+  urgencyQuote?: string;
 }
 
 export interface DraftNightTradeProposal {
@@ -818,6 +822,9 @@ export interface DraftNightTradeProposal {
   partnerGiveFuturePicks: DraftFuturePickItem[];
   userGivePlayerIds: string[];
   partnerGivePlayerIds: string[];
+  /** Phase 37-A: 드래프트 당일 트레이드 현금 송출 (CBA 연간 한도 $8.495M · 2nd Apron 금지) */
+  userSendCashUsd?: number;
+  partnerSendCashUsd?: number;
 }
 
 export interface FaContractOffer {

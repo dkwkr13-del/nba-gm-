@@ -1023,84 +1023,337 @@ export const DialogueRoomModal: React.FC = () => {
                 </div>
               )}
 
-              {/* PHASE 34-C: DRAFT NIGHT TRADE FUTURE 1R PROTECTION / SWAP */}
-              {activeDialogue.domain === 'draft_trade' &&
-                liveTerms.draftTradeProposal &&
-                liveTerms.draftTradeProposal.userGiveFuturePicks.some((p) => p.round === '1R') && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#94a3b8' }}>
-                      🎯 미래 1R 픽 보호 · 스왑 실시간 조정
-                    </div>
-                    {liveTerms.draftTradeProposal.userGiveFuturePicks.map((pk, idx) => {
-                      if (pk.round !== '1R') return null;
-                      const curProt: PickProtectionType = pk.protection ?? 'unprotected';
-                      return (
-                        <div
-                          key={`dt-1r-${pk.year}-${idx}`}
-                          style={{
-                            background: 'rgba(15,23,42,0.75)',
-                            border: '1px solid rgba(148,163,184,0.2)',
-                            borderRadius: 8,
-                            padding: '7px 8px',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 5,
-                          }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 800 }}>
-                            <span>{pk.year} 1R</span>
-                            <button
-                              type="button"
-                              disabled={!isEditable}
-                              onClick={() => {
-                                const next = structuredClone(liveTerms.draftTradeProposal!);
-                                next.userGiveFuturePicks[idx].isSwap = !next.userGiveFuturePicks[idx].isSwap;
-                                patchDialogueTerms({ draftTradeProposal: next });
-                              }}
+              {/* PHASE 37-A: DRAFT NIGHT TRADE INTERACTIVE CONTROLS (BOTH-SIDE 1R PROTECTION · CASH · BENCH SWEETENERS) */}
+              {activeDialogue.domain === 'draft_trade' && liveTerms.draftTradeProposal && (() => {
+                const dp = liveTerms.draftTradeProposal;
+                const partnerTeamObj = teams.find((t) => t.id === dp.partnerTeamId);
+                const userCashBlocked = Boolean(userTeam && userTeam.payroll >= cba.secondApron);
+                const curCash = dp.userSendCashUsd ?? 0;
+                const userBenchSweeteners = (userTeam?.players ?? [])
+                  .filter(
+                    (p) =>
+                      !p.isTwoWay &&
+                      !p.contract.toUpperCase().includes('NTC') &&
+                      p.salary <= 14_000_000 &&
+                      p.ovr >= 71 &&
+                      p.ovr <= 83
+                  )
+                  .sort((a, b) => a.salary - b.salary || b.ovr - a.ovr)
+                  .slice(0, 3);
+                const partnerBenchSweeteners = (partnerTeamObj?.players ?? [])
+                  .filter(
+                    (p) =>
+                      !p.isTwoWay &&
+                      !p.contract.toUpperCase().includes('NTC') &&
+                      p.salary <= 14_000_000 &&
+                      p.ovr >= 71 &&
+                      p.ovr <= 83
+                  )
+                  .sort((a, b) => a.salary - b.salary || b.ovr - a.ovr)
+                  .slice(0, 3);
+
+                return (
+                  <div
+                    id="dialogue-draft-trade-controls"
+                    style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+                  >
+                    {/* 1. User Outgoing Future 1R Protection / Swap */}
+                    {dp.userGiveFuturePicks.some((p) => p.round === '1R') && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: '#94a3b8' }}>
+                          🎯 내 송출 미래 1R 보호 · 스왑 조정
+                        </div>
+                        {dp.userGiveFuturePicks.map((pk, idx) => {
+                          if (pk.round !== '1R') return null;
+                          const curProt: PickProtectionType = pk.protection ?? 'unprotected';
+                          return (
+                            <div
+                              key={`dt-u1r-${pk.year}-${idx}`}
                               style={{
-                                padding: '2px 7px',
-                                borderRadius: 999,
-                                fontSize: 10,
-                                fontWeight: 800,
-                                background: pk.isSwap ? 'rgba(56,189,248,0.24)' : 'rgba(148,163,184,0.1)',
-                                border: pk.isSwap ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.25)',
-                                color: pk.isSwap ? '#bae6fd' : '#94a3b8',
+                                background: 'rgba(15,23,42,0.75)',
+                                border: '1px solid rgba(148,163,184,0.2)',
+                                borderRadius: 8,
+                                padding: '7px 8px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 5,
                               }}
                             >
-                              {pk.isSwap ? '✓ 스왑 ON' : '스왑 OFF'}
-                            </button>
-                          </div>
-                          <div style={{ display: 'flex', gap: 4 }}>
-                            {PROTECTION_CHOICES.map((opt) => (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                disabled={!isEditable}
-                                onClick={() => {
-                                  const next = structuredClone(liveTerms.draftTradeProposal!);
-                                  next.userGiveFuturePicks[idx].protection = opt.id;
-                                  patchDialogueTerms({ draftTradeProposal: next });
-                                }}
-                                style={{
-                                  flex: 1,
-                                  padding: '4px 0',
-                                  borderRadius: 6,
-                                  fontSize: 10.5,
-                                  fontWeight: 800,
-                                  background: curProt === opt.id ? 'rgba(253,185,39,0.22)' : 'rgba(148,163,184,0.08)',
-                                  border: curProt === opt.id ? '1px solid #fdb927' : '1px solid rgba(148,163,184,0.18)',
-                                  color: curProt === opt.id ? '#fef08a' : '#94a3b8',
-                                }}
-                              >
-                                {opt.label}
-                              </button>
-                            ))}
-                          </div>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 800 }}>
+                                <span>내 {pk.year} 1R</span>
+                                <button
+                                  type="button"
+                                  disabled={!isEditable}
+                                  onClick={() => {
+                                    const next = structuredClone(dp);
+                                    next.userGiveFuturePicks[idx].isSwap = !next.userGiveFuturePicks[idx].isSwap;
+                                    patchDialogueTerms({ draftTradeProposal: next });
+                                  }}
+                                  style={{
+                                    padding: '2px 7px',
+                                    borderRadius: 999,
+                                    fontSize: 10,
+                                    fontWeight: 800,
+                                    background: pk.isSwap ? 'rgba(56,189,248,0.24)' : 'rgba(148,163,184,0.1)',
+                                    border: pk.isSwap ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.25)',
+                                    color: pk.isSwap ? '#bae6fd' : '#94a3b8',
+                                  }}
+                                >
+                                  {pk.isSwap ? '✓ 스왑 ON' : '스왑 OFF'}
+                                </button>
+                              </div>
+                              <div style={{ display: 'flex', gap: 4 }}>
+                                {PROTECTION_CHOICES.map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    disabled={!isEditable}
+                                    onClick={() => {
+                                      const next = structuredClone(dp);
+                                      next.userGiveFuturePicks[idx].protection = opt.id;
+                                      patchDialogueTerms({ draftTradeProposal: next });
+                                    }}
+                                    style={{
+                                      flex: 1,
+                                      padding: '4px 0',
+                                      borderRadius: 6,
+                                      fontSize: 10.5,
+                                      fontWeight: 800,
+                                      background: curProt === opt.id ? 'rgba(253,185,39,0.22)' : 'rgba(148,163,184,0.08)',
+                                      border: curProt === opt.id ? '1px solid #fdb927' : '1px solid rgba(148,163,184,0.18)',
+                                      color: curProt === opt.id ? '#fef08a' : '#94a3b8',
+                                    }}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* 2. Partner Incoming Future 1R Protection Relaxation (Trade-Down) */}
+                    {dp.partnerGiveFuturePicks.some((p) => p.round === '1R') && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: '#7dd3fc' }}>
+                          🛡️ 상대({partnerTeamObj?.abbr ?? dp.partnerTeamId}) 미래 1R 보호 완화 요구
                         </div>
-                      );
-                    })}
+                        {dp.partnerGiveFuturePicks.map((pk, idx) => {
+                          if (pk.round !== '1R') return null;
+                          const curProt: PickProtectionType = pk.protection ?? 'unprotected';
+                          return (
+                            <div
+                              key={`dt-p1r-${pk.year}-${idx}`}
+                              style={{
+                                background: 'rgba(15,23,42,0.75)',
+                                border: '1px solid rgba(56,189,248,0.28)',
+                                borderRadius: 8,
+                                padding: '7px 8px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 5,
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 800 }}>
+                                <span>상대 {pk.year} 1R</span>
+                                <button
+                                  type="button"
+                                  disabled={!isEditable}
+                                  onClick={() => {
+                                    const next = structuredClone(dp);
+                                    next.partnerGiveFuturePicks[idx].isSwap = !next.partnerGiveFuturePicks[idx].isSwap;
+                                    patchDialogueTerms({ draftTradeProposal: next });
+                                  }}
+                                  style={{
+                                    padding: '2px 7px',
+                                    borderRadius: 999,
+                                    fontSize: 10,
+                                    fontWeight: 800,
+                                    background: pk.isSwap ? 'rgba(56,189,248,0.24)' : 'rgba(148,163,184,0.1)',
+                                    border: pk.isSwap ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.25)',
+                                    color: pk.isSwap ? '#bae6fd' : '#94a3b8',
+                                  }}
+                                >
+                                  {pk.isSwap ? '✓ 스왑 ON' : '직접 양도'}
+                                </button>
+                              </div>
+                              <div style={{ display: 'flex', gap: 4 }}>
+                                {PROTECTION_CHOICES.map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    id={`btn-dt-partner-prot-${idx}-${opt.id}`}
+                                    type="button"
+                                    disabled={!isEditable}
+                                    onClick={() => {
+                                      const next = structuredClone(dp);
+                                      next.partnerGiveFuturePicks[idx].protection = opt.id;
+                                      patchDialogueTerms({ draftTradeProposal: next });
+                                    }}
+                                    style={{
+                                      flex: 1,
+                                      padding: '4px 0',
+                                      borderRadius: 6,
+                                      fontSize: 10.5,
+                                      fontWeight: 800,
+                                      background: curProt === opt.id ? 'rgba(56,189,248,0.22)' : 'rgba(148,163,184,0.08)',
+                                      border: curProt === opt.id ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.18)',
+                                      color: curProt === opt.id ? '#bae6fd' : '#94a3b8',
+                                    }}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* 3. Draft-Night Trade Cash Considerations */}
+                    <div
+                      style={{
+                        background: 'rgba(15,23,42,0.75)',
+                        border: '1px solid rgba(148,163,184,0.2)',
+                        borderRadius: 8,
+                        padding: '7px 8px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 5,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, fontWeight: 800 }}>
+                        <span style={{ color: '#fde68a' }}>💵 드래프트 현금 송출 (Cash)</span>
+                        <span className="font-mono" style={{ fontSize: 10.5, color: userCashBlocked ? '#fb7185' : '#4ade80' }}>
+                          {userCashBlocked ? '2nd Apron 금지' : curCash > 0 ? formatMillions(curCash) : '$0'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        {CASH_PRESETS.map((cp) => (
+                          <button
+                            key={cp.amount}
+                            id={`btn-dt-cash-${cp.amount}`}
+                            type="button"
+                            disabled={!isEditable || (userCashBlocked && cp.amount > 0)}
+                            title={
+                              userCashBlocked && cp.amount > 0
+                                ? '2nd Apron 초과 구단은 CBA 규정상 트레이드 현금을 송출할 수 없습니다.'
+                                : `내 구단 트레이드 현금 ${cp.label} 송출`
+                            }
+                            onClick={() => {
+                              const next = structuredClone(dp);
+                              next.userSendCashUsd = cp.amount;
+                              if (cp.amount > 0) next.partnerSendCashUsd = 0;
+                              patchDialogueTerms({ draftTradeProposal: next });
+                            }}
+                            style={{
+                              flex: 1,
+                              padding: '4px 0',
+                              borderRadius: 6,
+                              fontSize: 10,
+                              fontWeight: 800,
+                              opacity: userCashBlocked && cp.amount > 0 ? 0.45 : 1,
+                              background: curCash === cp.amount ? 'rgba(74,222,128,0.22)' : 'rgba(148,163,184,0.08)',
+                              border: curCash === cp.amount ? '1px solid #4ade80' : '1px solid rgba(148,163,184,0.18)',
+                              color: curCash === cp.amount ? '#bbf7d0' : '#94a3b8',
+                            }}
+                          >
+                            {cp.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 4. Quick Bench / Rotation Player Sweeteners */}
+                    {(userBenchSweeteners.length > 0 || partnerBenchSweeteners.length > 0) && (
+                      <div
+                        style={{
+                          background: 'rgba(15,23,42,0.75)',
+                          border: '1px solid rgba(148,163,184,0.2)',
+                          borderRadius: 8,
+                          padding: '7px 8px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 5,
+                        }}
+                      >
+                        <div style={{ fontSize: 11, fontWeight: 700, color: '#cbd5e1' }}>
+                          🏀 로테이션 선수 퀵 스윗너 토글 (즉석 패키지 보강)
+                        </div>
+                        {userBenchSweeteners.length > 0 && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                            {userBenchSweeteners.map((pl) => {
+                              const included = dp.userGivePlayerIds.includes(pl.id);
+                              return (
+                                <button
+                                  key={`dt-upl-${pl.id}`}
+                                  id={`btn-dt-user-player-${pl.id}`}
+                                  type="button"
+                                  disabled={!isEditable}
+                                  onClick={() => {
+                                    const next = structuredClone(dp);
+                                    next.userGivePlayerIds = included
+                                      ? next.userGivePlayerIds.filter((id) => id !== pl.id)
+                                      : [...next.userGivePlayerIds, pl.id];
+                                    patchDialogueTerms({ draftTradeProposal: next });
+                                  }}
+                                  style={{
+                                    padding: '3px 7px',
+                                    borderRadius: 6,
+                                    fontSize: 10,
+                                    fontWeight: 700,
+                                    background: included ? 'rgba(232,23,75,0.24)' : 'rgba(148,163,184,0.08)',
+                                    border: included ? '1px solid #e8174b' : '1px solid rgba(148,163,184,0.2)',
+                                    color: included ? '#fda4af' : '#cbd5e1',
+                                  }}
+                                >
+                                  {included ? '✓ 송출: ' : '+ 송출: '}
+                                  {pl.name} ({pl.ovr} · {formatMillions(pl.salary)})
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                        {partnerBenchSweeteners.length > 0 && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                            {partnerBenchSweeteners.map((pl) => {
+                              const included = dp.partnerGivePlayerIds.includes(pl.id);
+                              return (
+                                <button
+                                  key={`dt-ppl-${pl.id}`}
+                                  type="button"
+                                  disabled={!isEditable}
+                                  onClick={() => {
+                                    const next = structuredClone(dp);
+                                    next.partnerGivePlayerIds = included
+                                      ? next.partnerGivePlayerIds.filter((id) => id !== pl.id)
+                                      : [...next.partnerGivePlayerIds, pl.id];
+                                    patchDialogueTerms({ draftTradeProposal: next });
+                                  }}
+                                  style={{
+                                    padding: '3px 7px',
+                                    borderRadius: 6,
+                                    fontSize: 10,
+                                    fontWeight: 700,
+                                    background: included ? 'rgba(56,189,248,0.22)' : 'rgba(148,163,184,0.08)',
+                                    border: included ? '1px solid #38bdf8' : '1px solid rgba(148,163,184,0.2)',
+                                    color: included ? '#bae6fd' : '#94a3b8',
+                                  }}
+                                >
+                                  {included ? '✓ 요청: ' : '+ 요청: '}
+                                  {pl.name} ({pl.ovr} · {formatMillions(pl.salary)})
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-                )}
+                );
+              })()}
 
               {/* PHASE 34-A: ROLE PROMISE RESOLUTION STANCE */}
               {activeDialogue.domain === 'role_promise_meeting' && (

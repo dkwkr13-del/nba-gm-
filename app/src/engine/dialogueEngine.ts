@@ -2286,17 +2286,31 @@ function applyTradeTextModifiers(
 function applyDraftTradeTextModifiers(
   proposal: DraftNightTradeProposal,
   protection?: PickProtectionType,
-  wantSwap?: boolean
+  wantSwap?: boolean,
+  cashUsd?: number
 ): DraftNightTradeProposal {
   const next = structuredClone(proposal);
   if (protection) {
-    for (const pk of next.userGiveFuturePicks) {
-      if (pk.round === '1R') pk.protection = protection;
+    const userHas1R = next.userGiveFuturePicks.some((pk) => pk.round === '1R');
+    if (userHas1R) {
+      for (const pk of next.userGiveFuturePicks) {
+        if (pk.round === '1R') pk.protection = protection;
+      }
+    } else {
+      // Trade-Down negotiation: apply requested protection level to partner's incoming future 1R
+      for (const pk of next.partnerGiveFuturePicks) {
+        if (pk.round === '1R') pk.protection = protection;
+      }
     }
   }
   if (wantSwap) {
-    const first1R = next.userGiveFuturePicks.find((pk) => pk.round === '1R');
+    const first1R =
+      next.userGiveFuturePicks.find((pk) => pk.round === '1R') ??
+      next.partnerGiveFuturePicks.find((pk) => pk.round === '1R');
     if (first1R) first1R.isSwap = true;
+  }
+  if (cashUsd && cashUsd > 0) {
+    next.userSendCashUsd = Math.min(8_495_000, Math.round(cashUsd));
   }
   return next;
 }
@@ -2494,7 +2508,8 @@ export function processDialogueUserTurn(params: {
     workingTerms.draftTradeProposal = applyDraftTradeTextModifiers(
       workingTerms.draftTradeProposal,
       parsed.pickProtection,
-      parsed.wantSwap
+      parsed.wantSwap,
+      parsed.cashUsd
     );
   }
   if (session.domain === 'player_meeting' && workingTerms.meetingTopic) {

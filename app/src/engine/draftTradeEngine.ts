@@ -14,6 +14,7 @@ import type {
   Team,
 } from '../types/game';
 import { computeTeamOvr, formatMillions } from '../utils/format';
+import { getTeamTradeCashStatus } from './cbaRulesEngine';
 import {
   createStructuredPickObligation,
   formatPickTransferLabel,
@@ -333,6 +334,47 @@ export function validateDraftNightTrade(params: {
     }
   }
 
+  // Phase 37-A: Trade Cash Considerations CBA checks ($8.495M cap & 2nd Apron send ban)
+  const userCash = Math.max(0, Math.round(proposal.userSendCashUsd ?? 0));
+  const partnerCash = Math.max(0, Math.round(proposal.partnerSendCashUsd ?? 0));
+  if (userCash > 0 && partnerCash > 0) {
+    reasons.push('양 구단이 동시에 현금을 상호 송출할 수 없습니다.');
+  }
+  if (userCash > 0) {
+    const st = getTeamTradeCashStatus(userTeam, cba, true);
+    if (!st.canSendCash && st.blockedReason) {
+      reasons.push(`${userTeam.abbr}: ${st.blockedReason}`);
+    } else if (userCash > st.remainingSend) {
+      reasons.push(
+        `${userTeam.abbr}: 연간 트레이드 현금 송출 잔여 한도(${formatMillions(st.remainingSend)})를 초과했습니다.`
+      );
+    }
+    const recSt = getTeamTradeCashStatus(partnerTeam, cba, true);
+    const partnerRemReceive = Math.max(0, recSt.limit - recSt.received);
+    if (userCash > partnerRemReceive) {
+      reasons.push(
+        `${partnerTeam.abbr}: 연간 트레이드 현금 수령 한도(${formatMillions(partnerRemReceive)})를 초과합니다.`
+      );
+    }
+  }
+  if (partnerCash > 0) {
+    const st = getTeamTradeCashStatus(partnerTeam, cba, true);
+    if (!st.canSendCash && st.blockedReason) {
+      reasons.push(`${partnerTeam.abbr}: ${st.blockedReason}`);
+    } else if (partnerCash > st.remainingSend) {
+      reasons.push(
+        `${partnerTeam.abbr}: 연간 트레이드 현금 송출 잔여 한도(${formatMillions(st.remainingSend)})를 초과했습니다.`
+      );
+    }
+    const recSt = getTeamTradeCashStatus(userTeam, cba, true);
+    const userRemReceive = Math.max(0, recSt.limit - recSt.received);
+    if (partnerCash > userRemReceive) {
+      reasons.push(
+        `${userTeam.abbr}: 연간 트레이드 현금 수령 한도(${formatMillions(userRemReceive)})를 초과합니다.`
+      );
+    }
+  }
+
   return { valid: reasons.length === 0, reasons };
 }
 
@@ -408,8 +450,14 @@ export function evaluateDraftNightTradeAI(params: {
   const partnerGivesPlayers = partnerOutPlayers.reduce((sum, p) => sum + playerTradeValue(p, dir, liveStance), 0);
   const partnerReceivesPlayers = partnerInPlayers.reduce((sum, p) => sum + playerTradeValue(p, dir, liveStance), 0);
 
-  const partnerGivesValue = partnerGivesCurrent + partnerGivesFuture + partnerGivesPlayers;
-  const partnerReceivesValue = partnerReceivesCurrent + partnerReceivesFuture + partnerReceivesPlayers;
+  // Phase 37-A: Cash considerations value ($1M ≈ 7.5 draft trade pts — meaningful sweetener in 2R/late-1R deals)
+  const partnerReceivesCashVal = Math.round(((proposal.userSendCashUsd ?? 0) / 1_000_000) * 7.5);
+  const partnerGivesCashVal = Math.round(((proposal.partnerSendCashUsd ?? 0) / 1_000_000) * 7.5);
+
+  const partnerGivesValue =
+    partnerGivesCurrent + partnerGivesFuture + partnerGivesPlayers + partnerGivesCashVal;
+  const partnerReceivesValue =
+    partnerReceivesCurrent + partnerReceivesFuture + partnerReceivesPlayers + partnerReceivesCashVal;
 
   const minGivePick =
     proposal.partnerGivePickNumbers.length > 0 ? Math.min(...proposal.partnerGivePickNumbers) : 99;
@@ -621,6 +669,7 @@ export function generateAiTradeDownOffers(params: {
     });
     if (!check.valid) continue;
 
+    const topProspect = offseason.availableProspects[0];
     const futureTag =
       extraFuturePicks.length > 0
         ? ` + ${extraFuturePicks.map((fp) => formatPickTransferLabel(fp)).join(' + ')}`
@@ -631,6 +680,9 @@ export function generateAiTradeDownOffers(params: {
         : userPickNum <= 30
           ? `"1라운드 #${userPickNum} 순번에서 꼭 데려오고 싶은 유망주가 있습니다. #${cand.pickNumber} 픽으로 내려가시면서 추가 미래 픽 자산을 확보해 보세요."`
           : `"2라운드 #${userPickNum} 순번에 노리는 숨은 원석이 남았습니다. #${cand.pickNumber} 픽과 추가 2R 자산을 드리겠습니다."`;
+    const urgencyQuote = topProspect
+      ? `"시계가 흐르고 있습니다! #${userPickNum}에 남아 있는 ${topProspect.name}(${topProspect.pos})을 잡기 위해 #${cand.pickNumber} 픽${futureTag} 패키지를 바로 올려드렸습니다. 협상실에서 보호 조건·현금도 조율 가능합니다."`
+      : pitch;
 
     offers.push({
       id: `dto-${offseason.draftYear}-${userPickNum}-${aiTeam.id}`,
@@ -644,6 +696,9 @@ export function generateAiTradeDownOffers(params: {
       extraPlayerIds: [],
       pitch,
       valueRatio: ratio,
+      targetProspectName: topProspect?.name,
+      targetProspectPos: topProspect?.pos ?? topRemainingPos,
+      urgencyQuote,
     });
   }
 
@@ -783,6 +838,18 @@ export function applyDraftNightTrade(params: {
     transferFutureDraftPick(partnerTeam, userTeam, pk, date);
   }
 
+  // 3b. Phase 37-A: Apply Trade Cash Considerations
+  const userSendCash = Math.max(0, Math.round(proposal.userSendCashUsd ?? 0));
+  const partnerSendCash = Math.max(0, Math.round(proposal.partnerSendCashUsd ?? 0));
+  if (userSendCash > 0) {
+    userTeam.tradeCashSent = (userTeam.tradeCashSent ?? 0) + userSendCash;
+    partnerTeam.tradeCashReceived = (partnerTeam.tradeCashReceived ?? 0) + userSendCash;
+  }
+  if (partnerSendCash > 0) {
+    partnerTeam.tradeCashSent = (partnerTeam.tradeCashSent ?? 0) + partnerSendCash;
+    userTeam.tradeCashReceived = (userTeam.tradeCashReceived ?? 0) + partnerSendCash;
+  }
+
   // 4. Refresh activeTradeOffers according to new On-The-Clock owner
   const nowOnClock = nextOff.pickSlots[nextOff.currentPickIdx]?.ownerTeamId;
   if (nowOnClock === userTeamId) {
@@ -815,11 +882,15 @@ export function applyDraftNightTrade(params: {
       teamId: userTeam.id,
       receivedPlayers: partnerOutPlayers.map((p) => `${p.name} (${p.pos}, OVR ${p.ovr})`),
       receivedPicks: userRecPicks,
+      receivedCash: partnerSendCash > 0 ? partnerSendCash : undefined,
+      sentCash: userSendCash > 0 ? userSendCash : undefined,
     },
     {
       teamId: partnerTeam.id,
       receivedPlayers: userOutPlayers.map((p) => `${p.name} (${p.pos}, OVR ${p.ovr})`),
       receivedPicks: partnerRecPicks,
+      receivedCash: userSendCash > 0 ? userSendCash : undefined,
+      sentCash: partnerSendCash > 0 ? partnerSendCash : undefined,
     },
   ];
 
