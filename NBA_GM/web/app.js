@@ -754,7 +754,7 @@ function playerModal(id) {
   const press = p.draftPress ? `<div class="small dim">지명 당시 언론 평가: ${p.draftPress.n}순위 · 공개 빅보드 ${p.draftPress.bb}위${p.draftPress.k ? ' · ' + PRESS_K[p.draftPress.k] : ''} (${p.draftPress.d} 기준 외부 여론)</div>` : '';
   const P = {
     ov: `${typeof scoutRepCard === 'function' ? scoutRepCard(p) : ''}${form}${typeof gevCard === 'function' ? gevCard(p) : ''}${talkCard(p)}${typeof rumorCard === 'function' ? rumorCard(p) : ''}`,
-    rt: pub + rt,
+    rt: pub + rt + (typeof skCard === 'function' ? panel('특기', skCard(p), { right: '실제 기록 기준 · 능숙·뛰어남·리그 정상급' }) : ''),
     rec: `${ssn || psn ? panel(G.phase === 'po' ? '이번 시즌·플레이오프' : '이번 시즌', `${ssn}${psn}`, { right: '게임 내 기록' }) : ''}${typeof olStashCard === 'function' ? olStashCard(p) : ''}${careerCardP(p)}${typeof awardsCard === 'function' ? awardsCard(p) : ''}${typeof realHistCard === 'function' ? realHistCard(p) : ''}${opn(gameLogP(p))}`,
     con: `${cont}${pfMiscCard(p)}${typeof twInfo === 'function' ? twInfo(p) : ''}`,
     per: typeof traitsPane === 'function' ? traitsPane(p) : '',

@@ -82,7 +82,7 @@ function bioOffseason() {
 }
 const bioAth = p => p.bChg && G && p.bChg.y === G.year ? p.bChg.ath : 0;   /* 그 시즌 운동능력(림 마무리 로짓) */
 function bioBMI(p) { const B = bodyOf(p); return B && B.wt && B.ht ? B.wt / Math.pow(B.ht / 100, 2) : 24; }
-const bioInjMul = p => 1 + clamp(.02 * (bioBMI(p) - 26), 0, .10);
+const bioInjMul = p => (1 + clamp(.02 * (bioBMI(p) - 26), 0, .10)) * (p.durM || 1);   /* durM: 실제 선수 내구성(최근 4시즌 결장 비율, 평균 쪽 50% 회귀 — data/tools/build_ratings2.py). 생성 선수는 1 */
 const BIO_LOWER = new Set([0, 1, 2, 3, 6]);   /* INJ_PART 무릎·발목·고관절·발·종아리 */
 /* 선수 카드 한 줄: 생년월일(나이) · 키 · 몸무게 · 윙스팬 */
 function bioLine(p) {
@@ -141,6 +141,7 @@ function bioFill() {
   for (const t in G.teams) all.push(...G.teams[t]); for (const t in G.tw || {}) all.push(...G.tw[t]);
   all.push(...(G.fa || []), ...(G.scout || []), ...((G.draft && G.draft.cls) || []));
   for (const p of all) {
+    if (p.real && p.sk === undefined) { const d = bioIx().get(p.name); if (d && d.sk) p.sk = JSON.parse(JSON.stringify(d.sk)); if (d && d.dur && p.durM == null) p.durM = d.dur; }   /* 옛 세이브: 실제 기록 특기 */
     if (p.real && !p.real.bd) {   /* 옛 세이브(2026-12-19 전): 원자료에서 생년월일·윙스팬을 채운다 */
       const d = bioIx().get(p.name), b = d && d.bd || bioBorn(p.real.born);
       if (d) { if (!p.real.ht && d.ht) { p.real.ht = d.ht; p.real.wt = d.wt; } if (d.ws && !p.real.ws) { p.real.ws = d.ws; p.real.wsS = d.wsS; p.real.wsY = d.wsY || null; } }

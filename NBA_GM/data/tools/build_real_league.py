@@ -67,6 +67,24 @@ def size_cap(a, body):
     for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
         if x0 <= v <= x1: return y0 + (y1 - y0) * (v - x0) / max(1e-6, x1 - x0)
     return 99 if SIZE_VAR[a] != 'B' else pts[0][1]
+# ── 세부 능력치 재구성(2026-12-19, data/tools/build_ratings2.py): B-Ref·NBA.com 트래킹·컴바인 근거 z점수를 기존 능력치 분포의 같은 분위로 옮긴다(클러치는 공개 원자료가 없어 기존 값 유지) ──
+R2 = json.load(open(os.path.join(D, '../source/ext/ratings2_2026-12-19.json'), encoding='utf-8'))['p']
+TRK = json.load(open(os.path.join(D, '../source/ext/tracking_2026-12-19.json'), encoding='utf-8'))['p']
+def _nn(n):
+    n = unicodedata.normalize('NFKD', n); n = ''.join(c for c in n if not unicodedata.combining(c)).lower()
+    n = re.sub(r' (jr|sr)\.?$', '', n); n = re.sub(r' (iii|ii|iv)$', '', n); return re.sub(r'[^a-z]', '', n)
+R2N = {_nn(v['nm']): (b, v) for b, v in R2.items() if v.get('nm')}
+R2_HIT = [k for k in R if k in R2N]
+for _a in [a for a in ('three','mid','ft','close','layup','dunk','sdunk','hook','postc','pass','handle','spdball','offball','perim','lat','diq','intd','blk','stl','spd','acc','vert','str','sta','hus','biq','siq','oreb','dreb')]:
+    _vals = sorted(R[k]['attrs'][_a] for k in R2_HIT)
+    _ord = sorted(R2_HIT, key=lambda k: R2N[k][1]['z'][_a])
+    for _i, k in enumerate(_ord): R[k]['attrs'][_a] = _vals[_i]
+for k in R2_HIT:
+    _b, _v = R2N[k]; R[k]['bbr2'] = _b; R[k]['athS'] = ''.join('c' if _v['ath_src'][x] == 'cmb' else 'e' for x in ('spd', 'acc', 'lat', 'vert'))
+    _lb = TRK.get(_b, {}).get('lb'); R[k]['lb'] = (_lb[0] + _lb[1]) if _lb else None
+    if _v.get('dur'): R[k]['dur'] = _v['dur'][0]   # 내구성: 부상 확률 배수(최근 4시즌 결장 비율, 평균 쪽 50% 회귀)
+    if _v.get('sk'): R[k]['sk'] = {c: [t[0], t[2]] + [e[1] for e in t[1]] for c, t in _v['sk'].items()}   # 특기: [등급, 백분위, 근거 값…] (이름·라벨은 web/skills.js)
+print('ratings2 remap', len(R2_HIT), 'of', len(R))
 SIZE_LOG = collections.Counter()
 for _k, _rr in R.items():
     _rr['attrs0'] = dict(_rr['attrs']); _ps = (_rr.get('pos') or 'SF').split('-')[0]; _bd = _body(_rr['name'], _ps); _u = UNCAP.get(_rr['name'], {})
@@ -119,9 +137,10 @@ allp = [(t, p) for t in S['teams'] for p in t['players']]
 stat = [(t, p) for t, p in allp if p['contract']['type'] != 'twoway' and nn(p['name']) in R and R[nn(p['name'])]['mp'] >= MIN_MP]
 std = [x for x in allp if x[1]['contract']['type'] != 'twoway']
 COVER = len(stat) / len(std)
-def impact(rr):  # 기록 영향력 점수(순위만 쓴다) — 위 1) 참조
-    m = rr['mp']; b = rr['basis']; w = m / (m + 2500)
-    return 2.15 * (b.get('bpm') or 0) * w + .40 * (rr['role']['mpg'] - 22) + .12 * ((b.get('usg') or 20) - 20) + 80 * (b.get('ws48') or 0) * w
+def impact(rr):  # 기록 영향력 점수(순위만 쓴다) — 위 1) 참조. 2026-12-19: LEBRON(박스+RAPM 공개 영향력 지표) 추가, 출전 시간 비중 0.40→0.25
+    m = rr['mp']; b = rr['basis']; w = m / (m + 2500); lb = rr.get('lb')
+    if lb is None: return 2.15 * (b.get('bpm') or 0) * w + .40 * (rr['role']['mpg'] - 22) + .12 * ((b.get('usg') or 20) - 20) + 80 * (b.get('ws48') or 0) * w
+    return 1.9 * lb * w + 1.0 * (b.get('bpm') or 0) * w + .25 * (rr['role']['mpg'] - 22) + .08 * ((b.get('usg') or 20) - 20) + 45 * (b.get('ws48') or 0) * w
 def drift(a):  # engine.js driftExp(정본 성장·쇠퇴표)와 같은 값
     return 2.2 if a <= 22 else 1.0 if a <= 25 else .5 if a <= 26 else 0 if a <= 28 else -.5 if a <= 29 else -1.3 if a <= 31 else -2.0 if a <= 32 else -3.0 if a <= 33 else -3.3 if a <= 34 else -4.0 if a <= 35 else -5.5
 tq = sorted(impact(R[nn(p['name'])]) for _, p in stat)  # 오름차순, 순위 보간용
@@ -200,6 +219,9 @@ def conv(p, team):
         out['mp'] = rr['mp']; out['g'] = rr['g']; out['ss'] = rr['seasons']; out['usg'] = round(rr['tend']['usg'] / 100, 3); out['ts'] = rr['basis']['ts']
         out['b'] = {k: rr['basis'][k] for k in ('pts', 'trb', 'ast', 'ts', 'usg', 'bpm', 'per', 'fg3') if k in rr['basis']}
         out.update(rt_fields(rr))
+        if rr.get('sk'): out['sk'] = rr['sk']
+        if rr.get('athS'): out['athS'] = rr['athS']
+        if rr.get('dur'): out['dur'] = rr['dur']
     return out
 
 
@@ -274,9 +296,9 @@ for k, rr in R.items():
     b = BIO['fa'].get(rr['name'], {}); age = season_age(b['bd']) if b.get('bd') else int(rr['age'])   # 원자료 나이는 한 시즌 전(2025-26) 값 → 생년월일로 2026-27 시즌 나이
     est = stat_est(rr, age); pos = rr.get('pos', 'SF'); a1, a2 = arch_of(rr, pos, est, age)
     fa.append({'n': rr['name'], 'pos': pos, 'age': age, 'ht': b.get('ht'), 'wt': b.get('wt'), 'bbr': b.get('bbr'), **bio_fields(b), **tr_fields(rr['name']), 'est': round(est, 1), 'src': 'stats', 'a': a1, 'a2': a2, 'mp': rr['mp'], 'g': rr['g'], 'ss': rr['seasons'],
-               'usg': round(rr['tend']['usg'] / 100, 3), 'ts': rr['basis']['ts'], 'b': {x: rr['basis'][x] for x in ('pts', 'trb', 'ast', 'ts', 'usg', 'bpm', 'per', 'fg3') if x in rr['basis']}, 'ty': 'fa', **rt_fields(rr)})
-meta = {'roster_source': S['source'], 'ratings_source': 'Basketball-Reference NBA_2025~2027 per_game/advanced/shooting/per_poss (가중 0.6/1.0/1.5×출전분), 2026-11-27 수집',
-        'est_method': '공개 추정 OVR: 기록 영향력 점수(BPM·WS/48·출전·사용률) 순위→엔진 분포 분위수 매핑(COVER=%.3f) + 나이 보정 0.5×정본 성장표, 기록 부족은 지명순위/연봉(FV 역함수)/투웨이 규칙 — data/README.md 참조' % COVER,
+               'usg': round(rr['tend']['usg'] / 100, 3), 'ts': rr['basis']['ts'], 'b': {x: rr['basis'][x] for x in ('pts', 'trb', 'ast', 'ts', 'usg', 'bpm', 'per', 'fg3') if x in rr['basis']}, 'ty': 'fa', **rt_fields(rr), **({'sk': rr['sk']} if rr.get('sk') else {}), **({'athS': rr['athS']} if rr.get('athS') else {}), **({'dur': rr['dur']} if rr.get('dur') else {})})
+meta = {'roster_source': S['source'], 'ratings_source': 'Basketball-Reference NBA_2025~2027 + NBA.com 트래킹·허슬·수비·플레이타입·LEBRON + 컴바인 실측(데뷔 기준값, 나이 하락 반영) — data/tools/build_ratings2.py, 2026-12-19 재구성',
+        'est_method': '공개 추정 OVR: 기록 영향력 점수(LEBRON·BPM·WS/48·출전·사용률) 순위→엔진 분포 분위수 매핑(COVER=%.3f) + 나이 보정 0.5×정본 성장표, 기록 부족은 지명순위/연봉(FV 역함수)/투웨이 규칙 — data/README.md 참조' % COVER,
         'fa_note': '로스터에 없는 최근(2026·2027 시즌 기록) 선수를 FA로 둔다. 실제 계약·은퇴 여부는 확인하지 않았다(소속 미확인).',
         'cap2027': S.get('cap2027'), 'pickDeals': S.get('pickDeals'), 'built_by': 'data/tools/build_real_league.py'}
 # 아키타입별 신체 분포(2026-12-19, 사용자: 드래프트 후보 신체는 아키타입별로 생성 + 가끔 돌연변이·포지션 틀을 깨는 선수):
