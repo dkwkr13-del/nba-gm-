@@ -133,6 +133,15 @@ import {
   type OfficeEventVoteId,
 } from '../engine/boardOfGovernorsEngine';
 import {
+  buildHofInductionCeremony,
+  buildJerseyRetirementCeremony,
+  buildRingNightCeremony,
+  buildSyntheticHofShowcase,
+  completeDynastyCeremony,
+  createChampionshipRingArtifact,
+  type DynastyCeremonyPayload,
+} from '../engine/dynastyCeremonyEngine';
+import {
   advanceDeadlineMarket,
   buildDeadlineRumors,
   canClaimWaiverPlayer,
@@ -311,6 +320,7 @@ import type {
   DialogueCooldownEntry,
   DialogueLiveTerms,
   DialogueSession,
+  CeremonySpeechStyle,
   DialogueTranscriptEntry,
 } from '../types/game';
 import {
@@ -827,6 +837,14 @@ interface GameStore {
   updateOfficeEventSettings: (patch: Partial<OfficeEventRandomSettings>) => void;
   openBogOfficeEventCenter: () => void;
   clearFrontOfficeInitialSubTab: () => void;
+
+  // Phase 40-D: 파이널 우승 반지 수여식 · 영구결번 세리머니 & 다이너스티 명예의 전당 연출
+  activeCeremony: DynastyCeremonyPayload | null;
+  openRingCeremony: (ringId?: string) => void;
+  openJerseyCeremony: (jerseyId: string) => void;
+  openHofCeremony: (inducteePlayerId?: string) => void;
+  completeActiveCeremony: (speechStyle: CeremonySpeechStyle) => string;
+  closeActiveCeremony: () => void;
 }
 
 function buildSnapshot(state: GameStore, slotId: number, saveName?: string): PersistedGameSnapshot | null {
@@ -2141,6 +2159,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   trainingCampLab: null,
   boardOfGovernors: null,
   frontOfficeInitialSubTab: null,
+  activeCeremony: null,
   logs: [],
   activeTab: 'home',
   selectedPlayerId: null,
@@ -5390,6 +5409,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
 
     let nextNewsPo = roundMed.newsFeed;
+    let mintedRingCeremony: DynastyCeremonyPayload | null = null;
     if (nextPo.stage === 'complete' && champTeam) {
       const finalsSeriesPo = nextPo.series.find((s) => s.round === 4);
       const runnerUpIdPo =
@@ -5411,6 +5431,30 @@ export const useGameStore = create<GameStore>((set, get) => ({
         seriesScore: seriesScoreStr,
       });
       nextNewsPo = mergeNewsUpdates(nextNewsPo, champNews);
+
+      if (champTeam.id === state.userTeamId) {
+        const existingUserRings = state.seasonHistory.filter((h) => h.championId === state.userTeamId).length;
+        const ringArtifact = createChampionshipRingArtifact({
+          team: champTeam,
+          season: state.season,
+          runnerUpName: runnerUpPo.name,
+          seriesScore: seriesScoreStr,
+          finalsMvpName: nextPo.finalsMvp?.name ?? champTeam.players[0]?.name ?? champTeam.abbr,
+          finalsMvpStats: nextPo.finalsMvp
+            ? `Finals MVP · ${nextPo.finalsMvp.ppg} PPG · ${nextPo.finalsMvp.rpg} RPG · ${nextPo.finalsMvp.apg} APG`
+            : 'Finals MVP · 우승 주역',
+          existingUserRings,
+        });
+        nextRecordsPo = {
+          ...nextRecordsPo,
+          championshipRings: [ringArtifact, ...(nextRecordsPo.championshipRings ?? [])].slice(0, 24),
+        };
+        mintedRingCeremony = buildRingNightCeremony({
+          ring: ringArtifact,
+          team: champTeam,
+          currentDate: nextDate,
+        });
+      }
     }
 
     set({
@@ -5426,6 +5470,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       frontOffice: nextFoPo,
       leagueRecords: nextRecordsPo,
       newsFeed: nextNewsPo,
+      ...(mintedRingCeremony ? { activeCeremony: mintedRingCeremony } : {}),
       inbox: [...roundMed.inbox, ...extraInbox, ...state.inbox].slice(0, 80),
       logs: [
         ...roundMed.logs,
@@ -8686,12 +8731,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
       quickLinkLabel: '영구결번실 보기',
     };
 
+    const jerseyCeremony = buildJerseyRetirementCeremony({
+      jersey: res.added,
+      team: userTeam,
+      currentDate: state.currentDate,
+    });
+
     set({
       leagueRecords: res.state,
+      activeCeremony: jerseyCeremony,
       logs: [log, ...state.logs].slice(0, 200),
       inbox: [inboxMsg, ...state.inbox].slice(0, 80),
       toast: {
-        message: `🏛️ ${userTeam.abbr} #${res.added.jerseyNumber} ${res.added.playerName} 영구결번 헌액 완료!`,
+        message: `🏛️ ${userTeam.abbr} #${res.added.jerseyNumber} ${res.added.playerName} 영구결번 세리머니가 시작됩니다!`,
         tone: 'success',
       },
     });
@@ -9982,6 +10034,119 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   clearFrontOfficeInitialSubTab: () => {
     set({ frontOfficeInitialSubTab: null });
+  },
+
+  // ================= PHASE 40-D: 파이널 우승 반지 수여식 · 영구결번 세리머니 & 다이너스티 명예의 전당 =================
+  openRingCeremony: (ringId) => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return;
+    const rings = (state.leagueRecords?.championshipRings ?? []).filter((r) => r.teamId === userTeam.id);
+    let targetRing = ringId ? rings.find((r) => r.id === ringId) : rings[0];
+
+    if (!targetRing) {
+      const existingUserRings = state.seasonHistory.filter((h) => h.championId === userTeam.id).length;
+      const star = [...userTeam.players].sort((a, b) => b.ovr - a.ovr)[0];
+      targetRing = createChampionshipRingArtifact({
+        team: userTeam,
+        season: state.season,
+        runnerUpName: 'NBA 역대 왕조 기념전',
+        seriesScore: '4-2',
+        finalsMvpName: star?.name ?? `${userTeam.abbr} Franchise Star`,
+        finalsMvpStats: `프랜차이즈 에이스 · OVR ${star?.ovr ?? 88}`,
+        existingUserRings,
+        isCommemorativePreview: existingUserRings === 0,
+      });
+    }
+
+    set({
+      activeCeremony: buildRingNightCeremony({
+        ring: targetRing,
+        team: userTeam,
+        currentDate: state.currentDate,
+      }),
+    });
+  },
+
+  openJerseyCeremony: (jerseyId) => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return;
+    const jersey = (state.leagueRecords?.retiredJerseys ?? []).find((j) => j.id === jerseyId);
+    if (!jersey) return;
+    const jerseyTeam = state.teams.find((t) => t.id === jersey.teamId) ?? userTeam;
+    set({
+      activeCeremony: buildJerseyRetirementCeremony({
+        jersey,
+        team: jerseyTeam,
+        currentDate: state.currentDate,
+      }),
+    });
+  },
+
+  openHofCeremony: (inducteePlayerId) => {
+    const state = get();
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    if (!userTeam) return;
+    const found = inducteePlayerId
+      ? state.hallOfFame.find((h) => h.playerId === inducteePlayerId)
+      : state.hallOfFame.find((h) => h.primaryTeamId === userTeam.id) ?? state.hallOfFame[0];
+
+    const inductee =
+      found ??
+      buildSyntheticHofShowcase({
+        team: userTeam,
+        season: state.season,
+        careerStats: state.careerStats,
+      });
+    const inducteeTeam = state.teams.find((t) => t.id === inductee.primaryTeamId) ?? userTeam;
+    set({
+      activeCeremony: buildHofInductionCeremony({
+        inductee,
+        team: inducteeTeam,
+        currentDate: state.currentDate,
+      }),
+    });
+  },
+
+  completeActiveCeremony: (speechStyle) => {
+    const state = get();
+    if (!state.activeCeremony) return '';
+    const baseRecords = state.leagueRecords ?? createInitialLeagueRecordsState();
+    const res = completeDynastyCeremony({
+      ceremony: state.activeCeremony,
+      speechStyle,
+      teams: state.teams,
+      userTeamId: state.userTeamId,
+      business: state.business,
+      frontOffice: state.frontOffice,
+      leagueRecords: baseRecords,
+      currentDate: state.currentDate,
+    });
+    const newLog: ActivityLog = {
+      id: `log-ceremony-${Date.now()}`,
+      date: state.currentDate,
+      type: 'system',
+      message: res.logMessage,
+    };
+    set({
+      teams: res.teams,
+      business: res.business,
+      frontOffice: res.frontOffice,
+      leagueRecords: res.leagueRecords,
+      inbox: [res.inboxMessage, ...state.inbox].slice(0, 80),
+      logs: [newLog, ...state.logs].slice(0, 200),
+      toast: {
+        message: res.logMessage,
+        tone: 'success',
+      },
+    });
+    void get().saveToSlot(0, '자동 저장 (AUTO)');
+    return res.rewardSummary;
+  },
+
+  closeActiveCeremony: () => {
+    set({ activeCeremony: null });
   },
 }));
 

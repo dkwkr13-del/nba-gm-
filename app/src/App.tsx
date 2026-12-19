@@ -59,6 +59,9 @@ const GmCareerReviewModal = lazy(() =>
 const DialogueRoomModal = lazy(() =>
   import('./components/DialogueRoomModal').then((m) => ({ default: m.DialogueRoomModal }))
 );
+const DynastyCeremonyModal = lazy(() =>
+  import('./components/DynastyCeremonyModal').then((m) => ({ default: m.DynastyCeremonyModal }))
+);
 
 function TabLoadingFallback() {
   return (
@@ -143,6 +146,7 @@ export default function App() {
     liveMatch,
     activeEvent,
     activeDialogue,
+    activeCeremony,
     expansionModalOpen,
     careerReviewModalOpen,
     toast,
@@ -410,6 +414,7 @@ export default function App() {
         )}
         {activeEvent && <NarrativeModal event={activeEvent} />}
         {activeDialogue && <DialogueRoomModal />}
+        {activeCeremony && <DynastyCeremonyModal key={activeCeremony.id} />}
       </Suspense>
 
       {toast && (

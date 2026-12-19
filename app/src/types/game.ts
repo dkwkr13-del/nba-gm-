@@ -2610,9 +2610,60 @@ export interface RetiredJerseyEntry {
   isUserInducted?: boolean;
 }
 
+export type CeremonyType = 'ring_night' | 'jersey_retirement' | 'hof_induction';
+
+export type CeremonySpeechStyle = 'dynasty_vow' | 'fan_tribute' | 'legacy_torch';
+
+export interface RingRecipientEntry {
+  playerId: string;
+  name: string;
+  pos: string;
+  ovr: number;
+  roleTag: string;
+}
+
+export interface ChampionshipRingArtifact {
+  id: string;
+  season: string;
+  teamId: string;
+  teamAbbr: string;
+  teamName: string;
+  teamPrimaryColor: string;
+  teamSecondaryColor: string;
+  ringNumber: number; // Franchise/dynasty ring index
+  caratCount: number; // e.g., 16.4 ct
+  diamondCount: number; // e.g., 98 custom diamonds
+  engravedMotto: string;
+  finalsMvpName: string;
+  finalsMvpStats: string;
+  runnerUpName: string;
+  seriesScore: string;
+  rosterRecipients: RingRecipientEntry[];
+  bannerRaised: boolean;
+  ceremonyDate?: string;
+  speechStyle?: CeremonySpeechStyle;
+  isCommemorativePreview?: boolean;
+}
+
+export interface CeremonyHistoryRecord {
+  id: string;
+  type: CeremonyType;
+  season: string;
+  date: string;
+  teamId: string;
+  teamAbbr: string;
+  title: string;
+  honoreeName: string;
+  speechStyle: CeremonySpeechStyle;
+  speechLabel: string;
+  rewardSummary: string;
+}
+
 export interface LeagueRecordsState {
   records: LeagueRecordEntry[];
   retiredJerseys: RetiredJerseyEntry[];
+  championshipRings?: ChampionshipRingArtifact[];
+  ceremonyLog?: CeremonyHistoryRecord[];
 }
 
 // ---------------- PHASE 14: NBA NEWSROOM & MEDIA ECOSYSTEM ----------------

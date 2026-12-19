@@ -91,6 +91,7 @@ export function ArchiveTab() {
     hallOfFame,
     leagueRecords,
     retireJerseyForUserTeam,
+    openHofCeremony,
     openPlayerProfile,
   } = useGameStore();
 
@@ -270,7 +271,7 @@ export function ArchiveTab() {
             onClick={() => setSubTab('dynasty')}
           >
             <Sparkles size={14} />
-            왕조 배너 홀 &amp; 타임라인
+            왕조 배너 · 반지 · 세리머니 홀
             <span className="badge badge-amber">
               {seasonHistory.length + 1}S
             </span>
@@ -813,14 +814,29 @@ export function ArchiveTab() {
       {subTab === 'hof' && (
         <>
           <div className="panel">
-            <div className="panel-header">
+            <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
               <h3 className="panel-title">
                 <Crown size={17} color="#fdb927" />
                 네이스미스 농구 명예의 전당 (Hall of Fame · {hallOfFame.length}명 헌액)
               </h3>
-              <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                은퇴 시 커리어 HoF 지수 42+ · MVP · 파이널 MVP · 우승+All-NBA 달성 시 자동 헌액
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  은퇴 시 커리어 HoF 지수 42+ · MVP · 파이널 MVP · 우승+All-NBA 달성 시 자동 헌액
+                </span>
+                <button
+                  id="btn-archive-open-hof-ceremony"
+                  className="btn btn-sm btn-primary"
+                  style={{
+                    background: 'linear-gradient(90deg, #d97706, #fdb927)',
+                    borderColor: '#fde68a',
+                    color: '#0a0e1a',
+                    fontWeight: 800,
+                  }}
+                  onClick={() => openHofCeremony()}
+                >
+                  🏛️ 명예의 전당 헌액식 개최
+                </button>
+              </div>
             </div>
             <div className="panel-body">
               {hallOfFame.length === 0 ? (
