@@ -11,9 +11,9 @@ const { chromium } = require('playwright'); const path = require('path');
     const run = d => { while (d.i < 60) { if (d.seq[d.i] === me0) draftUserPick(d.cls.find(x => !x.drafted && !x.overseas).id); else aiPickAt(d.i); } };
     // N1 2라운드 지명자(우리·AI)만 비보장, 1라운드·해외 스태시는 아님
     let d = fresh(); d.seq[40] = me0; d.seq[41] = me0; d.seq[44] = me0; run(d); draftFinish();
-    const all = []; for (let t = 0; t < 30; t++) for (const p of G.teams[t]) if (p.rookie && p.draftYear === G.year - 1 && p.pick) all.push(p);
+    const all = []; for (let t = 0; t < 30; t++) for (const p of G.teams[t].concat(G.tw && G.tw[t] || [])) if ((p.rookie || p.tw) && p.draftYear === G.year - 1 && p.pick) all.push(p);   /* 투웨이로 간 2라운더도 센다(실제 2라운더 다수가 투웨이 — 하위 지명 재능 보정 뒤 정식 계약 2라운더가 17 → 10명) */
     const r2 = all.filter(p => p.pick > 30), r1 = all.filter(p => p.pick <= 30);
-    ok('N1', r2.length > 10 && r2.every(p => p.ng2) && r1.every(p => !p.ng2) && stashList().every(p => !p.ng2), `2라운드 ${r2.length}명 전원 비보장, 1라운드 ${r1.length}명 보장`);
+    ok('N1', r2.length > 10 && r2.every(p => p.ng2 || p.tw) && r2.filter(p => !p.tw).length >= 5 && r1.every(p => !p.ng2) && stashList().every(p => !p.ng2), `2라운드 ${r2.length}명 전원 비보장, 1라운드 ${r1.length}명 보장`);
     // N2 분쟁: 해시 20% 안팎(우리 지명자 한정), 같은 상태에서 재현, 수용/거부 효과
     const rate = (() => { let c = 0, m = 4000; for (let i = 0; i < m; i++) if (hrand('guardisp', 2027, i) < .2) c++; return c / m; })();
     const disp = G.inbox.filter(m => m.type === 'guar_disp'), mine = G.teams[me0].filter(p => p.ng2);
