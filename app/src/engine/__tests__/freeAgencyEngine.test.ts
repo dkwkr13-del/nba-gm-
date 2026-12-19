@@ -15,8 +15,8 @@ import {
   toggleRfaQualifyingOffer,
   validateFaContractOffer,
   validateSignAndTrade,
-} from '../freeAgencyEngine';
-import { rolloverToNextSeason } from '../offseasonEngine';
+} from '../cba/freeAgencyEngine';
+import { rolloverToNextSeason } from '../cba/offseasonEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

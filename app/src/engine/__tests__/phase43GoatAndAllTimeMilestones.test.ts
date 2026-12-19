@@ -6,8 +6,8 @@ import {
   buildAllTimeCareerLeaderboardSnapshot,
   computeGoatScore,
   detectMilestoneOvertakesAndNews,
-} from '../goatAndAllTimeEngine';
-import { createInitialLeagueRecordsState } from '../recordsEngine';
+} from '../analytics/goatAndAllTimeEngine';
+import { createInitialLeagueRecordsState } from '../analytics/recordsEngine';
 import { useGameStore } from '../../store/gameStore';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;

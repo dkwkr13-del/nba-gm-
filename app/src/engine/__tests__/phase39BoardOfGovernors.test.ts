@@ -14,15 +14,15 @@ import {
   lobbyTeamOwnerOnProposal,
   removeOfficeEventVote,
   updateOfficeEventRandomSettings,
-} from '../boardOfGovernorsEngine';
-import { createInitialBusinessState } from '../businessEngine';
-import { getMinQualifyingAwardGames } from '../cbaRulesEngine';
-import { createInitialFrontOfficeState } from '../frontOfficeEngine';
-import { runDraftLottery } from '../offseasonEngine';
-import { initializePlayoffs } from '../playoffs';
-import { createInitialRumorBackchannelState } from '../rumorBackchannelEngine';
-import { DEFAULT_LEAGUE_SETTINGS } from '../settingsEngine';
-import { validateMultiTeamTradeCBA } from '../tradeEngine';
+} from '../ai/boardOfGovernorsEngine';
+import { createInitialBusinessState } from '../cba/businessEngine';
+import { getMinQualifyingAwardGames } from '../cba/cbaRulesEngine';
+import { createInitialFrontOfficeState } from '../cba/frontOfficeEngine';
+import { runDraftLottery } from '../cba/offseasonEngine';
+import { initializePlayoffs } from '../match/playoffs';
+import { createInitialRumorBackchannelState } from '../ai/rumorBackchannelEngine';
+import { DEFAULT_LEAGUE_SETTINGS } from '../analytics/settingsEngine';
+import { validateMultiTeamTradeCBA } from '../cba/tradeEngine';
 import { useGameStore } from '../../store/gameStore';
 import type { CBAConfig, DraftProspect, MultiTeamTradeProposal, Team } from '../../types/game';
 

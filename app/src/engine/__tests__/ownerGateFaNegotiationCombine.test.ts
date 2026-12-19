@@ -4,18 +4,18 @@ import {
   createInitialFrontOfficeState,
   evaluateOwnerLuxuryTaxGate,
   requestOwnerBudgetApproval,
-} from '../frontOfficeEngine';
+} from '../cba/frontOfficeEngine';
 import {
   advanceFaNegotiationRound,
   getRecommendedRolePromiseForFa,
-} from '../freeAgencyEngine';
+} from '../cba/freeAgencyEngine';
 import {
   advanceScoutingByDate,
   applyCombineMeasurablesAndBoardShifts,
   computeProspectFogOfWar,
   createInitialScoutingState,
   inviteProspectToPrivateWorkout,
-} from '../scoutingEngine';
+} from '../ai/scoutingEngine';
 import type { FreeAgent, LeagueDataFile } from '../../types/game';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;

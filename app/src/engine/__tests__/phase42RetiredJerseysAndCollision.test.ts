@@ -8,13 +8,13 @@ import {
   isJerseyNumberAvailable,
   LEAGUE_WIDE_RETIRED_NUMBERS,
   resolveJerseyCollisionsAfterRetirement,
-} from '../jerseyNumberEngine';
+} from '../cba/jerseyNumberEngine';
 import {
   createInitialLeagueRecordsState,
   migrateLeagueRecordsSeededJerseys,
   retireFranchiseJersey,
   SEEDED_RETIRED_JERSEYS,
-} from '../recordsEngine';
+} from '../analytics/recordsEngine';
 import { useGameStore } from '../../store/gameStore';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;

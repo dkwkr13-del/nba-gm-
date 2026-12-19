@@ -19,48 +19,48 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { TeamSelect } from './components/TeamSelect';
-import { TopBar } from './components/TopBar';
+import { TeamSelect } from './components/shared/TeamSelect';
+import { TopBar } from './components/shared/TopBar';
 import { type ActiveTab, useGameStore } from './store/gameStore';
 
 // Tab-level & modal-level code splitting for fast initial load
-const HomeTab = lazy(() => import('./components/HomeTab').then((m) => ({ default: m.HomeTab })));
-const InboxTab = lazy(() => import('./components/InboxTab').then((m) => ({ default: m.InboxTab })));
-const NewsTab = lazy(() => import('./components/NewsTab').then((m) => ({ default: m.NewsTab })));
-const LockerRoomTab = lazy(() => import('./components/LockerRoomTab').then((m) => ({ default: m.LockerRoomTab })));
-const ScheduleTab = lazy(() => import('./components/ScheduleTab').then((m) => ({ default: m.ScheduleTab })));
-const AllStarTab = lazy(() => import('./components/AllStarTab').then((m) => ({ default: m.AllStarTab })));
-const DevelopmentTab = lazy(() => import('./components/DevelopmentTab').then((m) => ({ default: m.DevelopmentTab })));
-const StandingsTab = lazy(() => import('./components/StandingsTab').then((m) => ({ default: m.StandingsTab })));
-const RosterTab = lazy(() => import('./components/RosterTab').then((m) => ({ default: m.RosterTab })));
-const TradeTab = lazy(() => import('./components/TradeTab').then((m) => ({ default: m.TradeTab })));
-const TacticsTab = lazy(() => import('./components/TacticsTab').then((m) => ({ default: m.TacticsTab })));
-const FinanceTab = lazy(() => import('./components/FinanceTab').then((m) => ({ default: m.FinanceTab })));
-const PicksTab = lazy(() => import('./components/PicksTab').then((m) => ({ default: m.PicksTab })));
-const OffseasonTab = lazy(() => import('./components/OffseasonTab').then((m) => ({ default: m.OffseasonTab })));
-const FreeAgentsTab = lazy(() => import('./components/FreeAgentsTab').then((m) => ({ default: m.FreeAgentsTab })));
-const LeagueTab = lazy(() => import('./components/LeagueTab').then((m) => ({ default: m.LeagueTab })));
-const ArchiveTab = lazy(() => import('./components/ArchiveTab').then((m) => ({ default: m.ArchiveTab })));
-const FrontOfficeTab = lazy(() => import('./components/FrontOfficeTab').then((m) => ({ default: m.FrontOfficeTab })));
+const HomeTab = lazy(() => import('./components/shared/HomeTab').then((m) => ({ default: m.HomeTab })));
+const InboxTab = lazy(() => import('./components/ai/InboxTab').then((m) => ({ default: m.InboxTab })));
+const NewsTab = lazy(() => import('./components/ai/NewsTab').then((m) => ({ default: m.NewsTab })));
+const LockerRoomTab = lazy(() => import('./components/ai/LockerRoomTab').then((m) => ({ default: m.LockerRoomTab })));
+const ScheduleTab = lazy(() => import('./components/match/ScheduleTab').then((m) => ({ default: m.ScheduleTab })));
+const AllStarTab = lazy(() => import('./components/match/AllStarTab').then((m) => ({ default: m.AllStarTab })));
+const DevelopmentTab = lazy(() => import('./components/cba/DevelopmentTab').then((m) => ({ default: m.DevelopmentTab })));
+const StandingsTab = lazy(() => import('./components/match/StandingsTab').then((m) => ({ default: m.StandingsTab })));
+const RosterTab = lazy(() => import('./components/cba/RosterTab').then((m) => ({ default: m.RosterTab })));
+const TradeTab = lazy(() => import('./components/cba/TradeTab').then((m) => ({ default: m.TradeTab })));
+const TacticsTab = lazy(() => import('./components/match/TacticsTab').then((m) => ({ default: m.TacticsTab })));
+const FinanceTab = lazy(() => import('./components/cba/FinanceTab').then((m) => ({ default: m.FinanceTab })));
+const PicksTab = lazy(() => import('./components/cba/PicksTab').then((m) => ({ default: m.PicksTab })));
+const OffseasonTab = lazy(() => import('./components/cba/OffseasonTab').then((m) => ({ default: m.OffseasonTab })));
+const FreeAgentsTab = lazy(() => import('./components/cba/FreeAgentsTab').then((m) => ({ default: m.FreeAgentsTab })));
+const LeagueTab = lazy(() => import('./components/analytics/LeagueTab').then((m) => ({ default: m.LeagueTab })));
+const ArchiveTab = lazy(() => import('./components/analytics/ArchiveTab').then((m) => ({ default: m.ArchiveTab })));
+const FrontOfficeTab = lazy(() => import('./components/ai/FrontOfficeTab').then((m) => ({ default: m.FrontOfficeTab })));
 
-const BoxScoreModal = lazy(() => import('./components/BoxScoreModal').then((m) => ({ default: m.BoxScoreModal })));
-const LiveMatchModal = lazy(() => import('./components/LiveMatchModal').then((m) => ({ default: m.LiveMatchModal })));
-const NarrativeModal = lazy(() => import('./components/NarrativeModal').then((m) => ({ default: m.NarrativeModal })));
+const BoxScoreModal = lazy(() => import('./components/match/BoxScoreModal').then((m) => ({ default: m.BoxScoreModal })));
+const LiveMatchModal = lazy(() => import('./components/match/LiveMatchModal').then((m) => ({ default: m.LiveMatchModal })));
+const NarrativeModal = lazy(() => import('./components/ai/NarrativeModal').then((m) => ({ default: m.NarrativeModal })));
 const PlayerProfileModal = lazy(() =>
-  import('./components/PlayerProfileModal').then((m) => ({ default: m.PlayerProfileModal }))
+  import('./components/cba/PlayerProfileModal').then((m) => ({ default: m.PlayerProfileModal }))
 );
-const SaveLoadModal = lazy(() => import('./components/SaveLoadModal').then((m) => ({ default: m.SaveLoadModal })));
+const SaveLoadModal = lazy(() => import('./components/shared/SaveLoadModal').then((m) => ({ default: m.SaveLoadModal })));
 const ExpansionCenterModal = lazy(() =>
-  import('./components/ExpansionCenterModal').then((m) => ({ default: m.ExpansionCenterModal }))
+  import('./components/cba/ExpansionCenterModal').then((m) => ({ default: m.ExpansionCenterModal }))
 );
 const GmCareerReviewModal = lazy(() =>
-  import('./components/GmCareerReviewModal').then((m) => ({ default: m.GmCareerReviewModal }))
+  import('./components/ai/GmCareerReviewModal').then((m) => ({ default: m.GmCareerReviewModal }))
 );
 const DialogueRoomModal = lazy(() =>
-  import('./components/DialogueRoomModal').then((m) => ({ default: m.DialogueRoomModal }))
+  import('./components/ai/DialogueRoomModal').then((m) => ({ default: m.DialogueRoomModal }))
 );
 const DynastyCeremonyModal = lazy(() =>
-  import('./components/DynastyCeremonyModal').then((m) => ({ default: m.DynastyCeremonyModal }))
+  import('./components/analytics/DynastyCeremonyModal').then((m) => ({ default: m.DynastyCeremonyModal }))
 );
 
 function TabLoadingFallback() {

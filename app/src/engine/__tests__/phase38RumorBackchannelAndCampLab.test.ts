@@ -1,20 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import rawLeagueData from '../../data/leagueData.json';
-import { createInitialAgentNetworkState } from '../agentNetworkEngine';
-import { createInitialBusinessState } from '../businessEngine';
-import { ensurePlayer2KProfile } from '../badgeEngine';
+import { createInitialAgentNetworkState } from '../ai/agentNetworkEngine';
+import { createInitialBusinessState } from '../cba/businessEngine';
+import { ensurePlayer2KProfile } from '../match/badgeEngine';
 import {
   createInitialRumorBackchannelState,
   executeBackchannelContact,
   refreshRumorBackchannelOnSim,
-} from '../rumorBackchannelEngine';
+} from '../ai/rumorBackchannelEngine';
 import {
   computeStartingLineupChemistry,
   createInitialTrainingCampLabState,
   runMentoringSession,
   runSkillWorkoutSession,
   SKILL_WORKOUT_TRACKS,
-} from '../trainingCampLabEngine';
+} from '../cba/trainingCampLabEngine';
 import { useGameStore } from '../../store/gameStore';
 import type { Team } from '../../types/game';
 

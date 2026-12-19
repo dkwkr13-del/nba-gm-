@@ -4,19 +4,19 @@ import type { GameResult, LeagueDataFile, Player, PlayoffSeries, Team } from '..
 import {
   analyzeSeriesMatchup,
   computeSeriesAdjustmentModifiers,
-} from '../playoffTacticsEngine';
-import { simSinglePlayoffSeriesGame } from '../playoffs';
+} from '../match/playoffTacticsEngine';
+import { simSinglePlayoffSeriesGame } from '../match/playoffs';
 import {
   classifyAgingArchetype,
   computeRealisticPlayerProgression,
   getAgingArchetypeLabel,
-} from '../progressionEngine';
+} from '../cba/progressionEngine';
 import {
   createInitialLeagueRecordsState,
   retireFranchiseJersey,
   updateRecordsFromGameResult,
   updateTeamSeasonWinsRecord,
-} from '../recordsEngine';
+} from '../analytics/recordsEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import leagueDataRaw from '../../data/leagueData.json';
 import type { DraftProspect, FaContractOffer, LeagueDataFile, Player, PlayerSeasonStats, Team } from '../../types/game';
-import { computeSinglePlayerAdvancedStats } from '../analyticsDevEngine';
-import { createEmptyExceptionUsage, finalizeFaSigningOnState } from '../freeAgencyEngine';
-import { createInitialLockerRoomState } from '../narrativeEngine';
+import { computeSinglePlayerAdvancedStats } from '../analytics/analyticsDevEngine';
+import { createEmptyExceptionUsage, finalizeFaSigningOnState } from '../cba/freeAgencyEngine';
+import { createInitialLockerRoomState } from '../ai/narrativeEngine';
 import {
   buildAiMockDraftBoard,
   chooseAiDraftProspect,
   evaluateTeamDraftProfile,
   rolloverToNextSeason,
   runDraftLottery,
-} from '../offseasonEngine';
-import { auditTeamRolePromises, resolveRolePromiseMeeting } from '../rolePromiseEngine';
+} from '../cba/offseasonEngine';
+import { auditTeamRolePromises, resolveRolePromiseMeeting } from '../cba/rolePromiseEngine';
 import {
   applyRookieScaleContractSigning,
   buildPendingRookieScaleOffer,
@@ -20,7 +20,7 @@ import {
   createStashedRightFromProspect,
   simulateLasVegasSummerLeague,
   stashRosteredRookie,
-} from '../summerLeagueAndStashEngine';
+} from '../cba/summerLeagueAndStashEngine';
 
 const leagueData = leagueDataRaw as unknown as LeagueDataFile;
 

@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import rawLeagueData from '../../data/leagueData.json';
 import type { ActivityLog, GameResult, InboxMessage, LeagueDataFile, Team } from '../../types/game';
-import { simulateMatch } from '../matchEngine';
+import { simulateMatch } from '../match/matchEngine';
 import {
   advanceNbaCupProgress,
   computeCupGroupStandings,
   createInitialNbaCupState,
-} from '../nbaCupEngine';
+} from '../match/nbaCupEngine';
 import {
   analyzeScheduleMetrics,
   generateSeasonScheduleBundle,
   getSeasonCalendarMeta,
-} from '../schedule';
+} from '../match/schedule';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

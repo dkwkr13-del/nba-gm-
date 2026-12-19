@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import rawLeagueData from '../../data/leagueData.json';
-import { createInitialBusinessState } from '../businessEngine';
+import { createInitialBusinessState } from '../cba/businessEngine';
 import {
   buildRingNightCeremony,
   completeDynastyCeremony,
   computeDynastyLegacyProfile,
   createChampionshipRingArtifact,
-} from '../dynastyCeremonyEngine';
-import { createInitialFrontOfficeState } from '../frontOfficeEngine';
-import { createInitialLeagueRecordsState } from '../recordsEngine';
+} from '../analytics/dynastyCeremonyEngine';
+import { createInitialFrontOfficeState } from '../cba/frontOfficeEngine';
+import { createInitialLeagueRecordsState } from '../analytics/recordsEngine';
 import { useGameStore } from '../../store/gameStore';
 import type { CBAConfig, SeasonHistoryRecord, Team } from '../../types/game';
 

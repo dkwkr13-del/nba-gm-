@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import rawLeagueData from '../../data/leagueData.json';
 import type { ActivityLog, InboxMessage, LeagueDataFile, MultiTeamTradeProposal, Team } from '../../types/game';
-import { applyPostGameFatigueAndMedical } from '../medicalEngine';
-import { rolloverToNextSeason } from '../offseasonEngine';
-import { assignScoutToProspect, createInitialScoutingState } from '../scoutingEngine';
+import { applyPostGameFatigueAndMedical } from '../match/medicalEngine';
+import { rolloverToNextSeason } from '../cba/offseasonEngine';
+import { assignScoutToProspect, createInitialScoutingState } from '../ai/scoutingEngine';
 import {
   DEFAULT_LEAGUE_SETTINGS,
   LEAGUE_PRESETS,
   detectActivePreset,
   normalizeLeagueSettings,
   validateSaveSnapshotJson,
-} from '../settingsEngine';
-import { evaluateMultiTeamTradeAI, validateMultiTeamTradeCBA } from '../tradeEngine';
+} from '../analytics/settingsEngine';
+import { evaluateMultiTeamTradeAI, validateMultiTeamTradeCBA } from '../cba/tradeEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

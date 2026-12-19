@@ -14,8 +14,8 @@ import {
   getGLeagueAffiliateName,
   getGLeagueAdaptationMultiplier,
   recallPlayerFromGLeague,
-} from '../analyticsDevEngine';
-import { generateSeasonScheduleBundle } from '../schedule';
+} from '../analytics/analyticsDevEngine';
+import { generateSeasonScheduleBundle } from '../match/schedule';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

@@ -4,8 +4,8 @@ import type { LeagueDataFile, Team } from '../../types/game';
 import {
   generateIncomingOffersForUser,
   maybeGeneratePeriodicIncomingOffer,
-} from '../aiTradeEngine';
-import { evaluateMultiTeamTradeAI, validateMultiTeamTradeCBA } from '../tradeEngine';
+} from '../ai/aiTradeEngine';
+import { evaluateMultiTeamTradeAI, validateMultiTeamTradeCBA } from '../cba/tradeEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 const CBA = leagueData.cba;

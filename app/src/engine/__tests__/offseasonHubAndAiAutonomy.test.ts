@@ -6,18 +6,18 @@ import type {
   PreFaDecisionMap,
   Team,
 } from '../../types/game';
-import { processAiEmergencyRosterMoves } from '../cbaRulesEngine';
-import { maybeRunAiToAiDraftTrade } from '../draftTradeEngine';
+import { processAiEmergencyRosterMoves } from '../cba/cbaRulesEngine';
+import { maybeRunAiToAiDraftTrade } from '../cba/draftTradeEngine';
 import {
   generateDraftNightAiTradeNews,
   generateEmergencyRosterNews,
-} from '../newsEngine';
-import { rolloverToNextSeason, runDraftLottery } from '../offseasonEngine';
+} from '../ai/newsEngine';
+import { rolloverToNextSeason, runDraftLottery } from '../cba/offseasonEngine';
 import {
   analyzeOffseasonOptionDecisions,
   buildNextSeasonCapConfig,
   getOffseasonTimelineStages,
-} from '../offseasonOptionHubEngine';
+} from '../cba/offseasonOptionHubEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 const CBA = leagueData.cba;

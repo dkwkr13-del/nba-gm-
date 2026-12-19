@@ -13,7 +13,7 @@ import {
   ensureTeamLockerProfile,
   generatePressConference,
   maybeTriggerNarrativeEvent,
-} from '../narrativeEngine';
+} from '../ai/narrativeEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

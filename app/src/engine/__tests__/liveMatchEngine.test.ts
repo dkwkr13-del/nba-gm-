@@ -14,7 +14,7 @@ import {
   stepLivePossession,
   substituteLivePlayer,
   updateLiveUserCoaching,
-} from '../liveMatchEngine';
+} from '../match/liveMatchEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

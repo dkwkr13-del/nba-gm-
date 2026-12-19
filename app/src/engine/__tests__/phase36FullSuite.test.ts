@@ -4,21 +4,21 @@ import type { CBAConfig, LeagueTradeRecord, Team } from '../../types/game';
 import {
   createInitialAgentNetworkState,
   generateAgencySpecialEvents,
-} from '../agentNetworkEngine';
+} from '../ai/agentNetworkEngine';
 import {
   advanceDeadlineCountdown,
   createInitialDeadlineCountdownState,
-} from '../deadlineCountdownEngine';
+} from '../ai/deadlineCountdownEngine';
 import {
   createDefaultFiveYearScenario,
   simulateFiveYearCapPlan,
-} from '../fiveYearCapPlannerEngine';
+} from '../cba/fiveYearCapPlannerEngine';
 import {
   createLiveMatchSession,
   simLiveToEnd,
   updateLiveUserCoaching,
-} from '../liveMatchEngine';
-import { buildTradeTreeLineages } from '../tradeTreeEngine';
+} from '../match/liveMatchEngine';
+import { buildTradeTreeLineages } from '../analytics/tradeTreeEngine';
 
 const leagueData = rawLeagueData as unknown as { teams: Team[]; cba: CBAConfig };
 

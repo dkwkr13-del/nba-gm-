@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import rawLeagueData from '../../data/leagueData.json';
 import type { ActivityLog, InboxMessage, LeagueDataFile, Player, ScheduledGame, Team } from '../../types/game';
-import { simulateMatch } from '../matchEngine';
+import { simulateMatch } from '../match/matchEngine';
 import {
   applyPostGameFatigueAndMedical,
   applyRehabProtocolToPlayer,
@@ -11,7 +11,7 @@ import {
   getUpcomingBackToBackDates,
   isBackToBackDate,
   shouldRestPlayerForGame,
-} from '../medicalEngine';
+} from '../match/medicalEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

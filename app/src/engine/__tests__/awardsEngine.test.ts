@@ -8,7 +8,7 @@ import {
   computeSeasonAwards,
   inductRetiredToHallOfFame,
   mergeSeasonIntoCareerStats,
-} from '../awardsEngine';
+} from '../analytics/awardsEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

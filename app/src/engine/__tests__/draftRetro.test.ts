@@ -7,8 +7,8 @@ import {
   judgeDraftPick,
   parseDraftLabel,
   seasonStartYearOf,
-} from '../draftRetroEngine';
-import { generateFutureDraftClass, prospectToPlayer } from '../offseasonEngine';
+} from '../analytics/draftRetroEngine';
+import { generateFutureDraftClass, prospectToPlayer } from '../cba/offseasonEngine';
 
 const data = rawLeagueData as unknown as LeagueDataFile;
 

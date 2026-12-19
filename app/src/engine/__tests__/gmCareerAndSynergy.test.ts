@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import rawLeagueData from '../../data/leagueData.json';
 import type { LeagueDataFile, PlayoffState, Team } from '../../types/game';
-import { advanceDevelopmentProgress, createInitialDevelopmentState } from '../analyticsDevEngine';
-import { computeFacilityBonuses, createInitialBusinessState } from '../businessEngine';
-import { evaluateFaOfferInterest } from '../freeAgencyEngine';
-import { createInitialFrontOfficeState } from '../frontOfficeEngine';
+import { advanceDevelopmentProgress, createInitialDevelopmentState } from '../analytics/analyticsDevEngine';
+import { computeFacilityBonuses, createInitialBusinessState } from '../cba/businessEngine';
+import { evaluateFaOfferInterest } from '../cba/freeAgencyEngine';
+import { createInitialFrontOfficeState } from '../cba/frontOfficeEngine';
 import {
   applyGmCareerDecision,
   createInitialGmCareerState,
   evaluateSeasonEndCareer,
-} from '../gmCareerEngine';
-import { buildPreseasonProgressionReport, rolloverToNextSeason } from '../offseasonEngine';
+} from '../analytics/gmCareerEngine';
+import { buildPreseasonProgressionReport, rolloverToNextSeason } from '../cba/offseasonEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

@@ -3,7 +3,7 @@ import {
   ARCHETYPE_AUDIT_RANGES,
   computeArchetypeDistributionSnapshot,
   type ArchetypeDistributionSnapshot,
-} from '../archetypeAuditEngine';
+} from '../analytics/archetypeAuditEngine';
 import { leagueData, runLeagueSim, withSeededRandom } from './helpers/leagueSimHarness';
 
 const AUDIT_SEED = 20262027;

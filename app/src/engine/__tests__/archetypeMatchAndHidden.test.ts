@@ -7,14 +7,14 @@ import {
   computeArchetypeMatchEffect,
   evolvePlayerArchetype,
   resolvePlayerArchetypes,
-} from '../archetypeEngine';
+} from '../match/archetypeEngine';
 import {
   HIDDEN_ARCHETYPE_BY_CODE,
   computeHiddenArchetypeEdge,
   getLatentHiddenArchetypes,
   getRevealedHiddenArchetypes,
   recordHiddenActivation,
-} from '../hiddenArchetypeEngine';
+} from '../match/hiddenArchetypeEngine';
 
 const data = rawLeagueData as unknown as LeagueDataFile;
 const allPlayers: Player[] = data.teams.flatMap((t) => t.players);

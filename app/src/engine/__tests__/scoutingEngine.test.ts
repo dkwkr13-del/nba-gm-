@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import rawLeagueData from '../../data/leagueData.json';
 import type { LeagueDataFile, Team } from '../../types/game';
-import { prospectToPlayer, rolloverToNextSeason } from '../offseasonEngine';
+import { prospectToPlayer, rolloverToNextSeason } from '../cba/offseasonEngine';
 import {
   advanceScoutingByDate,
   assignScoutToProspect,
@@ -12,7 +12,7 @@ import {
   getScoutTripDays,
   getYoungPlayerCeilingView,
   inviteProspectToPrivateWorkout,
-} from '../scoutingEngine';
+} from '../ai/scoutingEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 const PROSPECTS = leagueData.draft2027;

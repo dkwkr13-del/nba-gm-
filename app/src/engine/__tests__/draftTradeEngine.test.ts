@@ -8,7 +8,7 @@ import {
   getDraftSlotTradeValue,
   getFutureTradablePicksForDraftNight,
   validateDraftNightTrade,
-} from '../draftTradeEngine';
+} from '../cba/draftTradeEngine';
 import {
   chooseAiDraftProspect,
   generateFutureDraftClass,
@@ -16,7 +16,7 @@ import {
   prospectToPlayer,
   resolve2027DraftPickOwnership,
   runDraftLottery,
-} from '../offseasonEngine';
+} from '../cba/offseasonEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 const CBA = leagueData.cba;

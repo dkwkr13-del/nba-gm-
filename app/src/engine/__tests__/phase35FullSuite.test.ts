@@ -1,34 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import rawLeagueData from '../../data/leagueData.json';
-import { formatTranscriptToMarkdown } from '../dialogueExportUtils';
+import { formatTranscriptToMarkdown } from '../ai/dialogueExportUtils';
 import {
   createInitialAgentNetworkState,
   getAgencyMarketIntel,
   getAgencyNegotiationBonus,
   getPlayerAgency,
   recordAgencyRelationshipEvent,
-} from '../agentNetworkEngine';
+} from '../ai/agentNetworkEngine';
 import {
   createNegotiationDialogueSession,
   processDialogueUserTurn,
   updateDialogueLiveTerms,
   type DialogueWorldContext,
-} from '../dialogueEngine';
+} from '../ai/dialogueEngine';
 import {
   createDefaultFiveYearScenario,
   simulateFiveYearCapPlan,
-} from '../fiveYearCapPlannerEngine';
+} from '../cba/fiveYearCapPlannerEngine';
 import {
   createInitialFrontOfficeState,
   hireHeadCoachFromMarket,
-} from '../frontOfficeEngine';
-import { simSinglePlayoffSeriesGame } from '../playoffs';
+} from '../cba/frontOfficeEngine';
+import { simSinglePlayoffSeriesGame } from '../match/playoffs';
 import {
   chooseAdaptiveAiSeriesAdjustment,
   computeSeriesAdaptationState,
   computeStarCoverageModifiers,
-} from '../playoffTacticsEngine';
-import { DEFAULT_LEAGUE_SETTINGS } from '../settingsEngine';
+} from '../match/playoffTacticsEngine';
+import { DEFAULT_LEAGUE_SETTINGS } from '../analytics/settingsEngine';
 import type {
   DialogueTranscriptEntry,
   LeagueDataFile,

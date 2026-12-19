@@ -4,8 +4,8 @@ import {
   advanceDeadlineCountdown,
   createInitialDeadlineCountdownState,
   evaluateDeadlineD2AutoTrigger,
-} from '../deadlineCountdownEngine';
-import { buildTradeTreeLineages, resolvePickToDraftedRookie } from '../tradeTreeEngine';
+} from '../ai/deadlineCountdownEngine';
+import { buildTradeTreeLineages, resolvePickToDraftedRookie } from '../analytics/tradeTreeEngine';
 import { useGameStore } from '../../store/gameStore';
 import type {
   CBAConfig,

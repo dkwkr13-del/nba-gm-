@@ -9,7 +9,7 @@ import {
   createCustomProspectObject,
   healAllPlayersOnTeam,
   insertCustomProspectIntoDraftClass,
-} from '../commissionerEngine';
+} from '../ai/commissionerEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

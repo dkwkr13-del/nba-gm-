@@ -4,20 +4,20 @@ import type { ActivityLog, FreeAgent, InboxMessage, Player, PlayerBoxLine, Team 
 import {
   advanceDevelopmentProgress,
   createInitialDevelopmentState,
-} from '../analyticsDevEngine';
+} from '../analytics/analyticsDevEngine';
 import {
   aggregateMasterRatings,
   BADGE_CATALOG,
   computeOvrBreakdown,
   ensurePlayer2KProfile,
   SUB_RATING_FIELDS,
-} from '../badgeEngine';
-import { applyPostGameFatigueAndMedical } from '../medicalEngine';
+} from '../match/badgeEngine';
+import { applyPostGameFatigueAndMedical } from '../match/medicalEngine';
 import {
   buildHiddenScoutingNotes,
   classifyAgingArchetype,
   computeRealisticPlayerProgression,
-} from '../progressionEngine';
+} from '../cba/progressionEngine';
 
 const leagueData = leagueDataRaw as unknown as { teams: Team[]; freeAgents: FreeAgent[] };
 

@@ -4,11 +4,11 @@ import type { LeagueDataFile, PlayerSeasonStats, Team } from '../../types/game';
 import {
   computePlayerAdvancedStats,
   computeTeamLineupAnalytics,
-} from '../advancedAnalyticsEngine';
+} from '../analytics/advancedAnalyticsEngine';
 import {
   generateDraftTopPickNews,
   generatePlayoffChampionNews,
-} from '../newsEngine';
+} from '../ai/newsEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { getBaseLeagueData } from '../../data/leagueRepository';
 import {
   auditCurrentLeagueIntegrity,
   formatFiveSeasonAuditMarkdown,
   runFiveSeasonIntegratedStressAudit,
-} from '../fiveSeasonHealthAuditEngine';
+} from '../analytics/fiveSeasonHealthAuditEngine';
 import { useGameStore } from '../../store/gameStore';
 
 describe('Phase 44 (P0-1): 5-Season Integrated League Health, CBA Inflation, 65G Awards & Full System Stress Audit', () => {
   it('passes all 8 integrity invariants across 5 consecutive full NBA seasons (6,150 games) with 0 jersey collisions, 0 payroll mismatches, 0 NaN errors, and 100% 65-game award compliance', () => {
     const report = runFiveSeasonIntegratedStressAudit({
+      baseLeagueData: getBaseLeagueData(),
       numSeasons: 5,
       seed: 20262031,
       capGrowthRatePct: 7,

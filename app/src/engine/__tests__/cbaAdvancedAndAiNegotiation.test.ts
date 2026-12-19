@@ -12,7 +12,7 @@ import type {
 import {
   findMultiTeamTradeProposals,
   generateAiCounterOfferForProposal,
-} from '../aiTradeEngine';
+} from '../ai/aiTradeEngine';
 import {
   addCalendarDays,
   canTeamUseTpe,
@@ -25,16 +25,16 @@ import {
   processJan10GuaranteeDeadline,
   pruneExpiredTpesOnTeams,
   TWO_WAY_REGULAR_SEASON_LIMIT,
-} from '../cbaRulesEngine';
-import { canClaimWaiverPlayer, canSignBuyoutPlayer } from '../deadlineMarketEngine';
-import { createLiveMatchSession } from '../liveMatchEngine';
-import { getAvailableRotation } from '../matchEngine';
-import { rolloverToNextSeason } from '../offseasonEngine';
+} from '../cba/cbaRulesEngine';
+import { canClaimWaiverPlayer, canSignBuyoutPlayer } from '../ai/deadlineMarketEngine';
+import { createLiveMatchSession } from '../match/liveMatchEngine';
+import { getAvailableRotation } from '../match/matchEngine';
+import { rolloverToNextSeason } from '../cba/offseasonEngine';
 import {
   applyMultiTeamTrade,
   evaluateMultiTeamTradeAI,
   validateMultiTeamTradeCBA,
-} from '../tradeEngine';
+} from '../cba/tradeEngine';
 
 const cba = leagueData.cba as CBAConfig;
 

@@ -8,8 +8,8 @@ import {
   simulateAllStarGame,
   simulateDunkContest,
   simulateThreePointContest,
-} from '../allStarEngine';
-import { mergeSeasonIntoCareerStats } from '../awardsEngine';
+} from '../match/allStarEngine';
+import { mergeSeasonIntoCareerStats } from '../analytics/awardsEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

@@ -12,20 +12,20 @@ import {
   createNegotiationDialogueSession,
   processDialogueUserTurn,
   type DialogueWorldContext,
-} from '../dialogueEngine';
+} from '../ai/dialogueEngine';
 import {
   applyDraftNightTrade,
   evaluateDraftNightTradeAI,
   generateAiTradeDownOffers,
   validateDraftNightTrade,
-} from '../draftTradeEngine';
+} from '../cba/draftTradeEngine';
 import {
   buildDraftNightIncomingCalls,
   evaluateDraftPickGrade,
   getDraftClockMeta,
-} from '../draftWarRoomEngine';
-import { runDraftLottery } from '../offseasonEngine';
-import { DEFAULT_LEAGUE_SETTINGS } from '../settingsEngine';
+} from '../ai/draftWarRoomEngine';
+import { runDraftLottery } from '../cba/offseasonEngine';
+import { DEFAULT_LEAGUE_SETTINGS } from '../analytics/settingsEngine';
 
 const leagueData = rawLeagueData as unknown as {
   teams: Team[];

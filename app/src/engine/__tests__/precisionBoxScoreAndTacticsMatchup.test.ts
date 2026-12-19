@@ -4,19 +4,19 @@ import type { LeagueDataFile } from '../../types/game';
 import {
   evaluateDefenseTacticFit,
   evaluateOffenseTacticFit,
-} from '../lineupStructureEngine';
+} from '../match/lineupStructureEngine';
 import {
   applyLiveHalftimeAdjustment,
   createLiveMatchSession,
   liveMatchToGameResult,
   simLiveToEnd,
   simLiveToQuarterEnd,
-} from '../liveMatchEngine';
+} from '../match/liveMatchEngine';
 import {
   generatePrecisionBoxScore,
   getAvailableRotation,
   simulateMatch,
-} from '../matchEngine';
+} from '../match/matchEngine';
 import {
   DEFENSIVE_SCHEMES,
   OFFENSIVE_SCHEMES,
@@ -24,7 +24,7 @@ import {
   evaluateSchemeMatchup,
   getFullSchemeMatchupMatrix,
   getVenueAltitudeContext,
-} from '../tacticsMatchupEngine';
+} from '../match/tacticsMatchupEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

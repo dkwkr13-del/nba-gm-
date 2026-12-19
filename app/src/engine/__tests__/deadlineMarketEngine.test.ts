@@ -11,7 +11,7 @@ import {
   negotiateUserPlayerBuyout,
   signBuyoutMarketPlayer,
   toggleUserWaiverClaimOnMarket,
-} from '../deadlineMarketEngine';
+} from '../ai/deadlineMarketEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 const CBA = leagueData.cba;

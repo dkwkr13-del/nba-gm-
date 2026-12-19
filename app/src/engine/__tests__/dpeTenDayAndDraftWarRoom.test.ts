@@ -18,8 +18,8 @@ import {
   getTenDayPlayerKey,
   processExpiredTenDayContracts,
   pruneExpiredDpeOnTeams,
-} from '../cbaRulesEngine';
-import { canClaimWaiverPlayer } from '../deadlineMarketEngine';
+} from '../cba/cbaRulesEngine';
+import { canClaimWaiverPlayer } from '../ai/deadlineMarketEngine';
 import {
   analyzeDraftTierCliff,
   applyDraftNightTrade,
@@ -30,8 +30,8 @@ import {
   generateDraftTradeDownCounterOffer,
   getFutureTradablePicksForDraftNight,
   validateDraftNightTrade,
-} from '../draftTradeEngine';
-import { rolloverToNextSeason, runDraftLottery } from '../offseasonEngine';
+} from '../cba/draftTradeEngine';
+import { rolloverToNextSeason, runDraftLottery } from '../cba/offseasonEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 const CBA = leagueData.cba;

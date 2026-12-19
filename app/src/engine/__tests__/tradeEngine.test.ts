@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import rawLeagueData from '../../data/leagueData.json';
 import type { CBAConfig, LeagueDataFile, MultiTeamTradeProposal, Player, Team } from '../../types/game';
-import { generateTradeBlock, simulateAiTradesForWindow } from '../aiTradeEngine';
+import { generateTradeBlock, simulateAiTradesForWindow } from '../ai/aiTradeEngine';
 import {
   applyMultiTeamTrade,
   countOwnedPicksInSlot,
@@ -10,7 +10,7 @@ import {
   getTradeDeadlineDate,
   isDeadlinePanicWindow,
   validateMultiTeamTradeCBA,
-} from '../tradeEngine';
+} from '../cba/tradeEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 const CBA: CBAConfig = leagueData.cba;

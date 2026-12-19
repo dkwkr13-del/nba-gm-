@@ -15,7 +15,7 @@ import {
   generateTradeNews,
   maybeGenerateWeeklyColumn,
   mergeNewsUpdates,
-} from '../newsEngine';
+} from '../ai/newsEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

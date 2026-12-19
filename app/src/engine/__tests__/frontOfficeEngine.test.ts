@@ -9,8 +9,8 @@ import {
   hireAssistantStaffFromMarket,
   hireHeadCoachFromMarket,
   resolveOwnerArchetype,
-} from '../frontOfficeEngine';
-import { applyPostGameFatigueAndMedical } from '../medicalEngine';
+} from '../cba/frontOfficeEngine';
+import { applyPostGameFatigueAndMedical } from '../match/medicalEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

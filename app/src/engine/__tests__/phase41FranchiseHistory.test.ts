@@ -4,8 +4,8 @@ import {
   buildFranchiseHistoryProfile,
   FRANCHISE_HISTORY_SEEDS,
   getFranchiseHistorySeed,
-} from '../franchiseHistoryEngine';
-import { createInitialLeagueRecordsState } from '../recordsEngine';
+} from '../analytics/franchiseHistoryEngine';
+import { createInitialLeagueRecordsState } from '../analytics/recordsEngine';
 import { useGameStore } from '../../store/gameStore';
 import type {
   LeagueTradeRecord,

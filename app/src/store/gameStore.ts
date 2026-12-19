@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import rawLeagueData from '../data/leagueData.json';
+import { getBaseLeagueData } from '../data/leagueRepository';
 import {
   advanceAllStarWeekendProgress,
   buildAllStarRecapInbox,
@@ -7,12 +7,12 @@ import {
   simulateAllStarGame,
   simulateDunkContest,
   simulateThreePointContest,
-} from '../engine/allStarEngine';
+} from '../engine/match/allStarEngine';
 import {
   generateIncomingOffersForUser,
   maybeGeneratePeriodicIncomingOffer,
   simulateAiTradesForWindow,
-} from '../engine/aiTradeEngine';
+} from '../engine/ai/aiTradeEngine';
 import {
   applySeasonAwardsToPlayers,
   buildAwardsInboxMessage,
@@ -20,8 +20,8 @@ import {
   computeSeasonAwards,
   inductRetiredToHallOfFame,
   mergeSeasonIntoCareerStats,
-} from '../engine/awardsEngine';
-import { applyRolloverObligationsToTeams } from '../engine/pickProtectionEngine';
+} from '../engine/analytics/awardsEngine';
+import { applyRolloverObligationsToTeams } from '../engine/cba/pickProtectionEngine';
 import {
   applyDraftNightTrade,
   evaluateDraftNightTradeAI,
@@ -29,7 +29,7 @@ import {
   generateDraftTradeDownCounterOffer,
   maybeRunAiToAiDraftTrade,
   validateDraftNightTrade,
-} from '../engine/draftTradeEngine';
+} from '../engine/cba/draftTradeEngine';
 import {
   advanceFaNegotiationRound,
   advanceFreeAgencyDay,
@@ -46,7 +46,7 @@ import {
   toggleRfaQualifyingOffer,
   validateFaContractOffer,
   validateSignAndTrade,
-} from '../engine/freeAgencyEngine';
+} from '../engine/cba/freeAgencyEngine';
 import {
   createInitialFrontOfficeState,
   ensureTeamStaff,
@@ -55,16 +55,16 @@ import {
   hireAssistantStaffFromMarket,
   hireHeadCoachFromMarket,
   requestOwnerBudgetApproval,
-} from '../engine/frontOfficeEngine';
+} from '../engine/cba/frontOfficeEngine';
 import {
   createInitialOnboardingInbox,
   createMilestoneMessages,
   getRecommendedTacticsForCoach,
   narrativeEventToInboxMessage,
-} from '../engine/inboxEngine';
-import { computeHiddenTriggersForGame, simulateMatch } from '../engine/matchEngine';
-import { applyHiddenTriggersInPlace } from '../engine/hiddenArchetypeEngine';
-import { hydrateDraftClassArchetypes } from '../engine/draftArchetypeEngine';
+} from '../engine/ai/inboxEngine';
+import { computeHiddenTriggersForGame, simulateMatch } from '../engine/match/matchEngine';
+import { applyHiddenTriggersInPlace } from '../engine/match/hiddenArchetypeEngine';
+import { hydrateDraftClassArchetypes } from '../engine/ai/draftArchetypeEngine';
 import {
   applyLiveHalftimeAdjustment,
   autoSubstituteLineup,
@@ -76,14 +76,14 @@ import {
   stepLivePossession,
   substituteLivePlayer,
   updateLiveUserCoaching,
-} from '../engine/liveMatchEngine';
+} from '../engine/match/liveMatchEngine';
 import {
   applyPostGameFatigueAndMedical,
   applyRehabProtocolToPlayer,
   getLoadManagementLabel,
   getRecommendedLoadManagementIds,
   isBackToBackDate,
-} from '../engine/medicalEngine';
+} from '../engine/match/medicalEngine';
 import {
   advanceDevelopmentProgress,
   assignPlayerToGLeague,
@@ -91,20 +91,20 @@ import {
   clearTrainingSlot,
   createInitialDevelopmentState,
   recallPlayerFromGLeague,
-} from '../engine/analyticsDevEngine';
+} from '../engine/analytics/analyticsDevEngine';
 import {
   advanceDeadlineCountdown,
   createInitialDeadlineCountdownState,
   evaluateDeadlineD2AutoTrigger,
   type DeadlineCountdownState,
-} from '../engine/deadlineCountdownEngine';
+} from '../engine/ai/deadlineCountdownEngine';
 import {
   createInitialRumorBackchannelState,
   executeBackchannelContact,
   refreshRumorBackchannelOnSim,
   type BackchannelContactMode,
   type RumorBackchannelState,
-} from '../engine/rumorBackchannelEngine';
+} from '../engine/ai/rumorBackchannelEngine';
 import {
   advanceTrainingCampLabOnSim,
   computeStartingLineupChemistry,
@@ -114,7 +114,7 @@ import {
   runSkillWorkoutSession,
   type SkillWorkoutTrackId,
   type TrainingCampLabState,
-} from '../engine/trainingCampLabEngine';
+} from '../engine/cba/trainingCampLabEngine';
 import {
   addOfficeEventToState,
   castUserBogVote,
@@ -131,7 +131,7 @@ import {
   type BogProposalId,
   type OfficeEventRandomSettings,
   type OfficeEventVoteId,
-} from '../engine/boardOfGovernorsEngine';
+} from '../engine/ai/boardOfGovernorsEngine';
 import {
   buildHofInductionCeremony,
   buildJerseyRetirementCeremony,
@@ -140,7 +140,7 @@ import {
   completeDynastyCeremony,
   createChampionshipRingArtifact,
   type DynastyCeremonyPayload,
-} from '../engine/dynastyCeremonyEngine';
+} from '../engine/analytics/dynastyCeremonyEngine';
 import {
   advanceDeadlineMarket,
   buildDeadlineRumors,
@@ -150,7 +150,7 @@ import {
   negotiateUserPlayerBuyout,
   signBuyoutMarketPlayer,
   toggleUserWaiverClaimOnMarket,
-} from '../engine/deadlineMarketEngine';
+} from '../engine/ai/deadlineMarketEngine';
 import {
   advanceLockerRoomProgress,
   applyNarrativeChoiceToLockerRoom,
@@ -161,7 +161,7 @@ import {
   ensureTeamLockerProfile,
   generatePressConference,
   maybeTriggerNarrativeEvent,
-} from '../engine/narrativeEngine';
+} from '../engine/ai/narrativeEngine';
 import {
   buildPreseasonProgressionReport,
   chooseAiDraftProspect,
@@ -172,33 +172,33 @@ import {
   prospectToPlayer,
   rolloverToNextSeason,
   runDraftLottery,
-} from '../engine/offseasonEngine';
+} from '../engine/cba/offseasonEngine';
 import {
   advanceNbaCupProgress,
   createInitialNbaCupState,
   reconstructNbaCupFromSchedule,
-} from '../engine/nbaCupEngine';
+} from '../engine/match/nbaCupEngine';
 import {
   accumulatePlayoffGameStats,
   advancePlayoffRound,
   initializePlayoffs,
   simSinglePlayoffSeriesGame,
   sortConferenceStandings,
-} from '../engine/playoffs';
+} from '../engine/match/playoffs';
 import {
   chooseAdaptiveAiSeriesAdjustment,
   computeSeriesAdaptationState,
   getPlayoffAdjustmentMeta,
   getPlayoffStarCoverageMeta,
-} from '../engine/playoffTacticsEngine';
-import { generateSeasonSchedule, generateSeasonScheduleBundle, getSeasonCalendarMeta } from '../engine/schedule';
+} from '../engine/match/playoffTacticsEngine';
+import { generateSeasonSchedule, generateSeasonScheduleBundle, getSeasonCalendarMeta } from '../engine/match/schedule';
 import {
   advanceScoutingByDate,
   assignScoutToProspect,
   cancelScoutAssignment,
   createInitialScoutingState,
   inviteProspectToPrivateWorkout,
-} from '../engine/scoutingEngine';
+} from '../engine/ai/scoutingEngine';
 import {
   applyCommissionerCbaEdit,
   applyCommissionerPlayerEdit,
@@ -206,14 +206,14 @@ import {
   customProspectToFreeAgent,
   healAllPlayersOnTeam,
   insertCustomProspectIntoDraftClass,
-} from '../engine/commissionerEngine';
+} from '../engine/ai/commissionerEngine';
 import {
   DEFAULT_LEAGUE_SETTINGS,
   LEAGUE_PRESETS,
   type LeaguePresetKey,
   normalizeLeagueSettings,
   validateSaveSnapshotJson,
-} from '../engine/settingsEngine';
+} from '../engine/analytics/settingsEngine';
 import {
   applyStretchWaiveToTeam,
   canSignTenDayContract,
@@ -228,8 +228,8 @@ import {
   pruneExpiredDpeOnTeams,
   pruneExpiredTpesOnTeams,
   TWO_WAY_REGULAR_SEASON_LIMIT,
-} from '../engine/cbaRulesEngine';
-import { applyMultiTeamTrade, getTradeDeadlineDate, validateMultiTeamTradeCBA } from '../engine/tradeEngine';
+} from '../engine/cba/cbaRulesEngine';
+import { applyMultiTeamTrade, getTradeDeadlineDate, validateMultiTeamTradeCBA } from '../engine/cba/tradeEngine';
 import {
   applyRookieScaleContractSigning,
   buildPendingRookieScaleOffer,
@@ -238,16 +238,16 @@ import {
   isInternationalProspect,
   simulateLasVegasSummerLeague,
   stashRosteredRookie,
-} from '../engine/summerLeagueAndStashEngine';
+} from '../engine/cba/summerLeagueAndStashEngine';
 import {
   createInitialAgentNetworkState,
   ensureAgentNetworkState,
   recordAgencyRelationshipEvent,
-} from '../engine/agentNetworkEngine';
+} from '../engine/ai/agentNetworkEngine';
 import {
   resolveRolePromiseMeeting,
   type RolePromiseResolutionAction,
-} from '../engine/rolePromiseEngine';
+} from '../engine/cba/rolePromiseEngine';
 import type {
   ActivityLog,
   AgentNetworkState,
@@ -334,8 +334,8 @@ import {
   updateDialogueLiveTerms,
   type DialogueWorldContext,
   type OpenDialogueRequest,
-} from '../engine/dialogueEngine';
-import { maybeEnhanceDialogueReplyWithLlm } from '../engine/dialogueLlmAdapter';
+} from '../engine/ai/dialogueEngine';
+import { maybeEnhanceDialogueReplyWithLlm } from '../services/llmDialogueGateway';
 import {
   createInitialNewsFeed,
   generateDraftNightAiTradeNews,
@@ -349,26 +349,26 @@ import {
   generateTradeNews,
   maybeGenerateWeeklyColumn,
   mergeNewsUpdates,
-} from '../engine/newsEngine';
+} from '../engine/ai/newsEngine';
 import {
   createInitialLeagueRecordsState,
   migrateLeagueRecordsSeededJerseys,
   retireFranchiseJersey,
   updateRecordsFromGameResult,
   updateTeamSeasonWinsRecord,
-} from '../engine/recordsEngine';
+} from '../engine/analytics/recordsEngine';
 import {
   applyCollisionFreeJerseyNumber,
   ensureLeagueJerseyNumbers,
   resolveJerseyCollisionsAfterRetirement,
-} from '../engine/jerseyNumberEngine';
-import { detectMilestoneOvertakesAndNews } from '../engine/goatAndAllTimeEngine';
+} from '../engine/cba/jerseyNumberEngine';
+import { detectMilestoneOvertakesAndNews } from '../engine/analytics/goatAndAllTimeEngine';
 import {
   applyExtensionSigning,
   parsePlayerContractSchedule,
   resolvePlayerOptionDecision,
   resolveTeamOptionDecision,
-} from '../engine/contractEngine';
+} from '../engine/cba/contractEngine';
 import {
   type FacilityKey,
   applyFacilityUpgrade,
@@ -377,12 +377,12 @@ import {
   createInitialBusinessState,
   recordHomeGameBusinessRevenue,
   signBusinessDeal,
-} from '../engine/businessEngine';
+} from '../engine/cba/businessEngine';
 import {
   applyGmCareerDecision,
   createInitialGmCareerState,
   evaluateSeasonEndCareer,
-} from '../engine/gmCareerEngine';
+} from '../engine/analytics/gmCareerEngine';
 import {
   chooseAiExpansionPick,
   computeAiProtectionList,
@@ -391,11 +391,11 @@ import {
   executeLeagueContraction,
   finalizeLeagueExpansion,
   getAvailableExpansionPool,
-} from '../engine/expansionEngine';
+} from '../engine/cba/expansionEngine';
 import { addDaysIso, computeTeamOvr, formatMillions, formatMoney } from '../utils/format';
 import { deleteSnapshot, listSaveMetas, loadSnapshot, saveSnapshot } from './saveLoad';
 
-const initialData = rawLeagueData as unknown as LeagueDataFile;
+const initialData: LeagueDataFile = getBaseLeagueData();
 // Phase 22: 2027 드래프트 클래스에 아키타입 템플릿 · 세부 능력치 · 비공개 붐/버스트 잠재력 적용 (결정론적)
 const HYDRATED_DRAFT_2027 = hydrateDraftClassArchetypes(initialData.draft2027, 2027, { respectDocCodes: true });
 

@@ -18,8 +18,8 @@ import type {
   PlayerSeasonStats,
   Team,
 } from '../../types/game';
-import { applySeasonAwardsToPlayers, computeSeasonAwards } from '../awardsEngine';
-import { computeBusinessProjection, createInitialBusinessState } from '../businessEngine';
+import { applySeasonAwardsToPlayers, computeSeasonAwards } from '../analytics/awardsEngine';
+import { computeBusinessProjection, createInitialBusinessState } from '../cba/businessEngine';
 import {
   addCalendarDays,
   advanceTeamCbaHistoryOnRollover,
@@ -33,25 +33,25 @@ import {
   getPlayerYos,
   getQualifyingAwardGames,
   isRepeaterTaxpayer,
-} from '../cbaRulesEngine';
-import { applyExtensionSigning, evaluateExtensionEligibility } from '../contractEngine';
-import { finalizeFaSigningOnState, getPlayerMaxSalary } from '../freeAgencyEngine';
+} from '../cba/cbaRulesEngine';
+import { applyExtensionSigning, evaluateExtensionEligibility } from '../cba/contractEngine';
+import { finalizeFaSigningOnState, getPlayerMaxSalary } from '../cba/freeAgencyEngine';
 import {
   evaluateDefenseTacticFit,
   evaluateLineupStructureAndTactics,
   evaluateOffenseTacticFit,
-} from '../lineupStructureEngine';
-import { createLiveMatchSession } from '../liveMatchEngine';
-import { getAvailableRotation } from '../matchEngine';
-import { generateFutureDraftClass, rolloverToNextSeason, runDraftLottery } from '../offseasonEngine';
+} from '../match/lineupStructureEngine';
+import { createLiveMatchSession } from '../match/liveMatchEngine';
+import { getAvailableRotation } from '../match/matchEngine';
+import { generateFutureDraftClass, rolloverToNextSeason, runDraftLottery } from '../cba/offseasonEngine';
 import {
   applyRolloverObligationsToTeams,
   applySecondApronPickDrops,
   computePickValueMultiplier,
   createStructuredPickObligation,
   resolveStructuredPickObligations,
-} from '../pickProtectionEngine';
-import { applyMultiTeamTrade, validateMultiTeamTradeCBA } from '../tradeEngine';
+} from '../cba/pickProtectionEngine';
+import { applyMultiTeamTrade, validateMultiTeamTradeCBA } from '../cba/tradeEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 const CBA: CBAConfig = leagueData.cba;

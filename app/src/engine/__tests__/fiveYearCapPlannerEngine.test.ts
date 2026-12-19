@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import rawLeagueData from '../../data/leagueData.json';
 import type { LeagueDataFile } from '../../types/game';
-import { computeProgressiveLuxuryTax } from '../businessEngine';
+import { computeProgressiveLuxuryTax } from '../cba/businessEngine';
 import {
   buildFiveYearPresetScenario,
   computeLuxuryTaxBreakdown,
   createDefaultFiveYearScenario,
   simulateFiveYearCapPlan,
-} from '../fiveYearCapPlannerEngine';
-import { createInitialFrontOfficeState } from '../frontOfficeEngine';
+} from '../cba/fiveYearCapPlannerEngine';
+import { createInitialFrontOfficeState } from '../cba/frontOfficeEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

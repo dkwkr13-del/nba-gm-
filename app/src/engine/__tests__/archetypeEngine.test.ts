@@ -6,8 +6,8 @@ import {
   ARCHETYPE_CATALOG,
   ARCHETYPE_TIER_OVR,
   assignPlayerArchetypes,
-} from '../archetypeEngine';
-import { classifyAgingArchetype } from '../progressionEngine';
+} from '../match/archetypeEngine';
+import { classifyAgingArchetype } from '../cba/progressionEngine';
 
 const data = leagueDataJson as unknown as { teams: Team[]; freeAgents: FreeAgent[] };
 const players: Player[] = data.teams.flatMap((t) => t.players);

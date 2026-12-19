@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import rawLeagueData from '../../data/leagueData.json';
 import type { DraftProspect, LeagueDataFile } from '../../types/game';
-import { resolvePlayerArchetypes } from '../archetypeEngine';
-import { DRAFT_SS_MAX_PER_CLASS, createDraftRng, hydrateDraftClassArchetypes } from '../draftArchetypeEngine';
-import { generateFutureDraftClass, prospectToPlayer } from '../offseasonEngine';
-import { computeRealisticPlayerProgression } from '../progressionEngine';
+import { resolvePlayerArchetypes } from '../match/archetypeEngine';
+import { DRAFT_SS_MAX_PER_CLASS, createDraftRng, hydrateDraftClassArchetypes } from '../ai/draftArchetypeEngine';
+import { generateFutureDraftClass, prospectToPlayer } from '../cba/offseasonEngine';
+import { computeRealisticPlayerProgression } from '../cba/progressionEngine';
 
 const data = rawLeagueData as unknown as LeagueDataFile;
 const generated: DraftProspect[][] = [];

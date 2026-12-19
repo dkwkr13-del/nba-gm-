@@ -13,11 +13,11 @@ import {
   processDialogueUserTurn,
   updateDialogueLiveTerms,
   type DialogueWorldContext,
-} from '../dialogueEngine';
-import { createInitialDeadlineMarketState } from '../deadlineMarketEngine';
-import { createInitialFrontOfficeState } from '../frontOfficeEngine';
-import { DEFAULT_LEAGUE_SETTINGS } from '../settingsEngine';
-import { getTradablePicks } from '../tradeEngine';
+} from '../ai/dialogueEngine';
+import { createInitialDeadlineMarketState } from '../ai/deadlineMarketEngine';
+import { createInitialFrontOfficeState } from '../cba/frontOfficeEngine';
+import { DEFAULT_LEAGUE_SETTINGS } from '../analytics/settingsEngine';
+import { getTradablePicks } from '../cba/tradeEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

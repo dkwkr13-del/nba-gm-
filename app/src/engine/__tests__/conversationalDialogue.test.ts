@@ -16,15 +16,15 @@ import {
   getActiveDialogueCooldown,
   processDialogueUserTurn,
   type DialogueWorldContext,
-} from '../dialogueEngine';
-import { getDialogueEngineModeLabel, maybeEnhanceDialogueReplyWithLlm } from '../dialogueLlmAdapter';
-import { formatSpokenMoney, josa } from '../dialogueSpeechEngine';
-import { createInitialDeadlineMarketState } from '../deadlineMarketEngine';
-import { evaluateExtensionEligibility } from '../contractEngine';
-import { createEmptyExceptionUsage } from '../freeAgencyEngine';
-import { parseKoreanDialogueIntent } from '../koreanIntentParser';
-import { DEFAULT_LEAGUE_SETTINGS } from '../settingsEngine';
-import { buildPendingRookieScaleOffer } from '../summerLeagueAndStashEngine';
+} from '../ai/dialogueEngine';
+import { getDialogueEngineModeLabel, maybeEnhanceDialogueReplyWithLlm } from '../../services/llmDialogueGateway';
+import { formatSpokenMoney, josa } from '../ai/dialogueSpeechEngine';
+import { createInitialDeadlineMarketState } from '../ai/deadlineMarketEngine';
+import { evaluateExtensionEligibility } from '../cba/contractEngine';
+import { createEmptyExceptionUsage } from '../cba/freeAgencyEngine';
+import { parseKoreanDialogueIntent } from '../ai/koreanIntentParser';
+import { DEFAULT_LEAGUE_SETTINGS } from '../analytics/settingsEngine';
+import { buildPendingRookieScaleOffer } from '../cba/summerLeagueAndStashEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

@@ -10,8 +10,8 @@ import {
   parsePlayerContractSchedule,
   resolvePlayerOptionDecision,
   resolveTeamOptionDecision,
-} from '../contractEngine';
-import { rolloverToNextSeason } from '../offseasonEngine';
+} from '../cba/contractEngine';
+import { rolloverToNextSeason } from '../cba/offseasonEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

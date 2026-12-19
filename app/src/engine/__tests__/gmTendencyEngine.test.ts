@@ -8,8 +8,8 @@ import {
   computeGmTradeModifiers,
   computePivotWatchlist,
   detectMidSeasonMarketShifts,
-} from '../gmTendencyEngine';
-import { evaluateMultiTeamTradeAI } from '../tradeEngine';
+} from '../ai/gmTendencyEngine';
+import { evaluateMultiTeamTradeAI } from '../cba/tradeEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

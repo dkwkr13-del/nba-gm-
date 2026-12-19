@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import rawLeagueData from '../../data/leagueData.json';
 import type { GameResult, LeagueDataFile, PlayerCareerStats, PlayerPlayoffStats, Team } from '../../types/game';
-import { mergeSeasonIntoCareerStats } from '../awardsEngine';
+import { mergeSeasonIntoCareerStats } from '../analytics/awardsEngine';
 import {
   buildAllTimeCareerLeaderboardSnapshot,
   detectMilestoneOvertakesAndNews,
   PLAYOFF_RECORD_CATEGORIES,
-} from '../goatAndAllTimeEngine';
+} from '../analytics/goatAndAllTimeEngine';
 import {
   accumulatePlayoffGameStats,
   advancePlayoffRound,
   initializePlayoffs,
-} from '../playoffs';
-import { createInitialLeagueRecordsState } from '../recordsEngine';
+} from '../match/playoffs';
+import { createInitialLeagueRecordsState } from '../analytics/recordsEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

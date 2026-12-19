@@ -9,7 +9,7 @@ import {
   createInitialBusinessState,
   recordHomeGameBusinessRevenue,
   signBusinessDeal,
-} from '../businessEngine';
+} from '../cba/businessEngine';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

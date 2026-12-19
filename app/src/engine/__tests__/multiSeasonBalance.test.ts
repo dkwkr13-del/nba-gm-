@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeLeagueHealthSnapshot, type LeagueHealthSnapshot } from '../leagueBalanceAuditEngine';
+import { computeLeagueHealthSnapshot, type LeagueHealthSnapshot } from '../analytics/leagueBalanceAuditEngine';
 import { runLeagueSim, withSeededRandom } from './helpers/leagueSimHarness';
 
 const SEED_SWEEP = (

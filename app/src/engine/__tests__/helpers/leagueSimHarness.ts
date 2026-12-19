@@ -5,9 +5,9 @@
 import { vi } from 'vitest';
 import rawLeagueData from '../../../data/leagueData.json';
 import type { CBAConfig, DraftProspect, FreeAgent, LeagueDataFile, PlayerSeasonStats, Team } from '../../../types/game';
-import { hydrateDraftClassArchetypes } from '../../draftArchetypeEngine';
-import { advanceFreeAgencyDay, createInitialFreeAgencyState } from '../../freeAgencyEngine';
-import { simulateMatch } from '../../matchEngine';
+import { hydrateDraftClassArchetypes } from '../../ai/draftArchetypeEngine';
+import { advanceFreeAgencyDay, createInitialFreeAgencyState } from '../../cba/freeAgencyEngine';
+import { simulateMatch } from '../../match/matchEngine';
 import {
   chooseAiDraftProspect,
   fillUnderstaffedAiRosters,
@@ -17,9 +17,9 @@ import {
   prospectToPlayer,
   rolloverToNextSeason,
   runDraftLottery,
-} from '../../offseasonEngine';
-import { advancePlayoffRound, initializePlayoffs } from '../../playoffs';
-import { generateSeasonScheduleBundle } from '../../schedule';
+} from '../../cba/offseasonEngine';
+import { advancePlayoffRound, initializePlayoffs } from '../../match/playoffs';
+import { generateSeasonScheduleBundle } from '../../match/schedule';
 
 export const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

@@ -6,7 +6,7 @@ import {
   applyQuickFilters,
   countQuickFilterMatches,
   matchesQuickFilter,
-} from '../playerFilterEngine';
+} from '../cba/playerFilterEngine';
 
 const data = leagueDataJson as unknown as { teams: Team[]; freeAgents: FreeAgent[] };
 const players: Player[] = data.teams.flatMap((t) => t.players);

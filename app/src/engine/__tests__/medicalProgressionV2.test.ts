@@ -7,16 +7,16 @@ import {
   clearTrainingSlot,
   createInitialDevelopmentState,
   getSeasonTrainingOvrCap,
-} from '../analyticsDevEngine';
-import { simulateMatch } from '../matchEngine';
+} from '../analytics/analyticsDevEngine';
+import { simulateMatch } from '../match/matchEngine';
 import {
   applyPostGameFatigueAndMedical,
   applyRehabProtocolToPlayer,
   computeInjuryRiskProfile,
-} from '../medicalEngine';
-import { rolloverToNextSeason } from '../offseasonEngine';
-import { computeRealisticPlayerProgression } from '../progressionEngine';
-import { generateSeasonScheduleBundle } from '../schedule';
+} from '../match/medicalEngine';
+import { rolloverToNextSeason } from '../cba/offseasonEngine';
+import { computeRealisticPlayerProgression } from '../cba/progressionEngine';
+import { generateSeasonScheduleBundle } from '../match/schedule';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 

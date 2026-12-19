@@ -13,9 +13,9 @@ import {
   executeLeagueContraction,
   finalizeLeagueExpansion,
   getAvailableExpansionPool,
-} from '../expansionEngine';
-import { runDraftLottery } from '../offseasonEngine';
-import { generateSeasonScheduleBundle } from '../schedule';
+} from '../cba/expansionEngine';
+import { runDraftLottery } from '../cba/offseasonEngine';
+import { generateSeasonScheduleBundle } from '../match/schedule';
 
 const leagueData = rawLeagueData as unknown as LeagueDataFile;
 
