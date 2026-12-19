@@ -18,6 +18,7 @@ import {
   type OwnerBudgetPolicy,
   type OwnerLuxuryTaxGateResult,
 } from './frontOfficeEngine';
+import { countOwnedPicksInSlot } from './tradeEngine';
 
 export type OptionOverrideDecision = 'default' | 'exercise' | 'decline';
 
@@ -36,6 +37,8 @@ export interface FiveYearPlannerScenario {
   simulatedStretchPlayerIds: string[];
   simulatedSignings: SimulatedSigningItem[];
   includeIncompleteRosterCharge: boolean;
+  /** Phase 36-D: 미래 보유 1R 드래프트 픽 루키 스케일 캡 홀드 반영 여부 (기본 true) */
+  includeFutureFirstRoundCapHolds?: boolean;
   /** Phase 35-E: 트레이드 머신에서 직결된 가상 트레이드 패키지 */
   simulatedTradeProposal?: MultiTeamTradeProposal | null;
   simulatedTradeLabel?: string;
@@ -86,6 +89,9 @@ export interface FiveYearCapYearProjection {
     isSimulated: boolean;
   }[];
   simulatedAdditions: number;
+  /** Phase 36-D: 미래 1R 드래프트 픽 예상 루키 스케일 캡 홀드 합계 및 보유 1R 픽 수 */
+  rookiePickCapHolds: number;
+  rookiePickCount: number;
   incompleteRosterCharge: number;
   totalPayroll: number;
   activeRosterCount: number;
@@ -261,6 +267,7 @@ export function createDefaultFiveYearScenario(capGrowthRatePct = 7): FiveYearPla
     simulatedStretchPlayerIds: [],
     simulatedSignings: [],
     includeIncompleteRosterCharge: true,
+    includeFutureFirstRoundCapHolds: true,
   };
 }
 
@@ -396,6 +403,25 @@ function runSingleScenarioProjection(params: {
       }
     }
 
+    // Phase 36-D: Future 1R Draft Pick Rookie Scale Cap Holds (for offset >= 1)
+    let rookiePickCount = 0;
+    let rookiePickCapHolds = 0;
+    if (offset > 0 && scenario.includeFutureFirstRoundCapHolds !== false) {
+      const owned1R = countOwnedPicksInSlot(team.picks?.firstRound?.[String(yr)]);
+      if (owned1R > 0) {
+        rookiePickCount = owned1R;
+        // Projected 1R rookie scale cap hold based on team strength tier (late/mid/lottery 1R)
+        const basePickHold =
+          team.teamOvr >= 84
+            ? 3_600_000
+            : team.teamOvr >= 79
+              ? 5_400_000
+              : 8_800_000;
+        rookiePickCapHolds = Math.round(basePickHold * mult) * owned1R;
+        activeRosterCount += owned1R;
+      }
+    }
+
     // Existing stretched dead cap + simulated stretched dead cap
     const realStretched = getTeamStretchedDeadCapForYear(team, yr);
     const simStretchedForYr = simulatedStretchEntries.filter(
@@ -440,6 +466,7 @@ function runSingleScenarioProjection(params: {
       regularDeadCap +
       stretchedDeadCap +
       simulatedAdditions +
+      rookiePickCapHolds +
       incompleteRosterCharge;
 
     // Dynamic Repeater Check: count taxpayer seasons in [yr-4 .. yr-1]
@@ -513,6 +540,8 @@ function runSingleScenarioProjection(params: {
       stretchedDeadCap,
       stretchedEntries,
       simulatedAdditions,
+      rookiePickCapHolds,
+      rookiePickCount,
       incompleteRosterCharge,
       totalPayroll,
       activeRosterCount,
@@ -666,6 +695,7 @@ export function simulateFiveYearCapPlan(params: {
     simulatedStretchPlayerIds: [],
     simulatedSignings: [],
     includeIncompleteRosterCharge: scenario.includeIncompleteRosterCharge,
+    includeFutureFirstRoundCapHolds: scenario.includeFutureFirstRoundCapHolds,
   };
 
   const baselineRun = runSingleScenarioProjection({

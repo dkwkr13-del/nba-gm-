@@ -1396,6 +1396,15 @@ export interface LiveMatchState {
     matchupDefenderId?: string | null; // dedicated user defender assigned to target
     liveAdjustment?: PlayoffAdjustmentId; // real-time 5 tactical adjustments
     aiAdjustment?: PlayoffAdjustmentId; // opponent AI coach's active adjustment
+    /** Phase 36-C: 플레이오프 7전 4선승제 워룸 양방향 연동 상태 */
+    starCoverage?: PlayoffStarCoverage;
+    smallBallClutch?: boolean;
+    warRoomOffBonus?: number;
+    warRoomDefBonus?: number;
+    seriesMomentum?: number;
+    userSeriesFatigue?: number;
+    oppSeriesFatigue?: number;
+    briefingNote?: string;
   };
   homePlayers: LivePlayerState[];
   awayPlayers: LivePlayerState[];

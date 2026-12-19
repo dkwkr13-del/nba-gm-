@@ -619,6 +619,18 @@ export function FiveYearCapPlannerPanel() {
             12인 미충족 차지 반영
           </label>
 
+          <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: '#7dd3fc', cursor: 'pointer', fontWeight: 700 }}>
+            <input
+              id="chk-planner-1r-holds"
+              type="checkbox"
+              checked={scenario.includeFutureFirstRoundCapHolds !== false}
+              onChange={(e) =>
+                setScenario((prev) => ({ ...prev, includeFutureFirstRoundCapHolds: e.target.checked }))
+              }
+            />
+            미래 1R 픽 루키 캡 홀드 반영
+          </label>
+
           <button
             id="btn-planner-owner-budget-meeting"
             type="button"
@@ -650,6 +662,7 @@ export function FiveYearCapPlannerPanel() {
               { label: 'PO (선수옵션)', color: '#fdb927' },
               { label: 'TO (팀옵션)', color: '#34d399' },
               { label: '스트레치/데드캡', color: '#a78bfa' },
+              { label: '1R 루키 홀드', color: '#06b6d4' },
               { label: '가상 영입/연장', color: '#ec4899' },
             ].map((lg) => (
               <span key={lg.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#cbd5e1' }}>
@@ -724,6 +737,7 @@ export function FiveYearCapPlannerPanel() {
                   { key: 'po', val: yr.poSalary, color: '#fdb927' },
                   { key: 'to', val: yr.toSalary, color: '#34d399' },
                   { key: 'dc', val: yr.regularDeadCap + yr.stretchedDeadCap, color: '#a78bfa' },
+                  { key: 'rookie', val: yr.rookiePickCapHolds, color: '#06b6d4' },
                   { key: 'sim', val: yr.simulatedAdditions, color: '#ec4899' },
                 ];
 
@@ -943,6 +957,16 @@ export function FiveYearCapPlannerPanel() {
                   <td key={yr.seasonStartYear} className="font-mono" style={{ textAlign: 'right', color: '#d8b4fe' }}>
                     {yr.stretchedDeadCap + yr.regularDeadCap > 0
                       ? formatMillions(yr.stretchedDeadCap + yr.regularDeadCap)
+                      : '-'}
+                  </td>
+                ))}
+              </tr>
+              <tr id="row-planner-1r-holds">
+                <td style={{ color: '#7dd3fc', fontWeight: 700 }}>미래 1R 루키 캡 홀드</td>
+                {plan.years.map((yr) => (
+                  <td key={yr.seasonStartYear} className="font-mono" style={{ textAlign: 'right', color: '#7dd3fc' }}>
+                    {yr.rookiePickCapHolds > 0
+                      ? `${formatMillions(yr.rookiePickCapHolds)} (${yr.rookiePickCount}픽)`
                       : '-'}
                   </td>
                 ))}

@@ -477,3 +477,180 @@ export function getAgencyMarketIntel(params: {
     faIntelList,
   };
 }
+
+// ============================================================
+// Phase 36-D: 에이전시 특화 이벤트 (동반 이적 패키지 힌트 · 에이전트 교체 루머)
+// ============================================================
+
+export interface AgencyPackageDealHint {
+  id: string;
+  agencyId: AgencyId;
+  partnerTeamId: string;
+  partnerTeamAbbr: string;
+  partnerTeamName: string;
+  leadStarId: string;
+  leadStarName: string;
+  leadStarOvr: number;
+  companionPlayerId: string;
+  companionPlayerName: string;
+  companionPlayerOvr: number;
+  sameAgencyPair: boolean;
+  estCombinedSalary: number;
+  headline: string;
+  detail: string;
+}
+
+export interface AgencySwitchRumor {
+  id: string;
+  playerId: string;
+  playerName: string;
+  teamAbbr: string;
+  ovr: number;
+  age: number;
+  direction: 'joining' | 'leaving';
+  otherAgencyId: AgencyId;
+  otherAgencyName: string;
+  headline: string;
+  impactNote: string;
+}
+
+export interface AgencySpecialIntel {
+  unlocked: boolean;
+  agencyId: AgencyId;
+  packageDealHints: AgencyPackageDealHint[];
+  switchRumors: AgencySwitchRumor[];
+}
+
+export function generateAgencySpecialEvents(params: {
+  agencyId: AgencyId;
+  network: AgentNetworkState | null | undefined;
+  teams: Team[];
+  userTeamId: string;
+  currentDate?: string;
+}): AgencySpecialIntel {
+  const { agencyId, network, teams, userTeamId, currentDate = '2026-10-20' } = params;
+  const safeNet = ensureAgentNetworkState(network, userTeamId, currentDate);
+  const meta = getAgencyMeta(agencyId);
+  const bonus = getAgencyNegotiationBonus(safeNet, agencyId);
+  const unlocked = bonus.intelUnlocked;
+
+  const packageDealHints: AgencyPackageDealHint[] = [];
+  if (unlocked) {
+    const candidates: AgencyPackageDealHint[] = [];
+    for (const t of teams) {
+      if (t.id === userTeamId) continue;
+      const agencyPlayers = t.players
+        .filter((p) => !p.isTwoWay && getPlayerAgency(p.id, p.name).id === agencyId)
+        .sort((a, b) => b.ovr - a.ovr);
+      const lead = agencyPlayers.find((p) => p.ovr >= 82);
+      if (!lead) continue;
+
+      const sameAgencyCompanion = agencyPlayers.find((p) => p.id !== lead.id && p.ovr >= 75);
+      const rosterCompanion = t.players
+        .filter((p) => !p.isTwoWay && p.id !== lead.id && p.ovr >= 77)
+        .sort((a, b) => Number(b.isExpiring) - Number(a.isExpiring) || b.ovr - a.ovr)[0];
+      const companion = sameAgencyCompanion ?? rosterCompanion;
+      if (!companion) continue;
+
+      const sameAgencyPair = Boolean(sameAgencyCompanion);
+      const combinedSal = lead.salary + companion.salary;
+      candidates.push({
+        id: `pkg-${agencyId}-${t.id}-${lead.id}`,
+        agencyId,
+        partnerTeamId: t.id,
+        partnerTeamAbbr: t.abbr,
+        partnerTeamName: t.name,
+        leadStarId: lead.id,
+        leadStarName: lead.name,
+        leadStarOvr: lead.ovr,
+        companionPlayerId: companion.id,
+        companionPlayerName: companion.name,
+        companionPlayerOvr: companion.ovr,
+        sameAgencyPair,
+        estCombinedSalary: combinedSal,
+        headline: `${t.abbr} ${lead.name}(OVR ${lead.ovr}) + ${companion.name}(OVR ${companion.ovr}) 동반 이적 패키지 힌트`,
+        detail: sameAgencyPair
+          ? `${meta.koreanLeadAgent} 측이 동일 에이전시 듀오의 동반 이동을 비공식 타진 중입니다. 합산 연봉 $${(combinedSal / 1_000_000).toFixed(1)}M 기준 트레이드 패키지를 제시하면 긍정적 협상 개시가 가능합니다.`
+          : `${meta.koreanName} 채널 제보: ${t.abbr} 프론트가 ${lead.name} 중심으로 ${companion.name}의 계약을 묶은 재편안을 검토 중입니다 (합산 $${(combinedSal / 1_000_000).toFixed(1)}M).`,
+      });
+    }
+
+    candidates.sort(
+      (a, b) =>
+        Number(b.sameAgencyPair) - Number(a.sameAgencyPair) ||
+        b.leadStarOvr - a.leadStarOvr
+    );
+    packageDealHints.push(...candidates.slice(0, 2));
+  }
+
+  // Expiring / marquee player agency switch rumors (2 items: 1 joining, 1 leaving)
+  const monthKey = currentDate.slice(0, 7);
+  const allActive: { player: Player; teamAbbr: string; curAgencyId: AgencyId }[] = [];
+  for (const t of teams) {
+    for (const p of t.players) {
+      if (p.isTwoWay || p.ovr < 78) continue;
+      allActive.push({
+        player: p,
+        teamAbbr: t.abbr,
+        curAgencyId: getPlayerAgency(p.id, p.name).id,
+      });
+    }
+  }
+
+  const switchRumors: AgencySwitchRumor[] = [];
+  const joiningPool = allActive
+    .filter((x) => x.curAgencyId !== agencyId)
+    .sort((a, b) => Number(b.player.isExpiring) - Number(a.player.isExpiring) || b.player.ovr - a.player.ovr);
+  if (joiningPool.length > 0) {
+    const pickIdx = hashSeed(`join:${agencyId}:${monthKey}`) % Math.min(12, joiningPool.length);
+    const picked = joiningPool[pickIdx];
+    const fromMeta = getAgencyMeta(picked.curAgencyId);
+    switchRumors.push({
+      id: `rumor-join-${agencyId}-${picked.player.id}`,
+      playerId: picked.player.id,
+      playerName: picked.player.name,
+      teamAbbr: picked.teamAbbr,
+      ovr: picked.player.ovr,
+      age: picked.player.age,
+      direction: 'joining',
+      otherAgencyId: fromMeta.id,
+      otherAgencyName: fromMeta.koreanName,
+      headline: `${picked.player.name}(${picked.teamAbbr} · OVR ${picked.player.ovr}), ${fromMeta.badgeText} → ${meta.badgeText} 이적 합류 루머`,
+      impactNote: unlocked
+        ? `차기 계약 협상 시 ${meta.koreanName} 우호도 보정(${bonus.scoreDelta >= 0 ? `+${bonus.scoreDelta}` : bonus.scoreDelta}%)이 직접 적용될 유력 후보입니다.`
+        : `만기 계약 시즌을 앞두고 대형 에이전시 변경을 검토 중 — 사전 관계 구축 시 유리합니다.`,
+    });
+  }
+
+  const leavingPool = allActive
+    .filter((x) => x.curAgencyId === agencyId)
+    .sort((a, b) => Number(b.player.isExpiring) - Number(a.player.isExpiring) || b.player.ovr - a.player.ovr);
+  if (leavingPool.length > 0) {
+    const pickIdx = hashSeed(`leave:${agencyId}:${monthKey}`) % Math.min(10, leavingPool.length);
+    const picked = leavingPool[pickIdx];
+    const otherAgencies = AGENCY_ORDER.filter((id) => id !== agencyId);
+    const targetAgencyId = otherAgencies[hashSeed(`dst:${picked.player.id}:${monthKey}`) % otherAgencies.length];
+    const toMeta = getAgencyMeta(targetAgencyId);
+    switchRumors.push({
+      id: `rumor-leave-${agencyId}-${picked.player.id}`,
+      playerId: picked.player.id,
+      playerName: picked.player.name,
+      teamAbbr: picked.teamAbbr,
+      ovr: picked.player.ovr,
+      age: picked.player.age,
+      direction: 'leaving',
+      otherAgencyId: toMeta.id,
+      otherAgencyName: toMeta.koreanName,
+      headline: `${picked.player.name}(${picked.teamAbbr} · OVR ${picked.player.ovr}), ${meta.badgeText} 결별 · ${toMeta.badgeText} 접촉설`,
+      impactNote: `FA/연장 전 에이전트 교체 시 ${toMeta.koreanName} 성향(${toMeta.specialty.split('·')[0].trim()})으로 협상 조건이 재편될 수 있습니다.`,
+    });
+  }
+
+  return {
+    unlocked,
+    agencyId,
+    packageDealHints,
+    switchRumors,
+  };
+}
+

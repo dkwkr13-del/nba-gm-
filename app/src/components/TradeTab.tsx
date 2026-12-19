@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   Flame,
+  GitBranch,
   History,
   RotateCcw,
   Search,
@@ -52,9 +53,21 @@ import { useGameStore } from '../store/gameStore';
 import type { IncomingTradeOffer, MultiTeamTradeProposal, PickProtectionType, Team } from '../types/game';
 import { formatMillions, formatMoney, getCapTier, getOvrTier } from '../utils/format';
 import { AiGmMarketPanel, PartnerGmBriefingStrip } from './AiGmMarketPanel';
+import { DeadlineCountdownWarRoom } from './DeadlineCountdownWarRoom';
 import { BuyoutMarketPanel, WaiverWirePanel, WarRoomPanel } from './DeadlineWarRoomPanels';
+import { TradeTreePanel } from './TradeTreePanel';
 
-type TradeSubTab = 'warroom' | 'machine' | 'finder' | 'gm_market' | 'waivers' | 'buyout' | 'block' | 'history';
+type TradeSubTab =
+  | 'warroom'
+  | 'deadline_live'
+  | 'machine'
+  | 'finder'
+  | 'gm_market'
+  | 'waivers'
+  | 'buyout'
+  | 'block'
+  | 'trade_tree'
+  | 'history';
 type TradeMode = '2team' | '3team';
 
 function stanceMeta(stance: LiveTradeStance): { label: string; badgeClass: string } {
@@ -627,6 +640,15 @@ export function TradeTab() {
             {pendingOfferCount > 0 && <span className="badge badge-red">{pendingOfferCount}</span>}
           </button>
           <button
+            id="subtab-trade-deadline-live"
+            className={`trade-subtab-btn ${subTab === 'deadline_live' ? 'active' : ''}`}
+            onClick={() => setSubTab('deadline_live')}
+          >
+            <Clock size={14} />
+            D-Day 48시간 워룸
+            <span className="badge badge-red">LIVE</span>
+          </button>
+          <button
             id="subtab-trade-machine"
             className={`trade-subtab-btn ${subTab === 'machine' ? 'active' : ''}`}
             onClick={() => setSubTab('machine')}
@@ -684,6 +706,14 @@ export function TradeTab() {
             <span className="badge badge-muted">{tradeBlock.length}</span>
           </button>
           <button
+            id="subtab-trade-tree"
+            className={`trade-subtab-btn ${subTab === 'trade_tree' ? 'active' : ''}`}
+            onClick={() => setSubTab('trade_tree')}
+          >
+            <GitBranch size={14} />
+            트레이드 트리 · 픽 계보
+          </button>
+          <button
             id="subtab-trade-history"
             className={`trade-subtab-btn ${subTab === 'history' ? 'active' : ''}`}
             onClick={() => setSubTab('history')}
@@ -724,6 +754,12 @@ export function TradeTab() {
 
       {/* ======================== SUB-TAB 0: TRADE DEADLINE WAR ROOM ======================== */}
       {subTab === 'warroom' && <WarRoomPanel onSwitchSubTab={(t) => setSubTab(t)} />}
+
+      {/* ======================== SUB-TAB 0-LIVE: PHASE 36-A D-DAY 48H COUNTDOWN WAR ROOM ======================== */}
+      {subTab === 'deadline_live' && <DeadlineCountdownWarRoom />}
+
+      {/* ======================== SUB-TAB 0-TREE: PHASE 36-B TRADE TREE LINEAGE ======================== */}
+      {subTab === 'trade_tree' && <TradeTreePanel />}
 
       {/* ======================== SUB-TAB 0A: AI GM TENDENCIES & MARKET CENTER ======================== */}
       {subTab === 'gm_market' && (

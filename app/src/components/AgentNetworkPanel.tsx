@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
   Building2,
   Eye,
   Handshake,
@@ -13,6 +14,7 @@ import {
 import {
   AGENCY_LIST,
   ensureAgentNetworkState,
+  generateAgencySpecialEvents,
   getAgencyMarketIntel,
   getAgencyNegotiationBonus,
 } from '../engine/agentNetworkEngine';
@@ -31,6 +33,7 @@ export const AgentNetworkPanel: React.FC = () => {
     agentNetwork,
     openPlayerProfile,
     openNegotiationDialogue,
+    openTradeWithTeam,
   } = useGameStore();
 
   const [selectedAgencyId, setSelectedAgencyId] = useState<AgencyId>('klutch');
@@ -53,6 +56,18 @@ export const AgentNetworkPanel: React.FC = () => {
         userTeamId: effectiveTeamId,
       }),
     [selectedAgencyId, safeNetwork, teams, freeAgents, freeAgency, effectiveTeamId]
+  );
+
+  const specialIntel = useMemo(
+    () =>
+      generateAgencySpecialEvents({
+        agencyId: selectedAgencyId,
+        network: safeNetwork,
+        teams,
+        userTeamId: effectiveTeamId,
+        currentDate,
+      }),
+    [selectedAgencyId, safeNetwork, teams, effectiveTeamId, currentDate]
   );
 
   const avgTrust = Math.round(
@@ -568,6 +583,156 @@ export const AgentNetworkPanel: React.FC = () => {
                       </span>
                     </div>
                   </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Phase 36-D: Agency Special Events — Package Deal Hints & Switch Rumors */}
+          <div
+            id="agency-special-intel-panel"
+            className="panel"
+            style={{ borderColor: 'rgba(253,185,39,0.42)' }}
+          >
+            <div className="panel-header">
+              <h3 className="panel-title">
+                <Sparkles size={15} color="#fdb927" />
+                에이전시 특화 인텔 · 동반 이적 패키지 힌트 & 에이전트 교체 루머
+              </h3>
+              <span className={`badge ${specialIntel.unlocked ? 'badge-green' : 'badge-amber'}`}>
+                {specialIntel.unlocked
+                  ? `패키지 제보 ${specialIntel.packageDealHints.length}건 · 루머 ${specialIntel.switchRumors.length}건`
+                  : `신뢰도 68+ 시 패키지 힌트 해금`}
+              </span>
+            </div>
+
+            <div
+              className="panel-body"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))',
+                gap: 12,
+              }}
+            >
+              {/* Left: Superstar Package Deal Hints */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontSize: 11.5, fontWeight: 800, color: '#fde68a' }}>
+                  🤝 동반 이적 패키지 힌트 (우호 에이전시 특권)
+                </div>
+                {specialIntel.unlocked ? (
+                  specialIntel.packageDealHints.length > 0 ? (
+                    specialIntel.packageDealHints.map((hint, idx) => (
+                      <div
+                        key={hint.id}
+                        id={`agency-package-hint-${idx}`}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 10,
+                          background: 'rgba(253,185,39,0.08)',
+                          border: '1px solid rgba(253,185,39,0.3)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 800, color: '#f8fafc' }}>
+                            {hint.headline}
+                          </span>
+                          <span className="badge badge-amber font-mono" style={{ fontSize: 10, whiteSpace: 'nowrap' }}>
+                            {formatMillions(hint.estCombinedSalary)}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 11.5, color: '#cbd5e1', lineHeight: 1.45 }}>
+                          {hint.detail}
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          <button
+                            id={`btn-agency-package-trade-${idx}`}
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            style={{ fontSize: 11 }}
+                            onClick={() => openTradeWithTeam(hint.partnerTeamId)}
+                          >
+                            <ArrowLeftRight size={12} /> {hint.partnerTeamAbbr} 트레이드 머신 바로가기
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div style={{ fontSize: 12, color: '#94a3b8', padding: '10px 0' }}>
+                      현재 이 에이전시 소속 타 구단 스타 패키지 힌트가 없습니다.
+                    </div>
+                  )
+                ) : (
+                  <div
+                    style={{
+                      padding: '14px 12px',
+                      borderRadius: 10,
+                      background: 'rgba(15,23,42,0.65)',
+                      border: '1px dashed rgba(148,163,184,0.28)',
+                      fontSize: 12,
+                      color: '#94a3b8',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <Lock size={14} color="#fdb927" />
+                    <span>
+                      {report.meta.koreanName} 신뢰도를 68점 이상 달성하면 타 구단 스타 동반 이적 패키지 비공식 힌트가 해금됩니다.
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Right: Agency Switch Rumors */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontSize: 11.5, fontWeight: 800, color: '#7dd3fc' }}>
+                  🔄 만기 계약 선수 에이전트 교체 루머
+                </div>
+                {specialIntel.switchRumors.map((rumor, idx) => (
+                  <div
+                    key={rumor.id}
+                    id={`agency-switch-rumor-${idx}`}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      background: '#0d1322',
+                      border: `1px solid ${rumor.direction === 'joining' ? 'rgba(56,189,248,0.34)' : 'rgba(251,113,133,0.34)'}`,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 5,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <button
+                        type="button"
+                        onClick={() => openPlayerProfile(rumor.playerId)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          color: '#f8fafc',
+                          fontSize: 12.5,
+                          fontWeight: 800,
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {rumor.headline}
+                      </button>
+                      <span
+                        className={`badge ${rumor.direction === 'joining' ? 'badge-sky' : 'badge-red'}`}
+                        style={{ fontSize: 9.5, whiteSpace: 'nowrap' }}
+                      >
+                        {rumor.direction === 'joining' ? '합류 유력' : '이탈 주의'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: '#94a3b8', lineHeight: 1.45 }}>
+                      {rumor.impactNote}
+                    </div>
+                  </div>
                 ))}
               </div>
             </div>

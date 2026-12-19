@@ -16,8 +16,10 @@ import {
 import { formatGameClock, formatQuarterLabel } from '../engine/liveMatchEngine';
 import {
   PLAYOFF_ADJUSTMENTS,
+  PLAYOFF_STAR_COVERAGES,
   computeSeriesAdjustmentModifiers,
   getPlayoffAdjustmentMeta,
+  getPlayoffStarCoverageMeta,
 } from '../engine/playoffTacticsEngine';
 import {
   DEFENSIVE_SCHEMES,
@@ -675,6 +677,100 @@ export function LiveMatchModal() {
                         ))}
                     </select>
                   </div>
+                </div>
+
+                {/* Phase 36-C: Playoff War Room ↔ Live Match Bidirectional Tactical Sync */}
+                <div
+                  id="live-playoff-warroom-sync"
+                  style={{
+                    marginTop: 8,
+                    paddingTop: 7,
+                    borderTop: '1px dashed rgba(56,189,248,0.28)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 5,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <span style={{ fontSize: 10.5, fontWeight: 800, color: '#38bdf8' }}>
+                      ⚔️ 워룸 실시간 수비 · 스몰볼 연동
+                    </span>
+                    <span className="badge badge-sky" style={{ fontSize: 9 }}>
+                      {liveMatch.isPlayoff
+                        ? `모멘텀 ${(liveMatch.userCoaching.seriesMomentum ?? 0) >= 0 ? '+' : ''}${liveMatch.userCoaching.seriesMomentum ?? 0} · 피로 ${Math.round(liveMatch.userCoaching.userSeriesFatigue ?? 0)}%`
+                        : getPlayoffStarCoverageMeta(liveMatch.userCoaching.starCoverage).shortTitle}
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 4 }}>
+                    {PLAYOFF_STAR_COVERAGES.map((cov) => {
+                      const active = (liveMatch.userCoaching.starCoverage ?? 'balanced') === cov.id;
+                      return (
+                        <button
+                          key={cov.id}
+                          id={`btn-live-cov-${cov.id}`}
+                          type="button"
+                          className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
+                          style={{
+                            justifyContent: 'space-between',
+                            fontSize: 10,
+                            padding: '4px 6px',
+                            borderColor: active ? cov.color : undefined,
+                            background: active ? `${cov.color}24` : undefined,
+                          }}
+                          title={cov.description}
+                          onClick={() => updateLiveCoaching({ starCoverage: cov.id })}
+                        >
+                          <span style={{ fontWeight: 700 }}>{cov.shortTitle}</span>
+                          <span style={{ fontSize: 9, opacity: 0.8 }}>{cov.tag}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    id="btn-live-smallball"
+                    type="button"
+                    className={`btn btn-sm ${liveMatch.userCoaching.smallBallClutch ? 'btn-amber' : ''}`}
+                    style={{
+                      justifyContent: 'space-between',
+                      fontSize: 10.5,
+                      padding: '5px 8px',
+                      borderColor: liveMatch.userCoaching.smallBallClutch ? '#fdb927' : undefined,
+                    }}
+                    onClick={() =>
+                      updateLiveCoaching({
+                        smallBallClutch: !liveMatch.userCoaching.smallBallClutch,
+                      })
+                    }
+                  >
+                    <span style={{ fontWeight: 800 }}>
+                      ⚡ 스몰볼 클러치 5-Out (3점·템포↑ / 림 주의)
+                    </span>
+                    <span
+                      className={`badge ${liveMatch.userCoaching.smallBallClutch ? 'badge-amber' : 'badge-muted'}`}
+                      style={{ fontSize: 9.5 }}
+                    >
+                      {liveMatch.userCoaching.smallBallClutch ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+
+                  {liveMatch.userCoaching.briefingNote && (
+                    <div
+                      style={{
+                        fontSize: 10,
+                        color: '#6ee7b7',
+                        background: 'rgba(16,185,129,0.12)',
+                        border: '1px solid rgba(52,211,153,0.35)',
+                        borderRadius: 6,
+                        padding: '4px 7px',
+                      }}
+                    >
+                      🗣️ 라커룸 브리핑 적용: {liveMatch.userCoaching.briefingNote} (공격 +
+                      {(liveMatch.userCoaching.warRoomOffBonus ?? 0).toFixed(1)} · 수비 +
+                      {(liveMatch.userCoaching.warRoomDefBonus ?? 0).toFixed(1)})
+                    </div>
+                  )}
                 </div>
               </div>
 

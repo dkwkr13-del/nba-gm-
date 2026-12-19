@@ -10,6 +10,7 @@ import type {
   Player,
   PlayerBoxLine,
   PlayoffAdjustmentId,
+  PlayoffStarCoverage,
   ScheduleEventType,
   Team,
   TeamTactics,
@@ -24,7 +25,11 @@ import {
   type HiddenGameContext,
 } from './hiddenArchetypeEngine';
 import { hasMinuteRestriction, shouldRestPlayerForGame } from './medicalEngine';
-import { chooseAiSeriesAdjustment, getPlayoffAdjustmentMeta } from './playoffTacticsEngine';
+import {
+  chooseAiSeriesAdjustment,
+  getPlayoffAdjustmentMeta,
+  getPlayoffStarCoverageMeta,
+} from './playoffTacticsEngine';
 import {
   chooseAiHalftimeAdjustment,
   evaluateHalftimeAdjustment,
@@ -181,6 +186,16 @@ export function createLiveMatchSession(params: {
   homeB2B?: boolean;
   awayB2B?: boolean;
   initialAdjustment?: PlayoffAdjustmentId;
+  playoffWarRoom?: {
+    starCoverage?: PlayoffStarCoverage;
+    smallBallClutch?: boolean;
+    warRoomOffBonus?: number;
+    warRoomDefBonus?: number;
+    seriesMomentum?: number;
+    userSeriesFatigue?: number;
+    oppSeriesFatigue?: number;
+    briefingNote?: string;
+  };
 }): LiveMatchState {
   const homeRot = getLiveRotation(params.homeTeam, Boolean(params.homeB2B), params.isPlayoff);
   const awayRot = getLiveRotation(params.awayTeam, Boolean(params.awayB2B), params.isPlayoff);
@@ -263,6 +278,14 @@ export function createLiveMatchSession(params: {
       matchupDefenderId: null,
       liveAdjustment: params.initialAdjustment ?? 'balanced_default',
       aiAdjustment: aiAdj,
+      starCoverage: params.playoffWarRoom?.starCoverage ?? 'balanced',
+      smallBallClutch: params.playoffWarRoom?.smallBallClutch ?? false,
+      warRoomOffBonus: params.playoffWarRoom?.warRoomOffBonus ?? 0,
+      warRoomDefBonus: params.playoffWarRoom?.warRoomDefBonus ?? 0,
+      seriesMomentum: params.playoffWarRoom?.seriesMomentum ?? 0,
+      userSeriesFatigue: params.playoffWarRoom?.userSeriesFatigue ?? 0,
+      oppSeriesFatigue: params.playoffWarRoom?.oppSeriesFatigue ?? 0,
+      briefingNote: params.playoffWarRoom?.briefingNote,
     },
     homePlayers,
     awayPlayers,
@@ -578,6 +601,10 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
   } else if (offAdj === 'attack_paint') {
     minSec = Math.min(18, minSec + 2);
     maxSec = Math.min(23, maxSec + 2);
+  }
+  if (userOnOffense && state.userCoaching.smallBallClutch) {
+    minSec = Math.max(7, minSec - 1);
+    maxSec = Math.max(12, maxSec - 2);
   }
   if (userOnOffense && state.userCoaching.foulStrategy === 'protect_lead') {
     minSec = 18;
@@ -947,6 +974,28 @@ function stepLivePossessionInPlace(state: LiveMatchState, rand: () => number): v
           makeProb -= 0.065;
         } else if (isOpenKickoutFromDouble && isThree) {
           makeProb += 0.036;
+        }
+
+        // Phase 36-C: Playoff War Room bidirectional sync (adaptation/briefing + live starCoverage + smallBallClutch)
+        const userStarCov = state.userCoaching.starCoverage ?? 'balanced';
+        const userSmallBall = Boolean(state.userCoaching.smallBallClutch);
+        if (userOnOffense) {
+          makeProb += (state.userCoaching.warRoomOffBonus ?? 0) * 0.0055;
+          if (userSmallBall && isThree) makeProb += 0.022;
+        }
+        if (userOnDefense) {
+          makeProb -= (state.userCoaching.warRoomDefBonus ?? 0) * 0.0055;
+          const isOppTopStar = offTopOvrPlayer?.playerId === shooter.playerId;
+          if (userStarCov === 'blitz_double') {
+            if (isOppTopStar) makeProb -= 0.048;
+            else if (isThree) makeProb += 0.022;
+          } else if (userStarCov === 'face_guard') {
+            if (isOppTopStar) makeProb -= 0.036;
+          } else if (userStarCov === 'drop_coverage') {
+            if (zone === 'rim') makeProb -= 0.032;
+            else if (zone === 'mid') makeProb += 0.014;
+          }
+          if (userSmallBall && zone === 'rim') makeProb += 0.018;
         }
 
         if (userOnOffense) makeProb += userBoost;
@@ -1400,6 +1449,8 @@ export function updateLiveUserCoaching(
     doubleTeamTargetId?: string | null;
     matchupDefenderId?: string | null;
     liveAdjustment?: PlayoffAdjustmentId;
+    starCoverage?: PlayoffStarCoverage;
+    smallBallClutch?: boolean;
   }
 ): LiveMatchState {
   const state = structuredClone(prevState);
@@ -1447,6 +1498,37 @@ export function updateLiveUserCoaching(
         teamId: state.userTeamId,
         type: 'timeout',
         text: `📋 [실시간 작전 변경] ${meta.title} 적용 — ${meta.description}`,
+        highlight: true,
+      });
+    }
+  }
+  if (patch.starCoverage !== undefined) {
+    const changed = (state.userCoaching.starCoverage ?? 'balanced') !== patch.starCoverage;
+    state.userCoaching.starCoverage = patch.starCoverage;
+    if (changed && state.status !== 'finished') {
+      const covMeta = getPlayoffStarCoverageMeta(patch.starCoverage);
+      pushEvent(state, {
+        quarter: state.quarter,
+        clock: formatGameClock(state.clockSec),
+        teamId: state.userTeamId,
+        type: 'timeout',
+        text: `🛡️ [워룸 실시간 수비] ${covMeta.title} 전환 — ${covMeta.description}`,
+        highlight: true,
+      });
+    }
+  }
+  if (patch.smallBallClutch !== undefined) {
+    const changed = Boolean(state.userCoaching.smallBallClutch) !== patch.smallBallClutch;
+    state.userCoaching.smallBallClutch = patch.smallBallClutch;
+    if (changed && state.status !== 'finished') {
+      pushEvent(state, {
+        quarter: state.quarter,
+        clock: formatGameClock(state.clockSec),
+        teamId: state.userTeamId,
+        type: 'timeout',
+        text: patch.smallBallClutch
+          ? `⚡ [워룸 스몰볼 클러치] 5-Out 스페이싱 ON — 3점·템포 가속 (림 수비 주의)`
+          : `🧱 [워룸 스몰볼 클러치] OFF — 정통 빅맨 리바운드 로테이션 복귀`,
         highlight: true,
       });
     }

@@ -135,7 +135,12 @@ import {
   simSinglePlayoffSeriesGame,
   sortConferenceStandings,
 } from '../engine/playoffs';
-import { getPlayoffAdjustmentMeta } from '../engine/playoffTacticsEngine';
+import {
+  chooseAdaptiveAiSeriesAdjustment,
+  computeSeriesAdaptationState,
+  getPlayoffAdjustmentMeta,
+  getPlayoffStarCoverageMeta,
+} from '../engine/playoffTacticsEngine';
 import { generateSeasonSchedule, generateSeasonScheduleBundle, getSeasonCalendarMeta } from '../engine/schedule';
 import {
   advanceScoutingByDate,
@@ -500,6 +505,8 @@ interface GameStore {
     doubleTeamTargetId?: string | null;
     matchupDefenderId?: string | null;
     liveAdjustment?: PlayoffAdjustmentId;
+    starCoverage?: PlayoffStarCoverage;
+    smallBallClutch?: boolean;
   }) => void;
   applyLiveHalftimeChoice: (choiceId: import('../types/game').HalftimeAdjustmentId) => void;
   resumeLiveMatch: () => void;
@@ -4575,8 +4582,32 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const awayTeam = state.teams.find((t) => t.id === (highIsHome ? s.lowSeedId : s.highSeedId));
     if (!homeTeam || !awayTeam) return;
 
-    const userSeriesAdj =
-      s.highSeedId === state.userTeamId ? s.highAdjustment : s.lowAdjustment;
+    const isUserHigh = s.highSeedId === state.userTeamId;
+    const userSeriesAdj = isUserHigh ? s.highAdjustment : s.lowAdjustment;
+    const aiSeriesAdj = isUserHigh ? s.lowAdjustment : s.highAdjustment;
+    const userStarCov = (isUserHigh ? s.highStarCoverage : s.lowStarCoverage) ?? 'balanced';
+    const userSmallBall = Boolean(isUserHigh ? s.highSmallBallClutch : s.lowSmallBallClutch);
+    const userTeamObj = homeTeam.id === state.userTeamId ? homeTeam : awayTeam;
+    const oppTeamObj = homeTeam.id === state.userTeamId ? awayTeam : homeTeam;
+    const adapt = computeSeriesAdaptationState({
+      series: s,
+      myTeam: userTeamObj,
+      opponent: oppTeamObj,
+      isHighSeed: isUserHigh,
+      myAdj: userSeriesAdj ?? 'balanced_default',
+      oppAdj: aiSeriesAdj ?? 'balanced_default',
+      myCoverage: userStarCov,
+      mySmallBallClutch: userSmallBall,
+    });
+    const rawMomentum = s.momentum ?? 0;
+    const userMomentum = isUserHigh ? rawMomentum : -rawMomentum;
+    const userFatigue = isUserHigh ? (s.highSeriesFatigue ?? 0) : (s.lowSeriesFatigue ?? 0);
+    const oppFatigue = isUserHigh ? (s.lowSeriesFatigue ?? 0) : (s.highSeriesFatigue ?? 0);
+    const activeBriefing =
+      s.userBriefingBoost && s.userBriefingBoost.gameNumber === gameNum
+        ? s.userBriefingBoost.note
+        : undefined;
+
     const liveSession = createLiveMatchSession({
       mode: 'playoff',
       gameId: `${s.id}-g${gameNum}`,
@@ -4591,6 +4622,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       awayTeam,
       userTeamId: state.userTeamId,
       initialAdjustment: userSeriesAdj ?? 'balanced_default',
+      playoffWarRoom: {
+        starCoverage: userStarCov,
+        smallBallClutch: userSmallBall,
+        warRoomOffBonus: adapt.totalOffDelta,
+        warRoomDefBonus: adapt.totalDefDelta,
+        seriesMomentum: userMomentum,
+        userSeriesFatigue: userFatigue,
+        oppSeriesFatigue: oppFatigue,
+        briefingNote: activeBriefing,
+      },
     });
 
     set({
@@ -4727,18 +4768,100 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return;
     }
 
-    // Playoff single-game commit
+    // Playoff single-game commit (Phase 36-C: LiveMatch ↔ War Room bidirectional persistence)
     if (live.mode === 'playoff' && state.playoffs && live.playoffSeriesId) {
       const nextPo = structuredClone(state.playoffs);
       const s = nextPo.series.find((x) => x.id === live.playoffSeriesId);
       if (s && !s.winnerId) {
+        const gameNum = s.highWins + s.lowWins + 1;
         const needed = s.bestOf === 1 ? 1 : 4;
         const winnerId = result.homeScore > result.awayScore ? result.homeTeamId : result.awayTeamId;
+        const isUserHigh = s.highSeedId === state.userTeamId;
+
+        // Sync user's live mid-game tactic changes back to the series
+        const finalUserAdj = live.userCoaching.liveAdjustment ?? 'balanced_default';
+        const finalUserCov = live.userCoaching.starCoverage ?? 'balanced';
+        const finalUserSmallBall = Boolean(live.userCoaching.smallBallClutch);
+        if (isUserHigh) {
+          s.highAdjustment = finalUserAdj;
+          s.highStarCoverage = finalUserCov;
+          s.highSmallBallClutch = finalUserSmallBall;
+        } else {
+          s.lowAdjustment = finalUserAdj;
+          s.lowStarCoverage = finalUserCov;
+          s.lowSmallBallClutch = finalUserSmallBall;
+        }
+
+        const highAdj = s.highAdjustment ?? 'balanced_default';
+        const lowAdj = s.lowAdjustment ?? 'balanced_default';
+        const highCov = s.highStarCoverage ?? 'balanced';
+        const lowCov = s.lowStarCoverage ?? 'balanced';
+        const highSmallBall = Boolean(s.highSmallBallClutch);
+        const lowSmallBall = Boolean(s.lowSmallBallClutch);
+
+        // Append tactical game history entry
+        const entry: import('../types/game').PlayoffGameTacticalLogEntry = {
+          gameNumber: gameNum,
+          date: live.date,
+          homeTeamId: result.homeTeamId,
+          awayTeamId: result.awayTeamId,
+          homeScore: result.homeScore,
+          awayScore: result.awayScore,
+          winnerId,
+          highAdjustment: highAdj,
+          lowAdjustment: lowAdj,
+          highStarCoverage: highCov,
+          lowStarCoverage: lowCov,
+          highSmallBallClutch: highSmallBall,
+          lowSmallBallClutch: lowSmallBall,
+          counterVerdict: `실시간 지휘 (${getPlayoffAdjustmentMeta(finalUserAdj).shortTitle} · ${getPlayoffStarCoverageMeta(finalUserCov).shortTitle})`,
+          highAdaptationDelta: isUserHigh ? (live.userCoaching.warRoomOffBonus ?? 0) : 0,
+          lowAdaptationDelta: !isUserHigh ? (live.userCoaching.warRoomOffBonus ?? 0) : 0,
+        };
+        s.gameHistory = [...(s.gameHistory ?? []), entry];
+
+        // Update cumulative series fatigue & momentum (-100..+100, positive = high seed)
+        const highCovLoad = getPlayoffStarCoverageMeta(highCov).fatigueLoad;
+        const lowCovLoad = getPlayoffStarCoverageMeta(lowCov).fatigueLoad;
+        const highFatigueAdd = Math.max(4, 9 + highCovLoad + (highSmallBall ? 2 : 0));
+        const lowFatigueAdd = Math.max(4, 9 + lowCovLoad + (lowSmallBall ? 2 : 0));
+        s.highSeriesFatigue = Math.min(100, Math.round((s.highSeriesFatigue ?? 0) + highFatigueAdd));
+        s.lowSeriesFatigue = Math.min(100, Math.round((s.lowSeriesFatigue ?? 0) + lowFatigueAdd));
+
+        const margin = Math.abs(result.homeScore - result.awayScore);
+        const momSwing = Math.min(34, 18 + Math.round(margin * 0.65));
+        const nextMom = (s.momentum ?? 0) + (winnerId === s.highSeedId ? momSwing : -momSwing);
+        s.momentum = Math.max(-100, Math.min(100, nextMom));
+
         if (winnerId === s.highSeedId) s.highWins += 1;
         else s.lowWins += 1;
         s.lastGame = result;
         if (s.highWins >= needed) s.winnerId = s.highSeedId;
         else if (s.lowWins >= needed) s.winnerId = s.lowSeedId;
+
+        // If series continues, AI opponent adapts for the next game
+        if (!s.winnerId) {
+          const highTeamObj = state.teams.find((t) => t.id === s.highSeedId);
+          const lowTeamObj = state.teams.find((t) => t.id === s.lowSeedId);
+          if (highTeamObj && lowTeamObj) {
+            const aiIsHigh = !isUserHigh;
+            const aiTeamObj = aiIsHigh ? highTeamObj : lowTeamObj;
+            const userTeamObj = aiIsHigh ? lowTeamObj : highTeamObj;
+            const nextAi = chooseAdaptiveAiSeriesAdjustment(
+              aiTeamObj,
+              userTeamObj,
+              s.gameHistory,
+              aiIsHigh
+            );
+            if (aiIsHigh) {
+              s.highAdjustment = nextAi.adjustment;
+              s.highStarCoverage = nextAi.coverage;
+            } else {
+              s.lowAdjustment = nextAi.adjustment;
+              s.lowStarCoverage = nextAi.coverage;
+            }
+          }
+        }
 
         const poLog: ActivityLog = {
           id: `log-po-live-${Date.now()}`,
